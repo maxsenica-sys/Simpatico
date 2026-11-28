@@ -16,7 +16,7 @@ import type { InPersonClientMsg } from "./shared/protocol";
 import { append, device } from "./server/store";
 
 /** Client events kept on disk to diagnose dropped calls: connection health only. */
-const CONN_EVENTS = new Set(["ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "socket_back", "away", "back", "reconnected", "gave_up"]);
+const CONN_EVENTS = new Set(["ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
 import { log } from "./server/log";
 import { refineConfigured } from "./server/refine";
 import { broadcast, catchUp, createRoom, disconnect, ensureRoom, info, others, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";

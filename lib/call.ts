@@ -6,6 +6,7 @@ import { validKey } from "./pair";
 import type { CaptionStage, CaptionState, CaptionStyle, Gender, SpeakerProfile, ClientMsg, PeerInfo, PeerStatus, RoomKind, ServerMsg, SignalData } from "@/shared/protocol";
 import { TYPED_MAX } from "@/shared/protocol";
 import { MicCapture } from "./audio";
+import { WeakPrompt } from "./weakPrompt";
 import { ScreenAwake } from "./wakeLock";
 import { getCameraTrack, getMicTrack, hasMultipleCameras, isMobileDevice } from "./media";
 
@@ -208,7 +209,12 @@ export class CallController {
   private cpuChecks = 0;
   private cpuOkChecks = 0;
   private lastHeal = 0;
-  private weakDismissedAt = 0;
+  /** Whether to offer audio only on a weak connection, remembering "Not now" (lib/weakPrompt.ts). */
+  private weakPrompt = new WeakPrompt(Date.now());
+  /** Since when the connection has been weak without a real break. */
+  private weakSince: number | null = null;
+  /** When the app last came back to the foreground (iOS drops sockets in the background). */
+  private backAt = 0;
   private cameraBlocked = false;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
@@ -386,13 +392,16 @@ export class CallController {
 
   /** Audio only: stop my camera and ask the others to stop sending video. Captions keep working. */
   async setAudioOnly(on: boolean) {
+    const was = this.state.audioOnly;
     this.set({ audioOnly: on });
     this.setProblem("weak-network", false);
     if (on) {
-      this.weakDismissedAt = Date.now();
+      this.weakPrompt.choseAudioOnly();
       await this.setCamera(false);
       this.set({ audioOnly: true });
     } else {
+      // Back to video by choice: as good as "Not now" for this call (not remembered for the next).
+      if (was) this.weakPrompt.dismiss(Date.now(), false);
       await this.setCamera(true);
     }
     this.sendAllStatus();
@@ -512,7 +521,10 @@ export class CallController {
   }
 
   dismissProblem(p: Problem) {
-    if (p === "weak-network") this.weakDismissedAt = Date.now();
+    if (p === "weak-network") {
+      this.weakPrompt.dismiss(Date.now());
+      this.log("weak_network_dismissed", { dismissals: this.weakPrompt.dismissals });
+    }
     this.setProblem(p, false);
   }
 
@@ -592,6 +604,7 @@ export class CallController {
       this.bgAudio = false;
       this.sendAllStatus();
       this.log("back", { micLive: this.micLive() });
+      this.backAt = Date.now();
     }
     this.mic?.resume();
     this.checkSocket();
@@ -822,6 +835,7 @@ export class CallController {
         return;
       }
       // Signalling dropped; the WebRTC calls may well still be up. Reconnect quietly.
+      if (!this.state.reconnecting) this.noteDrop("socket");
       this.set({ reconnecting: true });
       const delay = Math.min(5000, 500 * 2 ** this.wsRetry++);
       this.wsTimer = setTimeout(() => this.connectSocket(), delay);
@@ -857,6 +871,7 @@ export class CallController {
         ws.close();
       } catch {}
       this.ws = null;
+      if (!this.state.reconnecting) this.noteDrop("socket");
       this.set({ reconnecting: true });
       this.connectSocket();
     }, 4_000);
@@ -1226,6 +1241,7 @@ export class CallController {
       this.prioritiseAudio(pc);
       this.startStatusLoop();
     } else if (s === "disconnected") {
+      if (link.wasConnected && link.lostAt === null) this.noteDrop("ice");
       if (link.wasConnected) link.lostAt ??= Date.now();
       // Often transient (network switch). Give it a moment, then restart ICE.
       if (link.disconnectTimer) clearTimeout(link.disconnectTimer);
@@ -1233,6 +1249,7 @@ export class CallController {
         if (link.pc === pc && pc.connectionState !== "connected") this.restartIce(link);
       }, DISCONNECT_GRACE_MS);
     } else if (s === "failed") {
+      if (link.wasConnected && link.lostAt === null) this.noteDrop("ice");
       if (link.wasConnected) link.lostAt ??= Date.now();
       this.log("ice_failed", { offerer: link.offerer, servers: this.iceServers.length });
       this.restartIce(link);
@@ -1430,6 +1447,8 @@ export class CallController {
       this.goodChecks++;
       if (this.goodChecks >= 5) this.weakChecks = 0;
     }
+    if (this.weakChecks === 0) this.weakSince = null;
+    else this.weakSince ??= Date.now();
     // First step is automatic and invisible: lower video quality. Then suggest audio only.
     if (this.weakChecks >= 2 && !this.degraded) await this.setVideoQuality(true);
     if (this.goodChecks >= 8 && this.degraded) await this.setVideoQuality(false);
@@ -1452,8 +1471,20 @@ export class CallController {
         await this.applyVideoEncoding();
       }
     }
-    const suggest = this.weakChecks >= WEAK_CHECKS_TO_WARN && !this.state.audioOnly && Date.now() - this.weakDismissedAt > 60_000;
-    this.setProblem("weak-network", suggest);
+    // Offer audio only; after a "Not now", only again if the call gets quite bad (lib/weakPrompt.ts).
+    const ask = this.weakPrompt.check({ now: Date.now(), weak: this.weakChecks >= WEAK_CHECKS_TO_WARN, weakSince: this.weakSince, audioOnly: this.state.audioOnly });
+    if (ask.reask) this.log("weak_network_reask", ask.reask);
+    this.setProblem("weak-network", ask.show);
+  }
+
+  /**
+   * The connection to someone, or to the server, was lost. Several at once are one drop; losing
+   * the socket while in another app, or just after coming back, is the phone's doing, not the network's.
+   */
+  private noteDrop(why: "ice" | "socket" | "heal") {
+    const now = Date.now();
+    if (this.stopped || this.hidden || now - this.backAt < 8_000) return;
+    if (this.weakPrompt.noteDrop(now)) this.log("connection_drop", { why, drops: this.weakPrompt.drops, dismissals: this.weakPrompt.dismissals });
   }
 
   private async setVideoQuality(low: boolean) {
@@ -1519,6 +1550,8 @@ export class CallController {
     const escalate = !force && this.lastHeal > 0 && now - this.lastHeal < 40_000;
     this.lastHeal = now;
     this.log("heal", { kind, escalate, people: this.links.size });
+    // Media stopped twice in quick succession: as bad as a drop.
+    if (escalate) this.noteDrop("heal");
     if (kind === "video" && this.state.camOn) {
       // Replace the camera track even if it looks live: iOS can leave a "live" track that sends nothing.
       this.dropLocalVideo();

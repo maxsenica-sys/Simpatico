@@ -20,7 +20,8 @@
     "test:captions": "node test/captionbox/run.mjs",
     "e2e:inperson": "node test/e2e-inperson.mjs",
     "e2e:inperson-stress": "node test/e2e-inperson-stress.mjs",
-    "e2e:multilang": "node test/e2e-multilang.mjs"
+    "e2e:multilang": "node test/e2e-multilang.mjs",
+    "e2e:inperson-missed": "node test/e2e-inperson-missed.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

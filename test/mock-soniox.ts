@@ -10,6 +10,9 @@ const WORDS = "so I was thinking we could grab dinner later if you are free toni
 // MOCK_SONIOX_CONNECT_MS: how long a connection takes to be accepted (the real service takes a few
 // hundred ms, during which the server must hold the audio it is given).
 const CONNECT_MS = Number(process.env.MOCK_SONIOX_CONNECT_MS ?? 0);
+// MOCK_SONIOX_DEAF=1: hears the audio but recognises no words (too fast, too far, noise), for the
+// "didn't catch that" note.
+const DEAF = process.env.MOCK_SONIOX_DEAF === "1";
 const wss = new WebSocketServer({ port: Number(process.env.MOCK_SONIOX_PORT ?? 3999), ...(CONNECT_MS ? { verifyClient: (_: unknown, cb: (ok: boolean) => void) => void setTimeout(() => cb(true), CONNECT_MS) } : {}) });
 let openSockets = 0;
 
@@ -60,6 +63,7 @@ wss.on("connection", (ws, req) => {
       if (msg.type === "finalize") finalizeAll("<fin>");
       return;
     }
+    if (DEAF) return;
     bytes += (data as Buffer).length;
     // One "word" per 300 ms of audio (16 kHz * 2 bytes * 0.3 s).
     while (bytes >= 9600) {

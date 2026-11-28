@@ -5,6 +5,7 @@ import { log } from "./log";
 import { SpeakerPipeline, type ReaderMsg, type SpeakerMsg } from "./pipeline";
 import type { ContextLine } from "./refine";
 import { SonioxStream, sonioxConfigured, type SonioxToken } from "./soniox";
+import { SWITCH_RUN, tokenWeight } from "./spokenlang";
 import { append } from "./store";
 import { sonioxContext } from "./vocab";
 
@@ -13,6 +14,105 @@ const IDLE_CLOSE_MS = 15_000;
 /** "Let them talk first": their language is settled once they've said this many words in it. */
 const DETECT_WORDS = 3;
 const END_TOKENS = new Set(["<end>", "<fin>"]);
+const SENTENCE_END = /[.!?。！？…؟]["'”’)\]]*\s*$/u;
+/** Reconnecting after Soniox dropped the stream (as calls do, see pipeline.ts). */
+const BACKOFF_MS = [0, 250, 1000, 2000, 5000];
+
+type Side = "me" | "them";
+type Split = {
+  out: Record<Side, SonioxToken[]>;
+  /** Words at the end not yet clearly anyone's (fewer than SWITCH_RUN letters), and where they'd go. */
+  run: SonioxToken[];
+  runTo: Side;
+  runAfterEnd: boolean;
+  cur: Side | null;
+  ended: boolean;
+};
+
+/**
+ * Who said which words. Soniox tags every word with a language, but now and then a word gets
+ * the wrong one (accents), and people drop words of the other language into theirs (a Turkish
+ * speaker's "party", "OK", "meeting"). Sent word by word to the side of its tag, such a word left
+ * a hole in the sentence and turned up on the other half as something the other person said,
+ * translated on its own. So, as in spokenlang.ts, the floor changes hands only on a run of
+ * SWITCH_RUN letters in the other side's language, or at a new sentence; shorter runs inside a
+ * sentence stay with the speaker. Words with no language tag, spaces and punctuation go with the
+ * words around them (they used to go to my side whoever was talking).
+ *
+ * `cur`: who has the floor since the last endpoint (null: nobody yet). `ended`: the last word
+ * given out ended a sentence, so a short reply in the other language ("Tea? Evet") is theirs.
+ */
+export function splitBySide(tokens: SonioxToken[], isMine: (lang: string) => boolean, start: { cur: Side | null; ended: boolean }): Split {
+  const out: Record<Side, SonioxToken[]> = { me: [], them: [] };
+  let { cur, ended } = start;
+  // The run: words not given out yet. While someone has the floor, only the other side's words
+  // (and the spaces and punctuation among them); at the start of a sentence, everyone's, until
+  // one side has SWITCH_RUN letters and more than the other ("Bu akşam party var mı" is theirs).
+  let run: SonioxToken[] = [];
+  let runSide: Side | null = null;
+  let weight = { me: 0, them: 0 };
+  let runAfterEnd = false;
+  const give = (side: Side, toks: SonioxToken[]) => {
+    out[side].push(...toks);
+    for (const t of toks) if (t.text.trim()) ended = SENTENCE_END.test(t.text);
+  };
+  const lead = (): Side | null => (weight.me > weight.them ? "me" : weight.them > weight.me ? "them" : runSide);
+  // Where the words of a run go if it ends before it is long enough to change hands.
+  const runTo = (): Side => (cur && !runAfterEnd ? cur : (lead() ?? cur ?? "me"));
+  const clear = () => {
+    run = [];
+    runSide = null;
+    weight = { me: 0, them: 0 };
+  };
+  for (const tok of tokens) {
+    if (END_TOKENS.has(tok.text)) {
+      // The sentence ends: a run left at its end is the other person's if it began a sentence.
+      if (run.length) give(runTo(), run);
+      clear();
+      out.me.push(tok);
+      out.them.push(tok);
+      cur = null;
+      ended = false;
+      continue;
+    }
+    const lang = baseLang(tok.language ?? "");
+    const side: Side | null = lang ? (isMine(lang) ? "me" : "them") : null;
+    const w = tokenWeight(tok.text);
+    if (!side || !w) {
+      if (run.length || !cur) {
+        if (!run.length) runAfterEnd = ended;
+        run.push(tok);
+      } else give(cur, [tok]);
+      continue;
+    }
+    if (side === cur) {
+      // Back to the speaker before the run was long enough: those were stray words of theirs,
+      // unless the run was a whole sentence of its own ("Tea? Evet. Great, …": "Evet." is theirs).
+      const whole = runAfterEnd && SENTENCE_END.test(run.map((t) => t.text).join(""));
+      if (run.length) give(whole ? (lead() ?? cur) : cur, run);
+      clear();
+      give(cur, [tok]);
+      continue;
+    }
+    // At the start of a sentence: a short sentence, then another side's words ("Tea? Evet"). The
+    // sentence is whoever's said most of it.
+    if (!cur && run.length && runSide && runSide !== side && SENTENCE_END.test(run.map((t) => t.text).join(""))) {
+      give(lead() ?? runSide, run);
+      clear();
+    }
+    if (!run.length) runAfterEnd = ended;
+    runSide = side;
+    run.push(tok);
+    weight[side] += w;
+    const to = lead();
+    if (to && weight[to] >= SWITCH_RUN) {
+      cur = to;
+      give(to, run);
+      clear();
+    }
+  }
+  return { out, run, runTo: runTo(), runAfterEnd, cur, ended };
+}
 
 /**
  * In person: one phone between two people. One Soniox stream hears both of them, with each word
@@ -37,6 +137,14 @@ export class InPersonSession {
   /** "Detect my language automatically", and the languages I was heard speaking before. */
   private auto = false;
   private known: string[] = [];
+  /** Who has the floor, and finished words not yet clearly anyone's (see splitBySide). */
+  private cur: Side | null = null;
+  private ended = false;
+  private held: SonioxToken[] = [];
+  /** Their language was just worked out: listen for it too from the next pause (see route). */
+  private rehint = false;
+  private failures = 0;
+  private fatalUntil = 0;
 
   constructor(private ws: WebSocket, private device: string) {
     const host = (side: "me" | "them") => ({
@@ -90,6 +198,7 @@ export class InPersonSession {
       // Be listening before the first word: connecting only when someone talks delays it.
       if (!this.stream) {
         this.open();
+        if (this.idle) clearTimeout(this.idle);
         this.idle = setTimeout(() => this.stop("idle"), IDLE_CLOSE_MS);
       }
     } else if (msg.t === "theirs") {
@@ -143,12 +252,14 @@ export class InPersonSession {
   audio(chunk: Buffer) {
     if (!this.mine || !sonioxConfigured()) return;
     if (!this.stream) this.open();
-    this.stream!.sendAudio(chunk);
+    if (!this.stream) return; // Soniox refused us (key, credit): not again for every chunk of audio
+    this.stream.sendAudio(chunk);
     if (this.idle) clearTimeout(this.idle);
     this.idle = setTimeout(() => this.stop("idle"), IDLE_CLOSE_MS);
   }
 
   private open() {
+    if (Date.now() < this.fatalUntil) return;
     const source = baseLang(this.mine)!;
     const theirs = baseLang(this.theirs);
     const stream = new SonioxStream({
@@ -161,57 +272,100 @@ export class InPersonSession {
       context: sonioxContext(source, [...this.names, ...this.words]),
     });
     this.stream = stream;
+    // A new stream starts a new sentence, and is told both languages when they are known.
+    this.rehint = false;
+    this.cur = null;
+    this.ended = false;
     stream.on("ready", () => this.send({ t: "status", state: "ok" }));
-    stream.on("tokens", (tokens: SonioxToken[]) => this.route(tokens));
-    stream.on("drop", ({ fatal }: { fatal: boolean }) => {
+    stream.on("tokens", (tokens: SonioxToken[]) => {
+      if (this.stream !== stream) return;
+      this.failures = 0;
+      this.route(tokens);
+    });
+    stream.on("drop", ({ fatal, reason }: { fatal: boolean; reason: string }) => {
       if (this.stream !== stream) return;
       this.streamSeconds += (Date.now() - stream.startedAt) / 1000;
       this.stream = null;
+      this.settleHeld();
       this.me.flush();
       this.them.flush();
+      log("inperson_stream_drop", { fatal, reason, failures: this.failures });
+      // The next audio reconnects: after repeated drops a little later each time, and after a
+      // refusal (bad key, no credit) not for a minute (it used to reconnect on every audio chunk).
+      if (fatal) this.fatalUntil = Date.now() + 60_000;
+      else this.failures++;
       this.send({ t: "status", state: fatal ? "unavailable" : "paused" });
     });
-    stream.start();
+    const delay = BACKOFF_MS[Math.min(this.failures, BACKOFF_MS.length - 1)];
+    if (delay) setTimeout(() => this.stream === stream && stream.start(), delay);
+    else stream.start();
   }
 
-  /** Each word to the side whose language it is in. */
-  private route(tokens: SonioxToken[]) {
+  /** The stream is going: words still waiting to be given to a side go where they'd settle. */
+  private settleHeld() {
+    if (this.held.length) this.route([{ text: "<fin>", is_final: true }], false);
+    this.held = [];
+    this.cur = null;
+    this.ended = false;
+  }
+
+  /**
+   * Each word to the side whose language it is in (see splitBySide). Soniox sends each finished
+   * word once, and the words still being recognised again with every response: so finished words
+   * decide who has the floor (waiting in `held` while that isn't clear yet), and the others are
+   * only shown, on the side they would go to, and looked at afresh next time.
+   */
+  private route(tokens: SonioxToken[], fromStream = true) {
     const mine = new Set<string>(this.myLangs());
-    const fallback = baseLang(this.mine);
-    const forMe: SonioxToken[] = [];
-    const forThem: SonioxToken[] = [];
-    const unsure: SonioxToken[] = [];
-    for (const tok of tokens) {
-      if (tok.translation_status === "translation") continue;
-      if (END_TOKENS.has(tok.text)) {
-        forMe.push(tok);
-        forThem.push(tok);
-        continue;
-      }
-      const lang = baseLang(tok.language ?? "") ?? fallback;
-      if (lang && mine.has(lang)) forMe.push(tok);
-      else if (this.theirs) forThem.push(tok);
-      else unsure.push(tok);
+    const isMine = (l: string) => mine.has(l);
+    const own = tokens.filter((t) => t.translation_status !== "translation");
+    const live = own.filter((t) => !t.is_final);
+    const done = splitBySide([...this.held, ...own.filter((t) => t.is_final)], isMine, { cur: this.cur, ended: this.ended });
+    this.cur = done.cur;
+    this.ended = done.run.length ? done.runAfterEnd : done.ended;
+    this.held = done.run;
+    const asLive = (t: SonioxToken) => (t.is_final ? { ...t, is_final: false } : t);
+    const shown = splitBySide([...done.run.map(asLive), ...live], isMine, { cur: this.cur, ended: this.ended });
+    shown.out[shown.runTo].push(...shown.run);
+    const forMe = [...done.out.me, ...shown.out.me];
+    let forThem = [...done.out.them, ...shown.out.them];
+    if (!this.theirs) {
+      // "Let them talk first": their words go to working out their language until it is known.
+      const ends = forThem.filter((t) => END_TOKENS.has(t.text));
+      const heard = this.detect(forThem.filter((t) => !END_TOKENS.has(t.text)));
+      forThem = heard ? [...heard.filter((t) => t.is_final), ...ends, ...heard.filter((t) => !t.is_final)] : ends;
     }
-    if (!this.theirs && unsure.length) forThem.unshift(...this.detect(unsure));
     // Both every time: each response re-sends the words still being recognised, so a side with
     // none this time must drop the ones it showed last time.
     this.me.feed(forMe);
     this.them.feed(forThem);
+    // Their language was worked out on a stream told only mine: at a pause (a sentence ended,
+    // nothing unfinished, nobody talking) carry on with one that knows theirs too, or it would
+    // listen for mine alone for the rest of the conversation (it only closes after 15 s quiet).
+    const stream = this.stream;
+    if (fromStream && this.rehint && stream && own.some((t) => END_TOKENS.has(t.text)) && !live.length && !this.held.length && Date.now() - stream.lastAudioAt > 300) {
+      this.rehint = false;
+      this.streamSeconds += (Date.now() - stream.startedAt) / 1000;
+      stream.close();
+      this.stream = null;
+      log("inperson_stream_stop", { why: "rehint" });
+      this.open();
+    }
   }
 
   /**
    * "Let them talk first": settle their language from their first few words, counting words as
    * they are heard (not only once confirmed), so it shows up while they're still talking. Returns
-   * their words so far, to be captioned straight away.
+   * their words so far, to be captioned straight away, once it is settled (else null).
    */
-  private detect(unsure: SonioxToken[]): SonioxToken[] {
+  private detect(unsure: SonioxToken[]): SonioxToken[] | null {
     for (const t of unsure) if (t.is_final) this.pending.push(t);
     if (this.pending.length > 80) this.pending.splice(0, this.pending.length - 80);
     const live = unsure.filter((t) => !t.is_final);
-    const langs = new Set([...this.pending, ...live].map((t) => baseLang(t.language ?? "")).filter((l): l is NonNullable<typeof l> => !!l));
+    const all = [...this.pending, ...live];
+    const langs = new Set(all.map((t) => baseLang(t.language ?? "")).filter((l): l is NonNullable<typeof l> => !!l));
     for (const lang of langs) {
-      const heard = [...this.pending, ...live].filter((t) => baseLang(t.language ?? "") === lang);
+      const heard = all.filter((t) => baseLang(t.language ?? "") === lang);
       const text = heard.map((t) => t.text).join("");
       const words = text.trim().split(/\s+/).filter(Boolean).length;
       const cjk = /[぀-ヿ㐀-鿿가-힯]/.test(text);
@@ -219,15 +373,18 @@ export class InPersonSession {
       const full = langInfo(lang).code;
       log("inperson_detected", { lang: full });
       this.setTheirs(full, true);
+      if (this.stream) this.rehint = true;
       this.pending = [];
-      return heard;
+      // Spaces and punctuation without a language tag go with their words.
+      return all.filter((t) => !t.language || baseLang(t.language) === lang);
     }
-    return [];
+    return null;
   }
 
   private stop(why: string) {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
+    this.settleHeld();
     if (this.stream) {
       this.streamSeconds += (Date.now() - this.stream.startedAt) / 1000;
       this.stream.close();

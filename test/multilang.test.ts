@@ -87,7 +87,8 @@ const llm = createServer((req, res) => {
   req.on("end", () => {
     const j = JSON.parse(body);
     const content = String(j.messages[0].content);
-    const [, from = "?", to = "?"] = content.match(/<languages>(\w+) to (\w+)/) ?? [];
+    // The speaker's own language comes with its region ("Turkish (Türkiye) to English (Australia)").
+    const [, from = "?", to = "?"] = content.match(/<languages>(\w+)(?: \([^)]*\))? to (\w+)/) ?? [];
     const text = (content.match(/<new_phrase[^>]*>([\s\S]*?)<\/new_phrase>/)?.[1] ?? content.match(/<fragment>([\s\S]*?)<\/fragment>/)?.[1] ?? content.match(/<utterance[^>]*>([\s\S]*?)<\/utterance>/)?.[1] ?? "").trim();
     llmCalls.push({ from, to, text });
     reply(res, j, "m", `[${from}>${to}] ${text}`);

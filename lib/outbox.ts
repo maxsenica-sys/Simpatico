@@ -19,6 +19,9 @@ const QUIET_DB = -55;
 export class AudioOutbox {
   private q: (Uint8Array | string)[] = [];
   private quiet = 0;
+  /** The last things handed to the socket (about SOCKET_LIMIT of them): see `unsent`. */
+  private recent: (Uint8Array | string)[] = [];
+  private recentBytes = 0;
 
   /** Queue one frame (byte 0 = level, then PCM) and send whatever the socket can take. */
   audio(ws: WebSocket | null, frame: Uint8Array, db: number, canSend: boolean) {
@@ -45,7 +48,35 @@ export class AudioOutbox {
   /** Send, oldest first, as much as the socket takes without piling up. */
   flush(ws: WebSocket | null, canSend = true) {
     if (!canSend || !ws || ws.readyState !== WebSocket.OPEN) return;
-    while (this.q.length && ws.bufferedAmount < SOCKET_LIMIT) ws.send(this.q.shift()!);
+    while (this.q.length && ws.bufferedAmount < SOCKET_LIMIT) {
+      const x = this.q.shift()!;
+      ws.send(x);
+      this.recent.push(x);
+      this.recentBytes += size(x);
+      while (this.recent.length > 1 && this.recentBytes - size(this.recent[0]) >= SOCKET_LIMIT * 2) this.recentBytes -= size(this.recent.shift()!);
+    }
+  }
+
+  /**
+   * The connection is gone with `bytes` still in its send buffer (its bufferedAmount): those never
+   * left the phone. Put what they were back at the front of the queue, for the next connection,
+   * instead of losing the last seconds before every drop (on a slow uplink that is about 2 s of
+   * speech each time).
+   */
+  unsent(bytes: number) {
+    const back: (Uint8Array | string)[] = [];
+    let n = 0;
+    // (A little slack: pings and other small messages sent past the queue count in it too.)
+    while (n + 32 < bytes && this.recent.length) {
+      const x = this.recent.pop()!;
+      this.recentBytes -= size(x);
+      n += size(x);
+      back.unshift(x);
+    }
+    this.q.unshift(...back);
+    // Nothing sent on the old connection can be taken back again for the next one.
+    this.recent = [];
+    this.recentBytes = 0;
   }
 
   /** Seconds of speech waiting to go out. */
@@ -56,5 +87,9 @@ export class AudioOutbox {
   clear() {
     this.q = [];
     this.quiet = 0;
+    this.recent = [];
+    this.recentBytes = 0;
   }
 }
+
+const size = (x: Uint8Array | string) => (typeof x === "string" ? x.length : x.byteLength);

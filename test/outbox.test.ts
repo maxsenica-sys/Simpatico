@@ -61,3 +61,24 @@ catchUp(away);
 assert.deepEqual(back.sent.map((m: any) => m.text), ["Hello there", "How are you?"]);
 assert.equal(away.missed.length, 0);
 console.log("✓ captions missed during a dropout arrive when they're back");
+
+// 6. The connection dies with audio still in its send buffer: that audio never left the phone, so
+// it goes out again first on the next connection (it used to be lost: ~2 s before every drop).
+ob = new AudioOutbox();
+ws = sock();
+// Real frames: 100 ms of 16 kHz PCM16 plus the level byte.
+const big = (n: number) => Object.assign(new Uint8Array(3201), { 0: n });
+for (let i = 1; i <= 5; i++) ob.audio(ws, big(i), -20, true);
+assert.equal(ws.sent.length, 5);
+// Frames 4 and 5 and a ping were still waiting when it died.
+ob.audio(null, big(6), -20, false);
+ob.unsent(3201 * 2 + 12);
+ws = sock();
+ob.flush(ws);
+assert.deepEqual(ws.sent.map((x: Uint8Array) => x[0]), [4, 5, 6], "the unsent frames first, in order, then what came after");
+// Nothing from before is sent a third time if this one dies cleanly.
+ob.unsent(0);
+const ws2 = sock();
+ob.flush(ws2);
+assert.equal(ws2.sent.length, 0);
+console.log("✓ audio still in a dead connection's send buffer is sent again on the next one");

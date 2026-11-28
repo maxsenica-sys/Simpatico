@@ -400,6 +400,16 @@ export class SpeakerPipeline {
     return !!this.reads && !sameLanguage(u.lang, this.reads);
   }
 
+  /**
+   * The language to tell the translator a sentence is in: the speaker's full tag ("en-AU",
+   * "es-MX") when it is their own language, so regional words are read right ("English
+   * (Australia)": "thongs" are flip-flops); the detected base code otherwise. (Passing u.lang
+   * alone dropped the region for every call, with detection off too.)
+   */
+  private sourceTag(u: Utterance) {
+    return this.speaks && sameLanguage(u.lang, this.speaks) ? this.speaks : u.lang;
+  }
+
   /** Claude writes the subtitles (and Soniox only transcribes). */
   private get claudeWrites() {
     return this.translating && refineConfigured() && Date.now() >= this.backupUntil;
@@ -638,7 +648,9 @@ export class SpeakerPipeline {
     }
     for (const u of this.closing) u.trLive = "";
     if (this.open) this.open.trLive = "";
-    const touched = new Set<Utterance>();
+    // The open line is looked at even when no word of this response is for it: its words still
+    // being recognised may have gone (see emit()).
+    const touched = new Set<Utterance>(this.open ? [this.open] : []);
 
     for (const tok of tokens) {
       const isTr = tok.translation_status === "translation";
@@ -757,7 +769,7 @@ export class SpeakerPipeline {
           // The next few words already heard: lets the translator see the verb that is coming
           // (verb-last languages) without translating it yet.
           ahead: final ? undefined : units.slice(upTo, upTo + 3).join(sep).trim() || undefined,
-          sourceLang: u.lang,
+          sourceLang: this.sourceTag(u),
           targetLang: this.reads!,
           context: this.host.context(),
           people: this.host.people?.(),
@@ -911,7 +923,7 @@ export class SpeakerPipeline {
           before: units.slice(0, from).join(sep),
           shown: u.steadyText,
           final: false,
-          sourceLang: u.lang,
+          sourceLang: this.sourceTag(u),
           targetLang: this.reads!,
           context: this.host.context(),
           people: this.host.people?.(),
@@ -951,6 +963,12 @@ export class SpeakerPipeline {
     if (own && own !== u.lastOwnText) {
       u.lastOwnText = own;
       this.host.toSpeaker({ t: "own", id: u.id, text: own, final: u.state !== "open" });
+    } else if (!own && u.lastOwnText) {
+      // The words shown were still being recognised and are gone (Soniox dropped them, or, In
+      // person, they turned out to be the other person's): clear the line rather than leave a
+      // ghost of them on screen as if this speaker were still talking.
+      u.lastOwnText = "";
+      this.host.toSpeaker({ t: "own", id: u.id, text: "", final: true });
     }
     if (this.translating && !this.detect && this.host.toOriginal && own && own !== u.lastOrigText && u.state === "open") {
       u.lastOrigText = own;
@@ -978,6 +996,7 @@ export class SpeakerPipeline {
     const source = u.origFinal.trim();
     if (!source) {
       u.state = "done";
+      if (u.lastOwnText) this.host.toSpeaker({ t: "own", id: u.id, text: "", final: true });
       if (u.lastReaderText) this.host.toReader({ t: "caption", id: u.id, stage: "final", text: "", style: this.instantTag });
       if (u.steadyText || u.previewText) this.steadyEmit(u, true);
       return;
@@ -1031,7 +1050,7 @@ export class SpeakerPipeline {
     const closedAt = Date.now();
     refine({
       source,
-      sourceLang: u.lang,
+      sourceLang: this.sourceTag(u),
       targetLang: this.reads!,
       speaker: this.host.label,
       context,

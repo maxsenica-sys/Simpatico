@@ -68,6 +68,11 @@ export class SonioxStream extends EventEmitter {
   private lastSent = 0;
   private keepalive: NodeJS.Timeout | null = null;
   private lastFinalize = 0;
+  /** A finalize asked for while connecting, or too soon after the last one (sent later). */
+  private finalizeWanted = false;
+  private finalizeTimer: NodeJS.Timeout | null = null;
+  /** When audio was last sent (keepalives don't count): someone is talking. */
+  lastAudioAt = 0;
   readonly startedAt = Date.now();
 
   constructor(readonly config: SonioxStreamConfig) {
@@ -109,6 +114,12 @@ export class SonioxStream extends EventEmitter {
       this.pending = [];
       this.pendingBytes = 0;
       this.lastSent = Date.now();
+      // Speech ended while we were connecting (a short "evet" after the stream had gone idle):
+      // without this its words would stay unfinished until someone spoke again.
+      if (this.finalizeWanted) {
+        this.finalizeWanted = false;
+        this.finalize();
+      }
       this.keepalive = setInterval(() => {
         if (this.open && Date.now() - this.lastSent > KEEPALIVE_MS) {
           ws.send(JSON.stringify({ type: "keepalive" }));
@@ -142,6 +153,7 @@ export class SonioxStream extends EventEmitter {
 
   sendAudio(chunk: Buffer) {
     if (this.closed) return;
+    this.lastAudioAt = Date.now();
     if (this.open && this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(chunk);
       this.lastSent = Date.now();
@@ -154,9 +166,32 @@ export class SonioxStream extends EventEmitter {
     }
   }
 
-  /** Ask Soniox to finalize everything heard so far (returns a "<fin>" token). Rate-limited. */
+  /**
+   * Ask Soniox to finalize everything heard so far (returns a "<fin>" token). Rate-limited.
+   * The phone only sends audio while someone is talking, so after speech ends Soniox never hears
+   * the silence its endpoint detection needs: this is what finishes the sentence. A request that
+   * comes while connecting, or within the rate limit, is therefore sent later instead of dropped
+   * (dropped, the words stayed unfinished and untranslated until someone spoke again, or the
+   * stream went idle 15 s later). Returns whether it was sent now.
+   */
   finalize(): boolean {
-    if (!this.open || this.closed || Date.now() - this.lastFinalize < 1500) return false;
+    if (this.closed) return false;
+    if (!this.open) {
+      this.finalizeWanted = true;
+      return false;
+    }
+    const wait = this.lastFinalize + 1500 - Date.now();
+    if (wait > 0) {
+      if (!this.finalizeTimer) {
+        const asked = Date.now();
+        this.finalizeTimer = setTimeout(() => {
+          this.finalizeTimer = null;
+          // Someone started talking again meanwhile: their speech-end will finalize it.
+          if (this.lastAudioAt <= asked) this.finalize();
+        }, wait);
+      }
+      return false;
+    }
     this.lastFinalize = Date.now();
     this.ws?.send(JSON.stringify({ type: "finalize" }));
     return true;
@@ -181,6 +216,8 @@ export class SonioxStream extends EventEmitter {
     this.open = false;
     if (this.keepalive) clearInterval(this.keepalive);
     this.keepalive = null;
+    if (this.finalizeTimer) clearTimeout(this.finalizeTimer);
+    this.finalizeTimer = null;
     this.pending = [];
     const ws = this.ws;
     this.ws = null;

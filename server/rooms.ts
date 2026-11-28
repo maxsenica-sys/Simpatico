@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import type { WebSocket } from "ws";
-import { baseLang, type ParticipantLang } from "../shared/lang";
+import { baseLang, sameLanguage, type ParticipantLang } from "../shared/lang";
 import type { CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfile, Topic } from "../shared/protocol";
 import { TYPED_MAX } from "../shared/protocol";
 import { log } from "./log";
@@ -432,7 +432,8 @@ function makePipeline(room: Room, p: Peer, key: string): SpeakerPipeline {
       room.recent.set(id, { from: p.id, source, translation, srcLang: lang || p.lang.speaks, tgtLang: key === "same" ? p.lang.speaks : key });
       if (room.recent.size > RECENT_LINES) room.recent.delete(room.recent.keys().next().value!);
       // Said in the reader's language and passed through: there is no other language to keep.
-      if (translation === source.replace(/\s+/g, " ").trim()) return;
+      // (Only then: a translated line can read the same, "OK" or a name, and still goes out.)
+      if (sameLanguage(lang || p.lang.speaks, key === "same" ? p.lang.speaks : key) && translation === source.replace(/\s+/g, " ").trim()) return;
       // Both languages go to the phones in the call, for people who keep their conversations on
       // their own phone. Nothing more is held here than before.
       const pair: ServerMsg = { t: "pair", id, source, translation };

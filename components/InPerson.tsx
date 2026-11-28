@@ -469,7 +469,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
       </section>
 
       {/* The owner's controls, in the owner's language: between the halves, or (phone on its
-          side) along the top edge, between the two columns. */}
+          side) along the top edge, above the two columns. */}
       <nav className="ip-mid">
         <button className="pill" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
           <span className="ip-flip-icon" aria-hidden="true">

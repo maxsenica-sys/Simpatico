@@ -92,7 +92,7 @@ try {
   await page.screenshot({ path: out("inperson-3-after-changes.png") });
   if (errors.length) throw new Error("page errors: " + errors.join("; "));
 
-  step("Phone turned on its side (lying flat, like Pong): two columns side by side, each turned to face its end, me on the right, the controls along the top");
+  step("Phone turned on its side (two people side by side): two upright columns, theirs on the left, mine on the right, the controls along the top");
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(500);
   const sideways = () =>
@@ -124,12 +124,12 @@ try {
   if (Math.abs((ls.pills.l + ls.pills.r) / 2 - ls.w / 2) > 4) throw new Error("the controls should be centred");
   if (ls.them.r > ls.me.l + 1) throw new Error("their column should be on the left, mine on the right");
   for (const c of [ls.them, ls.me]) if (c.t < ls.bar.b - 1 || c.b > ls.h + 1 || c.r - c.l < ls.w / 2 - 4) throw new Error("each column should fill its side below the bar: " + JSON.stringify(c));
-  if (ls.turnThem !== 90 || ls.turnMe !== -90) throw new Error(`each column should face its own end (got ${ls.turnThem} / ${ls.turnMe})`);
+  if (ls.turnThem !== 0 || ls.turnMe !== 0) throw new Error(`both columns should be the right way up (got ${ls.turnThem} / ${ls.turnMe})`);
   if (ls.caps.some((c) => c.l < 0 || c.r > ls.w || c.t < ls.bar.b || c.b > ls.h)) throw new Error("caption panels should stay on screen: " + JSON.stringify(ls.caps));
   await page.screenshot({ path: out("inperson-4-sideways.png") });
   await page.getByRole("button", { name: "Flip" }).click();
   const lf = await sideways();
-  if (lf.me.r > lf.them.l + 1 || lf.turnMe !== 90 || lf.turnThem !== -90 || lf.bar.t > 1) throw new Error("Flip on its side should swap the two sides and keep the bar at the top");
+  if (lf.me.r > lf.them.l + 1 || lf.turnMe !== 0 || lf.turnThem !== 0 || lf.bar.t > 1) throw new Error("Flip on its side should swap the two sides and keep the bar at the top");
   await page.screenshot({ path: out("inperson-4-sideways-flipped.png") });
   await page.getByRole("button", { name: "Flip" }).click();
   await page.setViewportSize({ width: 390, height: 844 });

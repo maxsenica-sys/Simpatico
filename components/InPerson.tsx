@@ -816,12 +816,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
             <p className="ip-empty">{tt("ipThemHint")}</p>
           )}
         </div>
-        {s.ownThem && (
-          <div className="ip-own">
-            <i>{tt("ipYouSaid")}</i>
-            {s.ownThem.text}
-          </div>
-        )}
+        <OwnHistory session={s} who="them" label={tt("ipYouSaid")} />
         {picking === "them" && (
           <LangList
             title={tt("ipYourLang")}
@@ -870,12 +865,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
             <p className="ip-empty">{s.theirs ? t("ipStartTalking") : t("ipListening")}</p>
           )}
         </div>
-        {s.ownMe && (
-          <div className="ip-own">
-            <i>{t("ipYouSaid")}</i>
-            {s.ownMe.text}
-          </div>
-        )}
+        <OwnHistory session={s} who="me" label={t("ipYouSaid")} />
         {picking === "me" && (
           <LangList
             title={t("ipYourLang")}
@@ -897,6 +887,41 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
  * A language list that opens inside one person's half (so it's the right way up for them).
  * Our own list rather than the phone's picker, which misbehaves inside an upside-down screen.
  */
+/**
+ * What this person has said, in their own words: always there and the same size on both halves
+ * (so the two sides line up), newest at the bottom, and scrollable back through the whole
+ * conversation. It follows new words unless the person has scrolled back to read.
+ */
+function OwnHistory({ session: s, who, label }: { session: Session; who: "me" | "them"; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const lines = [...s.log.entries()].filter(([, l]) => l.by === who && l.said.trim()).slice(-200);
+  const last = lines.length ? lines[lines.length - 1][1].said : "";
+  useEffect(() => {
+    const el = box.current;
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+  }, [lines.length, last]);
+  return (
+    <div className="ip-own">
+      <i>{label}</i>
+      <div
+        ref={box}
+        className="ip-own-list"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+        }}
+      >
+        {lines.map(([id, l], i) => (
+          <p key={id} className={i === lines.length - 1 ? "latest" : undefined}>
+            {l.said.trim()}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function LangList({ title, current, exclude, onPick, onClose }: { title: string; current: string | null; exclude: string | null; onPick: (code: string) => void; onClose: () => void }) {
   const cur = baseLang(current);
   const not = baseLang(exclude);

@@ -42,7 +42,7 @@ try {
   await page.locator(".ip-live").waitFor({ timeout: 10000 });
 
   step("My words show on my half; their language is worked out (Spanish) from what they say");
-  await page.waitForFunction(() => /You said/.test(document.querySelector(".ip-half.me .ip-own")?.textContent ?? ""), null, { timeout: 15000 });
+  await page.waitForFunction(() => /You said/.test(document.querySelector(".ip-half.me .ip-own")?.textContent ?? "") && !!document.querySelector(".ip-half.me .ip-own-list p")?.textContent.trim(), null, { timeout: 15000 });
   await page.waitForFunction(() => /Español/.test(document.querySelector(".ip-half.them .ip-lang")?.textContent ?? ""), null, { timeout: 20000 });
 
   step("Each half shows the other person's words translated: theirs on mine (English), mine on theirs (Spanish)");
@@ -111,6 +111,11 @@ try {
         pills: { l: Math.min(...pills.map((p) => p.left)), r: Math.max(...pills.map((p) => p.right)), b: Math.max(...pills.map((p) => p.bottom)) },
         them: box(".ip-half.them"),
         me: box(".ip-half.me"),
+        capsThem: box(".ip-half.them .ip-caps"),
+        capsMe: box(".ip-half.me .ip-caps"),
+        ownThem: box(".ip-half.them .ip-own"),
+        ownMe: box(".ip-half.me .ip-own"),
+        ownScroll: [...document.querySelectorAll(".ip-own-list")].map((e) => getComputedStyle(e).overflowY),
         caps: [...document.querySelectorAll(".ip-caps")].map((e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }),
         turnThem: turn(".ip-half.them"),
         turnMe: turn(".ip-half.me"),
@@ -126,6 +131,10 @@ try {
   for (const c of [ls.them, ls.me]) if (c.t < ls.bar.b - 1 || c.b > ls.h + 1 || c.r - c.l < ls.w / 2 - 4) throw new Error("each column should fill its side below the bar: " + JSON.stringify(c));
   if (ls.turnThem !== 0 || ls.turnMe !== 0) throw new Error(`both columns should be the right way up (got ${ls.turnThem} / ${ls.turnMe})`);
   if (ls.caps.some((c) => c.l < 0 || c.r > ls.w || c.t < ls.bar.b || c.b > ls.h)) throw new Error("caption panels should stay on screen: " + JSON.stringify(ls.caps));
+  const even = (x, y) => Math.abs(x.t - y.t) < 1 && Math.abs(x.b - y.b) < 1 && Math.abs((x.r - x.l) - (y.r - y.l)) < 1;
+  if (!even(ls.capsThem, ls.capsMe)) throw new Error("the two caption boxes should be exactly even: " + JSON.stringify([ls.capsThem, ls.capsMe]));
+  if (!even(ls.ownThem, ls.ownMe)) throw new Error("the two 'said' boxes should be exactly even: " + JSON.stringify([ls.ownThem, ls.ownMe]));
+  if (ls.ownScroll.some((o) => o !== "auto")) throw new Error("what each person said should scroll back");
   await page.screenshot({ path: out("inperson-4-sideways.png") });
   await page.getByRole("button", { name: "Flip" }).click();
   const lf = await sideways();

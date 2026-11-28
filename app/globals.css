@@ -1036,8 +1036,12 @@ p { margin: 0; line-height: 1.5; }
 .ip-caps .cap-latest { bottom: 4px; right: 8px; }
 .ip-caps .typing { position: absolute; left: 4px; bottom: 4px; }
 .ip-empty { margin: auto 0 0; color: var(--muted); font-size: 1.05rem; line-height: 1.45; }
-.ip-own { padding: 9px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); font-size: 0.95rem; line-height: 1.35; color: rgba(255, 255, 255, 0.85); max-height: 4.2em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.ip-own i { display: block; font-style: normal; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
+/* What each person said: the same fixed height on both halves, scrollable back through it all. */
+.ip-own { flex: none; display: flex; flex-direction: column; height: calc(0.95rem * 1.35 * 3 + 0.68rem * 1.4 + 20px); padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); font-size: 0.95rem; line-height: 1.35; color: rgba(255, 255, 255, 0.85); }
+.ip-own-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.ip-own-list p { margin: 0; color: rgba(255, 255, 255, 0.5); }
+.ip-own-list p.latest { color: rgba(255, 255, 255, 0.88); }
+.ip-own i { flex: none; display: block; font-style: normal; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
 /* In person, ended: save it before leaving (in the owner's half, the right way up). */
 .ip-end { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.92); }
 .ip-end-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
@@ -1086,12 +1090,14 @@ p { margin: 0; line-height: 1.5; }
   .ip-mid .pill { padding: 7px 14px; }
   .ip-flip-icon { transform: rotate(90deg); }
   .ip-half { grid-row: 2; transform: none; min-height: 0; gap: 8px; padding: 12px 18px calc(var(--safe-b) + 14px); }
-  .ip-live:not(.flipped) .ip-half.them, .ip-live.flipped .ip-half.me { grid-column: 1; padding-left: calc(env(safe-area-inset-left, 0px) + 18px); border-right: 1px solid var(--line); }
+  .ip-live:not(.flipped) .ip-half.them, .ip-live.flipped .ip-half.me { grid-column: 1; padding-left: calc(env(safe-area-inset-left, 0px) + 18px); }
   .ip-live:not(.flipped) .ip-half.me, .ip-live.flipped .ip-half.them { grid-column: 2; padding-right: calc(env(safe-area-inset-right, 0px) + 18px); }
-  .ip-live.flipped .ip-half.them { border-right: 0; }
+  /* The line between the two sides: drawn over them, so both columns are exactly the same width. */
+  .ip-live::after { content: ""; position: absolute; z-index: 2; left: 50%; top: var(--ip-bar); bottom: 0; width: 1px; transform: translateX(-50%); background: var(--line); pointer-events: none; }
   .ip-half.them { transform: none; background: linear-gradient(to top, #0f1a15, var(--bg) 75%); }
   .ip-half.me { background: linear-gradient(to top, #0f1422, var(--bg) 75%); }
   .ip-head { min-height: 32px; }
+  .ip-own { height: calc(0.95rem * 1.35 * 2 + 0.68rem * 1.4 + 18px); padding: 7px 12px; }
   .ip-end { overflow-y: auto; display: flex; padding: 12px calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--safe-b) + 12px) calc(env(safe-area-inset-left, 0px) + 16px); }
   .ip-end-card { margin: auto; gap: 10px; padding: 18px 20px; }
 }

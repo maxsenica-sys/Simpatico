@@ -370,6 +370,8 @@
   "ipThemHint": "تحدّث بلغتك. ما يقوله الآخر يظهر هنا.",
   "ipTheySpeak": "يتحدث {lang}",
   "ipFlip": "قلب",
+  "ipSideBySide": "جنبًا إلى جنب",
+  "ipUpright": "عمودي",
   "ipSize": "حجم النص",
   "ipEnd": "إنهاء",
   "capNew": "{n} جديدة",

@@ -70,16 +70,24 @@ export function onAppResume(cb: () => void): () => void {
   if (!app) return () => {};
   let stopped = false;
   let handle: { remove(): Promise<void> | void } | null = null;
-  void app
-    .addListener("resume", cb)
-    .then((h) => {
-      if (stopped) void h?.remove();
-      else handle = h;
-    })
-    .catch(() => {});
+  const keep = (h: { remove(): Promise<void> | void } | null | undefined) => {
+    if (!h) return;
+    if (stopped) void Promise.resolve(h.remove?.()).catch(() => {});
+    else handle = h;
+  };
+  // The app's plugin bridge returns the listener handle itself, not a promise of one (the
+  // typings say a promise): this used to throw, which stopped In person's watchdog from starting.
+  // Take either, and never let a bridge problem break the caller.
+  try {
+    const r = app.addListener("resume", cb) as unknown;
+    if (r && typeof (r as Promise<unknown>).then === "function") (r as Promise<{ remove(): Promise<void> | void }>).then(keep, () => {});
+    else keep(r as { remove(): Promise<void> | void });
+  } catch {}
   return () => {
     stopped = true;
-    void handle?.remove();
+    try {
+      void Promise.resolve(handle?.remove?.()).catch(() => {});
+    } catch {}
   };
 }
 

@@ -689,11 +689,56 @@ class Session {
 
 const session = { current: null as Session | null };
 
+/**
+ * The sideways layout (two people side by side, both reading the right way up). It comes on by
+ * itself when the phone turns sideways and then STAYS until "Upright" is tapped, because iOS is not
+ * a reliable guide: a phone lying flat on a table often flips back to upright on a small tilt, and
+ * with Portrait Orientation Lock on it never turns at all. While the phone reports itself upright,
+ * the sideways layout is drawn turned a quarter round, towards the side it was last held (or the
+ * usual way, top of the phone to the left); Flip turns it round for the other way.
+ */
+function useSideBySide() {
+  const [side, setSide] = useState(false);
+  const [land, setLand] = useState(false);
+  // 90: top of the phone to the left (the usual way to turn it); 270: to the right.
+  const [angle, setAngle] = useState<90 | 270>(90);
+  useEffect(() => {
+    const mq = window.matchMedia("(orientation: landscape) and (max-height: 560px)");
+    const read = () => {
+      const a = (screen.orientation?.angle ?? Number((window as { orientation?: number }).orientation ?? 0)) % 360;
+      return a === 270 || a === -90 ? 270 : 90;
+    };
+    const update = () => {
+      setLand(mq.matches);
+      if (mq.matches) {
+        setSide(true);
+        setAngle(read());
+      }
+    };
+    update();
+    mq.addEventListener?.("change", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      mq.removeEventListener?.("change", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+  const rotated = side && !land;
+  return {
+    side,
+    rotated,
+    className: side ? `side${rotated ? ` rot${angle}` : ""}` : "",
+    toggle: () => setSide((v) => !v),
+    turn: () => setAngle((a) => (a === 90 ? 270 : 90)),
+  };
+}
+
 function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const t = useT();
   const [, setTick] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [size, setSize] = useState(1);
+  const lay = useSideBySide();
   /** Whose language list is open (each opens inside that person's half, the right way up). */
   const [picking, setPicking] = useState<"me" | "them" | null>(null);
   const [them, setThem] = useState<Strings>(en);
@@ -766,7 +811,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const iTalk = !!s.ownMe && !s.ownMe.final;
 
   return (
-    <main className={`ip-live ${flipped ? "flipped" : ""}`} style={{ ["--cap-size" as string]: SIZES[size] }}>
+    <main className={`ip-live ${lay.className} ${flipped && !lay.rotated ? "flipped" : ""}`} style={{ ["--cap-size" as string]: SIZES[size] }}>
       {!done && <Recovery session={s} onEnd={finish} />}
       {done && (
         <div className="ip-end" role="dialog" aria-modal="true" aria-label={t("talkEnded")}>
@@ -834,7 +879,14 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
       {/* The owner's controls, in the owner's language: between the halves, or (phone on its
           side) along the top edge, above the two columns. */}
       <nav className="ip-mid">
-        <button className="pill" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
+        {/* Side by side when held sideways (it stays that way however the phone reports itself),
+            Upright to go back. */}
+        <button className="pill" onClick={lay.toggle} aria-pressed={lay.side}>
+          {t(lay.side ? "ipUpright" : "ipSideBySide")}
+        </button>
+        {/* Upright: their half turns round. Side by side: the two sides swap (or, when the phone
+            says it's upright, the whole screen turns round for holding it the other way). */}
+        <button className="pill" onClick={() => (lay.rotated ? lay.turn() : setFlipped((f) => !f))} aria-label={t("ipFlip")}>
           <span className="ip-flip-icon" aria-hidden="true">
             ⇅
           </span>{" "}

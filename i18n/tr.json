@@ -370,6 +370,8 @@
   "ipThemHint": "Kendi dilinde konuş. Söyledikleri burada görünür.",
   "ipTheySpeak": "{lang} konuşuyor",
   "ipFlip": "Çevir",
+  "ipSideBySide": "Yan yana",
+  "ipUpright": "Dik",
   "ipSize": "Yazı boyutu",
   "ipEnd": "Bitir",
   "capNew": "{n} yeni",

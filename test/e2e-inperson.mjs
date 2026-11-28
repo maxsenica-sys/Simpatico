@@ -141,9 +141,35 @@ try {
   if (lf.me.r > lf.them.l + 1 || lf.turnMe !== 0 || lf.turnThem !== 0 || lf.bar.t > 1) throw new Error("Flip on its side should swap the two sides and keep the bar at the top");
   await page.screenshot({ path: out("inperson-4-sideways-flipped.png") });
   await page.getByRole("button", { name: "Flip" }).click();
+
+  step("The phone says it's upright again (lying flat, a tilt, or rotation lock): side by side stays, drawn turned a quarter round; Flip turns it the other way; Upright goes back");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  const rot = await page.evaluate(() => {
+    const live = document.querySelector(".ip-live");
+    const r = live.getBoundingClientRect();
+    const m = new DOMMatrix(getComputedStyle(live).transform);
+    const them = document.querySelector(".ip-half.them").getBoundingClientRect();
+    const me = document.querySelector(".ip-half.me").getBoundingClientRect();
+    return { cls: live.className, turn: Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI), box: { l: r.left, t: r.top, r: r.right, b: r.bottom }, them: { t: them.top, b: them.bottom }, me: { t: me.top, b: me.bottom } };
+  });
+  console.log("  held sideways, phone says upright:", JSON.stringify(rot));
+  if (!/\bside\b/.test(rot.cls) || !/rot90/.test(rot.cls) || rot.turn !== 90) throw new Error("side by side should stay, turned a quarter round");
+  if (Math.abs(rot.box.l) > 1 || Math.abs(rot.box.t) > 1 || Math.abs(rot.box.r - 390) > 1 || Math.abs(rot.box.b - 844) > 1) throw new Error("the turned layout should fill the screen exactly: " + JSON.stringify(rot.box));
+  // Turned clockwise: the left column (theirs) ends up at the top of the upright screen.
+  if (!(rot.them.b <= rot.me.t + 1)) throw new Error("their column should be towards the phone's top, mine towards its bottom");
+  await page.screenshot({ path: out("inperson-4-sideways-held.png") });
+  await page.getByRole("button", { name: "Flip" }).click();
+  if (!/rot270/.test(await page.evaluate(() => document.querySelector(".ip-live").className))) throw new Error("Flip should turn the sideways layout the other way round");
+  await page.getByRole("button", { name: "Upright" }).click();
   await page.waitForTimeout(300);
+  if (/\bside\b/.test(await page.evaluate(() => document.querySelector(".ip-live").className))) throw new Error("Upright should go back to the upright layout");
   if (Math.abs((await sideways()).turnThem) !== 180) throw new Error("back upright, their half should be upside down again");
+  step("Side by side by hand, without turning the phone (rotation lock on): the same layout, turned");
+  await page.getByRole("button", { name: "Side by side" }).click();
+  await page.waitForTimeout(300);
+  if (!/rot(90|270)/.test(await page.evaluate(() => document.querySelector(".ip-live").className))) throw new Error("Side by side should work with the phone upright");
+  await page.getByRole("button", { name: "Upright" }).click();
 
   step("Flip turns the whole screen round; End goes home");
   await page.getByRole("button", { name: "Flip" }).click();

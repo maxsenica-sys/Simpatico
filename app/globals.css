@@ -1080,27 +1080,35 @@ p { margin: 0; line-height: 1.5; }
 .ip-mid .pill.end { background: var(--danger); }
 .ip-flip-icon { display: inline-block; }
 
-/* In person, phone turned on its side: the two people stand side by side and both read the
-   screen the right way up. Two upright columns, their language on the left and mine on the right
-   (Flip swaps them), with Flip, Aa and End in a thin bar along the top. */
-@media (orientation: landscape) and (max-height: 560px) {
-  .ip-live { --ip-bar: calc(var(--safe-t) + 48px); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: var(--ip-bar) minmax(0, 1fr); }
-  .ip-live.flipped { transform: none; }
-  .ip-mid { grid-column: 1 / -1; grid-row: 1; padding: var(--safe-t) calc(env(safe-area-inset-right, 0px) + 16px) 0 calc(env(safe-area-inset-left, 0px) + 16px); flex-wrap: nowrap; gap: 10px; border-block: 0; border-bottom: 1px solid var(--line); }
-  .ip-mid .pill { padding: 7px 14px; }
-  .ip-flip-icon { transform: rotate(90deg); }
-  .ip-half { grid-row: 2; transform: none; min-height: 0; gap: 8px; padding: 12px 18px calc(var(--safe-b) + 14px); }
-  .ip-live:not(.flipped) .ip-half.them, .ip-live.flipped .ip-half.me { grid-column: 1; padding-left: calc(env(safe-area-inset-left, 0px) + 18px); }
-  .ip-live:not(.flipped) .ip-half.me, .ip-live.flipped .ip-half.them { grid-column: 2; padding-right: calc(env(safe-area-inset-right, 0px) + 18px); }
-  /* The line between the two sides: drawn over them, so both columns are exactly the same width. */
-  .ip-live::after { content: ""; position: absolute; z-index: 2; left: 50%; top: var(--ip-bar); bottom: 0; width: 1px; transform: translateX(-50%); background: var(--line); pointer-events: none; }
-  .ip-half.them { transform: none; background: linear-gradient(to top, #0f1a15, var(--bg) 75%); }
-  .ip-half.me { background: linear-gradient(to top, #0f1422, var(--bg) 75%); }
-  .ip-head { min-height: 32px; }
-  .ip-own { height: calc(0.95rem * 1.35 * 2 + 0.68rem * 1.4 + 18px); padding: 7px 12px; }
-  .ip-end { overflow-y: auto; display: flex; padding: 12px calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--safe-b) + 12px) calc(env(safe-area-inset-left, 0px) + 16px); }
-  .ip-end-card { margin: auto; gap: 10px; padding: 18px 20px; }
-}
+/* In person, side by side (the phone held sideways, two people next to each other, both reading
+   the right way up): two upright columns, their language on the left and mine on the right (Flip
+   swaps them), Upright / Flip / Aa / End in a thin bar along the top. Switched on by the phone
+   turning sideways, and kept until Upright is tapped (see useSideBySide). The --sl/--sr/--st/--sb
+   insets are the screen edges that end up left/right/top/bottom of the sideways layout. */
+.ip-live.side { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: var(--safe-t); --sb: var(--safe-b);
+  --ip-bar: calc(var(--st) + 48px); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: var(--ip-bar) minmax(0, 1fr); }
+/* The phone says it is upright but it is still held sideways: draw the layout turned a quarter
+   round, filling the screen. rot90: the top of the layout along the phone's right edge. */
+.ip-live.side.rot90, .ip-live.side.rot270 { inset: auto; top: 0; left: 0; width: 100vh; height: 100vw; transform-origin: 0 0; }
+@supports (height: 100dvh) { .ip-live.side.rot90, .ip-live.side.rot270 { width: 100dvh; } }
+.ip-live.side.rot90 { transform: translateX(100vw) rotate(90deg); --sl: var(--safe-t); --sr: var(--safe-b); --st: 0px; --sb: 0px; }
+.ip-live.side.rot270 { transform: translateY(100vh) rotate(-90deg); --sl: var(--safe-b); --sr: var(--safe-t); --st: 0px; --sb: 0px; }
+@supports (height: 100dvh) { .ip-live.side.rot270 { transform: translateY(100dvh) rotate(-90deg); } }
+.ip-live.side.flipped { transform: none; }
+.ip-live.side .ip-mid { grid-column: 1 / -1; grid-row: 1; padding: var(--st) calc(var(--sr) + 16px) 0 calc(var(--sl) + 16px); flex-wrap: nowrap; gap: 10px; border-block: 0; border-bottom: 1px solid var(--line); }
+.ip-live.side .ip-mid .pill { padding: 7px 14px; }
+.ip-live.side .ip-flip-icon { transform: rotate(90deg); }
+.ip-live.side .ip-half { grid-row: 2; transform: none; min-height: 0; gap: 8px; padding: 12px 18px calc(var(--sb) + 14px); }
+.ip-live.side:not(.flipped) .ip-half.them, .ip-live.side.flipped .ip-half.me { grid-column: 1; padding-left: calc(var(--sl) + 18px); }
+.ip-live.side:not(.flipped) .ip-half.me, .ip-live.side.flipped .ip-half.them { grid-column: 2; padding-right: calc(var(--sr) + 18px); }
+/* The line between the two sides: drawn over them, so both columns are exactly the same width. */
+.ip-live.side::after { content: ""; position: absolute; z-index: 2; left: 50%; top: var(--ip-bar); bottom: 0; width: 1px; transform: translateX(-50%); background: var(--line); pointer-events: none; }
+.ip-live.side .ip-half.them { transform: none; background: linear-gradient(to top, #0f1a15, var(--bg) 75%); }
+.ip-live.side .ip-half.me { background: linear-gradient(to top, #0f1422, var(--bg) 75%); }
+.ip-live.side .ip-head { min-height: 32px; }
+.ip-live.side .ip-own { height: calc(0.95rem * 1.35 * 2 + 0.68rem * 1.4 + 18px); padding: 7px 12px; }
+.ip-live.side .ip-end { overflow-y: auto; display: flex; padding: 12px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px); }
+.ip-live.side .ip-end-card { margin: auto; gap: 10px; padding: 18px 20px; }
 
 /* Caption box: the faint preview's own strip (two lines, fixed), under the settled text. */
 .cap-frame.with-preview .captions.cap-box-scroll { height: calc(var(--cap-size) * var(--cap-lh) * (var(--cap-lines) - 1)); }

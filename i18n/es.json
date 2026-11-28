@@ -370,6 +370,8 @@
   "ipThemHint": "Habla en tu idioma. Lo que diga aparece aquí.",
   "ipTheySpeak": "Habla {lang}",
   "ipFlip": "Girar",
+  "ipSideBySide": "Lado a lado",
+  "ipUpright": "Vertical",
   "ipSize": "Tamaño del texto",
   "ipEnd": "Terminar",
   "capNew": "{n} nuevas",

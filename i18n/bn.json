@@ -370,6 +370,8 @@
   "ipThemHint": "নিজের ভাষায় বলুন। অন্যজন যা বলেন এখানে দেখাবে।",
   "ipTheySpeak": "উনি {lang} বলেন",
   "ipFlip": "উল্টান",
+  "ipSideBySide": "পাশাপাশি",
+  "ipUpright": "খাড়া",
   "ipSize": "লেখার আকার",
   "ipEnd": "শেষ করুন",
   "capNew": "{n}টি নতুন",

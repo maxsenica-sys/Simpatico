@@ -1068,6 +1068,40 @@ p { margin: 0; line-height: 1.5; }
 .ip-mid { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; border-block: 1px solid var(--line); background: #111419; flex-wrap: wrap; }
 .ip-mid .pill { padding: 8px 13px; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
 .ip-mid .pill.end { background: var(--danger); }
+.ip-flip-icon { display: inline-block; }
+
+/* In person, phone turned on its side and lying flat between two people at its short ends (like
+   Pong): two columns, each turned a quarter round to face the person at that end, and the
+   controls in a thin bar along the top edge. The owner is on the right (the bottom of the phone
+   lands there when it is turned the usual way, to the left); Flip swaps the two sides. A half on
+   its side is laid out as an upright box (the column's height wide, its width tall) and turned
+   about its centre, so everything inside works as it does upright. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .ip-live { --ip-h: 100vh; --ip-bar: calc(var(--safe-t) + 48px); --ip-col: calc(var(--ip-h) - var(--ip-bar)); --ip-gap: 1px; display: block; }
+  @supports (height: 100dvh) { .ip-live { --ip-h: 100dvh; } }
+  .ip-live.flipped { transform: none; }
+  .ip-mid { position: absolute; z-index: 3; top: 0; left: 0; right: 0; height: var(--ip-bar); padding: var(--safe-t) calc(env(safe-area-inset-right, 0px) + 16px) 0 calc(env(safe-area-inset-left, 0px) + 16px); flex-wrap: nowrap; gap: 10px; border-block: 0; border-bottom: 1px solid var(--line); }
+  .ip-mid .pill { padding: 7px 14px; }
+  .ip-flip-icon { transform: rotate(90deg); }
+  /* The centre line between the two sides. */
+  .ip-live::after { content: ""; position: absolute; z-index: 2; left: 50%; top: var(--ip-bar); bottom: 0; width: 1px; transform: translateX(-50%); background: var(--line); }
+  .ip-half { position: absolute; top: calc(var(--ip-bar) + var(--ip-col) / 2); width: var(--ip-col); height: calc(50vw - var(--ip-gap)); gap: 8px; }
+  /* Left: turned clockwise, its foot against the left edge (notch side, sometimes). Its own left
+     edge is along the bar, its right edge along the bottom of the screen. */
+  .ip-live:not(.flipped) .ip-half.them, .ip-live.flipped .ip-half.me {
+    left: 25vw; transform: translate(-50%, -50%) rotate(90deg);
+    padding: 12px calc(var(--safe-b) + 18px) calc(env(safe-area-inset-left, 0px) + 18px) 14px; }
+  /* Right: turned the other way, its foot against the right edge. */
+  .ip-live:not(.flipped) .ip-half.me, .ip-live.flipped .ip-half.them {
+    left: 75vw; transform: translate(-50%, -50%) rotate(-90deg);
+    padding: 12px 14px calc(env(safe-area-inset-right, 0px) + 18px) calc(var(--safe-b) + 18px); }
+  /* Each side's colour starts at its own end of the phone, like two paddles. */
+  .ip-half.them { background: linear-gradient(to top, #0f1a15, var(--bg) 75%); }
+  .ip-half.me { background: linear-gradient(to top, #0f1422, var(--bg) 75%); }
+  .ip-head { min-height: 32px; }
+  .ip-end { overflow-y: auto; display: flex; padding: 12px calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--safe-b) + 12px) calc(env(safe-area-inset-left, 0px) + 16px); }
+  .ip-end-card { margin: auto; gap: 10px; padding: 18px 20px; }
+}
 
 /* Caption box: the faint preview's own strip (two lines, fixed), under the settled text. */
 .cap-frame.with-preview .captions.cap-box-scroll { height: calc(var(--cap-size) * var(--cap-lh) * (var(--cap-lines) - 1)); }

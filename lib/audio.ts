@@ -38,6 +38,11 @@ export class MicCapture {
   enabled = true;
   /** When the last ~100 ms of sound came through (silence included): 0 = never. Stops when iOS pauses the audio. */
   lastFrameAt = 0;
+  /**
+   * When the microphone last gave real sound (any level above digital silence; a working mic
+   * always hears some room noise). A muted track still delivers frames, but only of silence.
+   */
+  lastSoundAt = 0;
   /** Ignore voices much quieter than the person at this phone (people further away). */
   get focus() {
     return this.gate.focus;
@@ -83,8 +88,16 @@ export class MicCapture {
   get contextState(): string {
     return this.ctx.state;
   }
-  async resume() {
-    if (this.ctx.state !== "running") await this.ctx.resume().catch(() => {});
+  /**
+   * Wake the audio. Bounded: while iOS has the audio "interrupted" (a phone call, Siri, another
+   * app's audio), resume() can stay unanswered until the interruption ends, and whoever waited on
+   * it (Start, the microphone watchdog) used to wait with it.
+   */
+  async resume(ms = 3000) {
+    if (this.ctx.state === "running") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.ctx.resume().catch(() => {}), new Promise<void>((r) => (timer = setTimeout(r, ms)))]);
+    clearTimeout(timer);
   }
 
   /**
@@ -124,6 +137,7 @@ export class MicCapture {
 
   private onLevel(pcm: ArrayBuffer, db: number, zcr: number) {
     this.lastFrameAt = Date.now();
+    if (db > -100) this.lastSoundAt = this.lastFrameAt;
     if (!this.enabled) db = -120;
     const ev = this.gate.push(db, zcr, this.remoteTalking(), Date.now());
     if (ev === null) {

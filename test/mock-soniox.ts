@@ -7,7 +7,10 @@ import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 
 const WORDS = "so I was thinking we could grab dinner later if you are free tonight".split(" ");
-const wss = new WebSocketServer({ port: Number(process.env.MOCK_SONIOX_PORT ?? 3999) });
+// MOCK_SONIOX_CONNECT_MS: how long a connection takes to be accepted (the real service takes a few
+// hundred ms, during which the server must hold the audio it is given).
+const CONNECT_MS = Number(process.env.MOCK_SONIOX_CONNECT_MS ?? 0);
+const wss = new WebSocketServer({ port: Number(process.env.MOCK_SONIOX_PORT ?? 3999), ...(CONNECT_MS ? { verifyClient: (_: unknown, cb: (ok: boolean) => void) => void setTimeout(() => cb(true), CONNECT_MS) } : {}) });
 let openSockets = 0;
 
 wss.on("connection", (ws, req) => {

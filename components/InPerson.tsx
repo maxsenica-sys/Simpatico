@@ -456,11 +456,14 @@ class Session {
    */
   private lost(ws: WebSocket, why: string) {
     ws.onopen = ws.onmessage = ws.onclose = null;
+    // What was still waiting in its send buffer never left the phone.
+    const unsent = ws.bufferedAmount;
     try {
       ws.close();
     } catch {}
     if (this.ws !== ws || this.ended) return;
     if (this.first) return this.settleFirst("unavailable");
+    this.outbox.unsent(unsent);
     this.ws = null;
     this.readyWs = null;
     this.doubtful = false;
@@ -468,9 +471,26 @@ class Session {
     this.pongTimer = null;
     this.downSince ||= Date.now();
     this.status = "paused";
+    this.settleOpenLines();
     this.changed();
     if (why !== "closed") this.retries = 0;
     this.wsTimer = setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retries++));
+  }
+
+  /**
+   * Lines the lost connection was still building will never be finished by it (the next
+   * connection is a new server session, with new ids): settle them as they stand. Otherwise each
+   * stayed "being said" for good: the "talking" sign never went off, and the caption box kept it
+   * as the line still arriving (it never went quiet, and held every later line in its stretch).
+   */
+  private settleOpenLines() {
+    const now = Date.now();
+    const settle = (list: Caption[]) =>
+      list.map((c) => (c.doneAt !== null ? c : { ...c, text: `${c.text}${c.tail ? ` ${c.tail}` : ""}`.trim(), tail: undefined, stage: "final" as const, doneAt: now })).filter((c) => c.text);
+    this.forMe = settle(this.forMe);
+    this.forThem = settle(this.forThem);
+    if (this.ownMe && !this.ownMe.final) this.ownMe = { ...this.ownMe, final: true };
+    if (this.ownThem && !this.ownThem.final) this.ownThem = { ...this.ownThem, final: true };
   }
 
   /** Is the connection alive? Reconnects now if it is plainly gone; asks the server if it looks fine. */
@@ -485,6 +505,13 @@ class Session {
     if (ws.readyState === WebSocket.CONNECTING) return;
     if (ws.readyState !== WebSocket.OPEN) return this.lost(ws, "not-open");
     if (away && this.pongs && ws === this.readyWs) this.doubtful = true;
+    // Back from away with a ping still unanswered from before: its timer ran (or was frozen)
+    // while away and would now call the connection dead before the answer waiting on it is even
+    // read, or it kept this check from asking at all. Ask afresh, and wait from now.
+    if (away && this.pongTimer) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
     this.ping();
   }
 
@@ -504,8 +531,10 @@ class Session {
         this.doubtful = false;
         return this.outbox.flush(ws, this.canSend());
       }
-      // In the background timers run late: look again on coming back.
-      if (document.visibilityState !== "visible") return;
+      // In the background timers can run late (a frozen page): look again on coming back. Not
+      // when the microphone is still delivering audio (the iPhone app listening in the
+      // background): the page is running, so the silence is real.
+      if (document.visibilityState !== "visible" && !this.hearing(Date.now())) return;
       this.lost(ws, "no-pong");
     }, PONG_WAIT_MS);
   }
@@ -575,6 +604,7 @@ class Session {
   recover() {
     if (this.ended || document.visibilityState !== "visible") return;
     void this.mic?.resume();
+    this.awake.again();
     this.checkSocket(true);
     // A microphone iOS ended is replaced at once; a paused one usually comes back by itself.
     if (this.track?.readyState === "ended") this.tick();
@@ -583,12 +613,29 @@ class Session {
   private micQuiet(now: number): boolean {
     const m = this.mic;
     const t = this.track;
-    return !m || !t || t.readyState === "ended" || t.muted || m.contextState !== "running" || now - m.lastFrameAt > MIC_QUIET_MS;
+    if (!m || !t || t.readyState === "ended" || m.contextState !== "running" || now - m.lastFrameAt > MIC_QUIET_MS) return true;
+    // "Muted" only counts while no real sound comes through: iOS can leave the flag set on a
+    // microphone that works again (back from the background, the app un-muting it), and each
+    // needless restart cut into what someone was saying, then asked for Continue.
+    return t.muted && now - m.lastSoundAt > MIC_QUIET_MS;
+  }
+
+  /** The microphone is delivering audio right now: the page is running, even if it is not on screen. */
+  private hearing(now: number): boolean {
+    return !!this.mic && this.mic.contextState === "running" && now - this.mic.lastFrameAt < 1000;
   }
 
   private tick() {
-    if (this.ended || document.visibilityState !== "visible") return;
+    if (this.ended) return;
     const now = Date.now();
+    if (document.visibilityState !== "visible") {
+      // The iPhone app keeps listening in the background (its microphone stays on): a connection
+      // that dies there must be noticed there too, or everything said piles up on the phone (and
+      // past 45 s is lost) until someone looks at the screen. Only the connection: a microphone
+      // can't be restarted from the background. (Safari's page is frozen there: nothing runs.)
+      if (this.hearing(now) && now - this.heardAt > PING_AFTER_MS) this.checkSocket();
+      return;
+    }
     if (now - this.heardAt > PING_AFTER_MS) this.checkSocket();
     if (this.ws && this.ws === this.readyWs) this.downSince = 0;
     else if (this.downSince && now - this.downSince > STUCK_AFTER_MS) this.stuck = true;

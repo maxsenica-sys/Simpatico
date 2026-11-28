@@ -270,6 +270,8 @@ export class InPersonSession {
       hints: [...new Set([source, ...(theirs ? [theirs] : []), ...(this.auto ? this.known : [])])],
       identify: true,
       context: sonioxContext(source, [...this.names, ...this.words]),
+      // The phone's backlog (up to 45 s) often arrives while this stream is still connecting.
+      bufferSeconds: 60,
     });
     this.stream = stream;
     // A new stream starts a new sentence, and is told both languages when they are known.

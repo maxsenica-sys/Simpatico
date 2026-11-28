@@ -41,6 +41,12 @@ export type SonioxStreamConfig = {
   identify?: boolean;
   /** For the logs: "strict" (one known language), "auto" (detected per sentence) or "inperson". */
   mode?: "strict" | "auto" | "inperson";
+  /**
+   * Seconds of audio held while connecting (default 5). In person sends what was said while its
+   * phone was offline all at once when it is back (up to 45 s, lib/outbox.ts), usually to a stream
+   * that is only just connecting: with 5 s, everything but the last few seconds of it was lost.
+   */
+  bufferSeconds?: number;
 };
 
 const URL = process.env.SONIOX_URL ?? "wss://stt-rt.soniox.com/transcribe-websocket";
@@ -161,7 +167,8 @@ export class SonioxStream extends EventEmitter {
     }
     this.pending.push(chunk);
     this.pendingBytes += chunk.length;
-    while (this.pendingBytes > MAX_BUFFER_BYTES && this.pending.length) {
+    const max = this.config.bufferSeconds ? 16000 * 2 * this.config.bufferSeconds : MAX_BUFFER_BYTES;
+    while (this.pendingBytes > max && this.pending.length) {
       this.pendingBytes -= this.pending.shift()!.length;
     }
   }

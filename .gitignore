@@ -10,3 +10,6 @@ data/
 screens/
 .langeval-machine
 content/out/
+
+# Temporary copies used by parallel agents
+.claude/worktrees/

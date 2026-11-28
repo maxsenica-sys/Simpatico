@@ -31,6 +31,11 @@ soniox.on("connection", (ws) => {
     } else if (j.type === "finalize") c.finalizes.push(Date.now());
   });
 });
+/** What the fake Claude was asked: a phrase (settled or a preview) or a whole sentence (refine). */
+type Asked = { kind: "phrase" | "preview" | "refine"; text: string; final: boolean; content: string };
+const asked: Asked[] = [];
+/** Test hook: a reply of its own for a request (a number: fail with that status), or undefined for the echo. */
+let answer: (a: Asked) => string | number | undefined = () => undefined;
 const llm = createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
@@ -38,8 +43,17 @@ const llm = createServer((req, res) => {
     const j = JSON.parse(body);
     const content = String(j.messages[0].content);
     const to = content.match(/<languages>.*? to (\w+)/)?.[1] ?? "?";
-    const text = (content.match(/<new_phrase[^>]*>([\s\S]*?)<\/new_phrase>/)?.[1] ?? content.match(/<fragment>([\s\S]*?)<\/fragment>/)?.[1] ?? content.match(/<utterance[^>]*>([\s\S]*?)<\/utterance>/)?.[1] ?? "").trim();
-    reply(res, j, "m", `[${to}] ${text}`);
+    const phrase = content.match(/<new_phrase final="(\w+)"( preview="true")?>([\s\S]*?)<\/new_phrase>/);
+    const text = (phrase?.[3] ?? content.match(/<fragment>([\s\S]*?)<\/fragment>/)?.[1] ?? content.match(/<utterance[^>]*>([\s\S]*?)<\/utterance>/)?.[1] ?? "").trim();
+    const a: Asked = { kind: phrase ? (phrase[2] ? "preview" : "phrase") : "refine", text, final: phrase?.[1] === "true", content };
+    asked.push(a);
+    const own = answer(a);
+    if (typeof own === "number") {
+      res.writeHead(own, { "content-type": "application/json" });
+      res.end(JSON.stringify({ type: "error", error: { type: "api_error", message: "down" } }));
+      return;
+    }
+    reply(res, j, "m", own ?? `[${to}] ${text}`);
   });
 }).listen(3984);
 
@@ -266,6 +280,141 @@ async function started(theirs: string | null) {
   const b = await ids();
   assert.ok(a.size > 0 && [...a].every((id) => !b.has(id)), `ids differ: ${[...a]} / ${[...b]}`);
   console.log("✓ line ids are unique across connections");
+}
+
+/** The settled Live line on a half (the last final caption of the ~s line), and every version sent. */
+const line = (p: ReturnType<typeof phone>, half: "me" | "them") => p.got.filter((m) => m.t === "cap" && m.for === half && m.id.endsWith("~s"));
+const missed = (p: ReturnType<typeof phone>) => p.got.filter((m) => m.t === "missed");
+
+// 10. Fast Turkish: the closing phrase of a sentence keeps coming back empty (the translator
+// thinks it has nothing new to say). The end of the sentence is never lost: the whole-sentence
+// translation becomes the line. And the closing phrase isn't shown its own sentence as if it had
+// already been said (the conversation so far is what came BEFORE this sentence).
+{
+  asked.length = 0;
+  answer = (a) => (a.kind === "phrase" && a.final ? "[nothing]" : a.kind === "refine" ? `REFINED ${a.text}` : undefined);
+  const p = await started("tr-TR");
+  say(p.c, L("Dün akşam arkadaşlarla dışarı çıktık, sonra eve", "tr"));
+  await until(() => line(p, "me").some((m) => m.stage === "steady" && m.text.includes("çıktık,")), "the first phrase shown while speaking");
+  say(p.c, F("Dün akşam arkadaşlarla dışarı çıktık, sonra eve gidip hemen uyuduk.", "tr"), [END]);
+  await until(() => line(p, "me").some((m) => m.stage === "final"), "the line settles", 12000);
+  const fin = line(p, "me").find((m) => m.stage === "final");
+  assert.equal(fin.text, "REFINED Dün akşam arkadaşlarla dışarı çıktık, sonra eve gidip hemen uyuduk.", "the whole-sentence translation, not the half shown");
+  assert.deepEqual(missed(p), [], "nothing was missed");
+  const closing = asked.filter((a) => a.kind === "phrase" && a.final);
+  assert.ok(closing.length >= 1);
+  for (const a of closing) assert.doesNotMatch(a.content.match(/<recent_conversation>[\s\S]*?<\/recent_conversation>/)?.[0] ?? "", /uyuduk/, "the sentence isn't in its own 'recent conversation'");
+  answer = () => undefined;
+  p.session.close("test");
+  console.log("✓ a closing phrase that keeps failing: the whole-sentence translation is the line");
+}
+
+// 11. The closing phrase and the whole-sentence translation both fail: the line settles on what
+// was shown, and the phone is told part of what they said couldn't be translated (whose words).
+{
+  answer = (a) => (a.kind === "phrase" && a.final ? "[nothing]" : a.kind === "refine" ? 500 : undefined);
+  const p = await started("tr-TR");
+  say(p.c, L("Dün akşam arkadaşlarla dışarı çıktık, sonra eve", "tr"));
+  await until(() => line(p, "me").some((m) => m.stage === "steady" && m.text.includes("çıktık,")), "the first phrase shown while speaking");
+  say(p.c, F("Dün akşam arkadaşlarla dışarı çıktık, sonra eve gidip hemen uyuduk.", "tr"), [END]);
+  await until(() => line(p, "me").some((m) => m.stage === "final"), "the line settles", 15000);
+  assert.equal(line(p, "me").find((m) => m.stage === "final").text, "[English] Dün akşam arkadaşlarla dışarı çıktık,");
+  assert.deepEqual(missed(p), [{ t: "missed", why: "untranslated", by: "them" }]);
+  answer = () => undefined;
+  p.session.close("test");
+  console.log("✓ nothing could translate the end: the phone is told, for the right person");
+}
+
+// 12. Soniox revises words still being recognised, changing how many words there are ("bir şey"
+// heard as "bişey" once finished). The words already translated are found again by their text,
+// so no word after them is skipped (nor any translated twice).
+{
+  asked.length = 0;
+  const p = await started("tr-TR");
+  say(p.c, L("Dün akşam bir şey yaptık, sonra eve", "tr"));
+  await until(() => line(p, "me").some((m) => m.stage === "steady" && m.text.includes("yaptık,")), "the first phrase shown while speaking");
+  say(p.c, F("Dün akşam bişey yaptık,", "tr"), L(" sonra eve gittik", "tr"));
+  await sleep(50);
+  say(p.c, F(" sonra eve gittik ve uyuduk.", "tr"), [END]);
+  await until(() => line(p, "me").some((m) => m.stage === "final"), "the line settles", 8000);
+  const phrases = asked.filter((a) => a.kind === "phrase").map((a) => a.text);
+  assert.equal(phrases.join(" ").replace(/bir şey/, "bişey"), "Dün akşam bişey yaptık, sonra eve gittik ve uyuduk.", `every word translated once: ${JSON.stringify(phrases)}`);
+  p.session.close("test");
+
+  // The other way: "bişey" heard as "bir şey" once finished.
+  asked.length = 0;
+  const q = await started("tr-TR");
+  say(q.c, L("Dün akşam bişey yaptık, sonra eve", "tr"));
+  await until(() => line(q, "me").some((m) => m.stage === "steady" && m.text.includes("yaptık,")), "the first phrase shown while speaking");
+  say(q.c, F("Dün akşam bir şey yaptık,", "tr"), F(" sonra eve gittik ve uyuduk.", "tr"), [END]);
+  await until(() => line(q, "me").some((m) => m.stage === "final"), "the line settles", 8000);
+  const again = asked.filter((a) => a.kind === "phrase").map((a) => a.text);
+  assert.equal(again.join(" "), "Dün akşam bişey yaptık, sonra eve gittik ve uyuduk.", `every word translated once: ${JSON.stringify(again)}`);
+  q.session.close("test");
+  console.log("✓ words revised while being recognised: nothing skipped, nothing twice");
+}
+
+// 12b. Continuous fast speech with no comma and no pause: a phrase is cut by time (about 4 s of
+// speech), not only once the word cap (12 for Turkish) is reached.
+{
+  asked.length = 0;
+  const p = await started("tr-TR");
+  const words = "ben de tam o sırada markete gitmek üzereydim ama birden yağmur başladı ve eve geri döndüm".split(" ");
+  const t0 = Date.now();
+  let first = 0;
+  for (let i = 1; i <= words.length && !first; i++) {
+    say(p.c, L(words.slice(0, i).join(" "), "tr"));
+    await sleep(400);
+    if (asked.some((a) => a.kind === "phrase")) first = i;
+  }
+  assert.ok(first && first < 12, `a phrase before the word cap (after ${first} words)`);
+  assert.ok(Date.now() - t0 < 6000);
+  p.session.close("test");
+  console.log("✓ continuous speech without a pause: phrases cut by time too");
+}
+
+// 13. Speech came in (1.5 s, a real level) but Soniox heard no words: the phone is told, once
+// (at most one note every 15 s). Not for a short sound, a quiet one, or when words did come.
+{
+  const level = (db: number) => db; // frame[0] - 120 on the wire
+  const talk = (p: ReturnType<typeof phone>, seconds: number, db: number) => {
+    for (let i = 0; i < seconds * 10; i++) p.session.audio(Buffer.alloc(3200), level(db));
+  };
+  const ok = (p: ReturnType<typeof phone>) => until(() => p.got.some((m) => m.t === "status" && m.state === "ok"), "stream ready");
+  const a = await started("tr-TR");
+  const b = await started("tr-TR");
+  const c = await started("tr-TR");
+  const d = await started("tr-TR");
+  await Promise.all([a, b, c, d].map(ok));
+  talk(a, 1.5, -30); // nothing recognised
+  talk(b, 0.6, -30); // too short to be speech
+  talk(c, 1.5, -75); // too quiet: noise, not someone talking
+  talk(d, 1.5, -30); // words did come
+  say(d.c, F("Merhaba", "tr"));
+  await sleep(50);
+  for (const p of [a, b, c, d]) p.session.message({ t: "speech", on: false });
+  await until(() => missed(a).length > 0, "told nothing was heard", 5000);
+  assert.deepEqual(missed(a), [{ t: "missed", why: "heard" }]);
+  await sleep(300);
+  for (const p of [b, c, d]) assert.deepEqual(missed(p), [], "no note");
+  // Again straight away: no second note within 15 s.
+  talk(a, 1.5, -30);
+  a.session.message({ t: "speech", on: false });
+  await sleep(3000);
+  assert.equal(missed(a).length, 1, "at most one note every 15 s");
+  for (const p of [a, b, c, d]) p.session.close("test");
+
+  // Not while the stream is connecting (Soniox down, reconnecting): that isn't the speaker's fault.
+  onConnect = (conn) => conn.ws.send(JSON.stringify({ error_code: 503, error_message: "busy" }));
+  const e = await started("tr-TR");
+  await until(() => e.got.some((m) => m.t === "status" && m.state === "paused"), "dropped");
+  talk(e, 1.5, -30);
+  e.session.message({ t: "speech", on: false });
+  await sleep(3000);
+  assert.deepEqual(missed(e), [], "no note while the stream is down");
+  onConnect = () => {};
+  e.session.close("test");
+  console.log("✓ speech with no words recognised: one quiet note, not for noise, short sounds or a down stream");
 }
 
 soniox.close();

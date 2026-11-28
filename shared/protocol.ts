@@ -136,6 +136,13 @@ export type InPersonServerMsg =
   /** `lang`: with detection on, the language a finished line of mine was surely said in (the phone learns it). */
   | { t: "own"; by: "me" | "them"; id: string; text: string; final: boolean; lang?: string }
   | { t: "status"; state: CaptionState }
+  /**
+   * Something was said but couldn't be used: `heard` — speech came in but no words were recognised
+   * (too fast, too quiet, too far, noise); `untranslated` — words were recognised but part of the
+   * translation couldn't be made. `by`: whose words, when known. The phone shows a short, quiet
+   * note (say it again, a little slower).
+   */
+  | { t: "missed"; why: "heard" | "untranslated"; by?: "me" | "them" }
   | { t: "error"; code: "bad-request" | "unavailable" };
 
 /** The longest message you can type or paste into a call's chat (about what Instagram allows in a direct message). */

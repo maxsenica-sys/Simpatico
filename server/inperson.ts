@@ -17,6 +17,22 @@ const END_TOKENS = new Set(["<end>", "<fin>"]);
 const SENTENCE_END = /[.!?。！？…؟]["'”’)\]]*\s*$/u;
 /** Reconnecting after Soniox dropped the stream (as calls do, see pipeline.ts). */
 const BACKOFF_MS = [0, 250, 1000, 2000, 5000];
+/**
+ * "Nothing was caught": a stretch of speech (first audio after silence to the phone's speech
+ * end) at least this long, with at least VOICED_S of it at a speaking level, after which Soniox
+ * gave no words within MISSED_WAIT_MS of the finalize. At most one note every MISSED_EVERY_MS.
+ */
+const HEARD_MIN_S = 1.2;
+const VOICED_S = 0.5;
+/** dBFS: the phone's voice gate opens around -52 dB at the quietest. */
+const VOICED_DB = -50;
+const MISSED_WAIT_MS = 2500;
+const MISSED_EVERY_MS = 15_000;
+/** 16 kHz, 16-bit mono. */
+const BYTES_PER_S = 32_000;
+
+/** One stretch of speech as the phone sent it. */
+type Stretch = { bytes: number; voiced: number; ok: boolean; words: boolean; stream: SonioxStream | null };
 
 type Side = "me" | "them";
 type Split = {
@@ -145,6 +161,13 @@ export class InPersonSession {
   private rehint = false;
   private failures = 0;
   private fatalUntil = 0;
+  /** The stream is connected and answering (not connecting, reconnecting or refused). */
+  private streamOk = false;
+  /** Speech being sent now, and stretches just ended that are waiting for their words. */
+  private stretch: Stretch | null = null;
+  private ending = new Set<Stretch>();
+  private heardNoteAt = 0;
+  private closed = false;
 
   constructor(private ws: WebSocket, private device: string) {
     const host = (side: "me" | "them") => ({
@@ -170,6 +193,8 @@ export class InPersonSession {
       names: () => [...this.names, ...this.words],
       // Live reading: settled phrases plus the faint preview, as fast as it gets.
       styles: () => ({ steady: false, instant: true }),
+      // Part of what this side said couldn't be translated: the phone says so, for whose words.
+      missed: (why: "untranslated") => this.send({ t: "missed", why, by: side }),
     });
     this.me = new SpeakerPipeline(host("me"));
     this.them = new SpeakerPipeline(host("them"));
@@ -215,7 +240,7 @@ export class InPersonSession {
         this.relisten("mine");
       }
     } else if (msg.t === "speech") {
-      if (!msg.on) this.stream?.finalize();
+      if (!msg.on) this.speechEnded();
     } else if (msg.t === "end") {
       this.close("ended");
     }
@@ -249,13 +274,49 @@ export class InPersonSession {
     if (lang && tell) this.send({ t: "lang", theirs: lang });
   }
 
-  audio(chunk: Buffer) {
+  /** `db`: the frame's level in dBFS (the phone's byte 0, less 120), when known. */
+  audio(chunk: Buffer, db?: number) {
     if (!this.mine || !sonioxConfigured()) return;
     if (!this.stream) this.open();
     if (!this.stream) return; // Soniox refused us (key, credit): not again for every chunk of audio
     this.stream.sendAudio(chunk);
     if (this.idle) clearTimeout(this.idle);
     this.idle = setTimeout(() => this.stop("idle"), IDLE_CLOSE_MS);
+    // The phone only sends audio while someone is talking: this is a stretch of speech.
+    const s = (this.stretch ??= { bytes: 0, voiced: 0, ok: true, words: false, stream: this.stream });
+    s.bytes += chunk.length;
+    if (db !== undefined && db >= VOICED_DB) s.voiced += chunk.length;
+    // Connecting, reconnecting or another stream meanwhile: words missed then aren't the speaker's fault.
+    if (!this.streamOk || s.stream !== this.stream) s.ok = false;
+  }
+
+  /**
+   * The phone's speech ended: finish the sentence (finalize), and if Soniox gives no words at all
+   * for a real stretch of speech, tell the phone it wasn't caught (too fast, quiet or far).
+   */
+  private speechEnded() {
+    const sent = this.stream?.finalize() ?? false;
+    const s = this.stretch;
+    this.stretch = null;
+    if (!s || !s.ok || s.words) return;
+    const seconds = s.bytes / BYTES_PER_S;
+    if (seconds < HEARD_MIN_S || s.voiced / BYTES_PER_S < VOICED_S) return;
+    this.ending.add(s);
+    // A finalize held back by its rate limit goes out up to 1.5 s later.
+    setTimeout(() => {
+      this.ending.delete(s);
+      if (this.closed || s.words || !this.streamOk || this.stream !== s.stream) return;
+      if (Date.now() - this.heardNoteAt < MISSED_EVERY_MS) return;
+      this.heardNoteAt = Date.now();
+      log("missed", { why: "heard", ms: Math.round(seconds * 1000) });
+      this.send({ t: "missed", why: "heard" });
+    }, MISSED_WAIT_MS + (sent ? 0 : 1500));
+  }
+
+  /** Words came from Soniox: the speech being sent, and any just ended, were heard. */
+  private heard() {
+    if (this.stretch) this.stretch.words = true;
+    for (const s of this.ending) s.words = true;
   }
 
   private open() {
@@ -274,20 +335,26 @@ export class InPersonSession {
       bufferSeconds: 60,
     });
     this.stream = stream;
+    this.streamOk = false;
     // A new stream starts a new sentence, and is told both languages when they are known.
     this.rehint = false;
     this.cur = null;
     this.ended = false;
-    stream.on("ready", () => this.send({ t: "status", state: "ok" }));
+    stream.on("ready", () => {
+      if (this.stream === stream) this.streamOk = true;
+      this.send({ t: "status", state: "ok" });
+    });
     stream.on("tokens", (tokens: SonioxToken[]) => {
       if (this.stream !== stream) return;
       this.failures = 0;
+      if (tokens.some((t) => t.translation_status !== "translation" && !END_TOKENS.has(t.text) && t.text.trim())) this.heard();
       this.route(tokens);
     });
     stream.on("drop", ({ fatal, reason }: { fatal: boolean; reason: string }) => {
       if (this.stream !== stream) return;
       this.streamSeconds += (Date.now() - stream.startedAt) / 1000;
       this.stream = null;
+      this.streamOk = false;
       this.settleHeld();
       this.me.flush();
       this.them.flush();
@@ -387,6 +454,7 @@ export class InPersonSession {
     if (this.idle) clearTimeout(this.idle);
     this.idle = null;
     this.settleHeld();
+    this.streamOk = false;
     if (this.stream) {
       this.streamSeconds += (Date.now() - this.stream.startedAt) / 1000;
       this.stream.close();
@@ -398,6 +466,7 @@ export class InPersonSession {
   }
 
   close(why: string) {
+    this.closed = true;
     this.stop(why);
     this.me.stop();
     this.them.stop();

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { WebSocketServer, type WebSocket } from "ws";
 
-import { SpeakerPipeline } from "../server/pipeline";
+import { realign, SpeakerPipeline } from "../server/pipeline";
 import { dropRepeat, isTrivialEdit } from "../server/text";
 import { guessedGender, leftovers, looksUntranslated, namesTag, relevantPeople, subtitleOnly } from "../server/refine";
 import { sonioxContext } from "../server/vocab";
@@ -108,8 +108,8 @@ console.log("✓ same-language pair transcribes without translating");
 
 const { createServer } = await import("node:http");
 let interimCalls = 0;
-/** "rewrite": whole-utterance rewrites fail; "all": every request fails (Claude down). */
-let llmFail: "" | "rewrite" | "all" = "";
+/** "rewrite": whole-utterance rewrites fail; "all": every request fails (Claude down); "closing": closing phrases come back empty. */
+let llmFail: "" | "rewrite" | "all" | "closing" = "";
 const phraseCalls: { text: string; final: boolean }[] = [];
 const llm = createServer((req, res) => {
   let body = "";
@@ -125,7 +125,8 @@ const llm = createServer((req, res) => {
       return;
     }
     if (phrase) phraseCalls.push({ text: phrase[2], final: phrase[1] === "true" });
-    const text = phrase ? `[${phrase[2].trim()}]` : interim ? "ARA-CEVIRI" : "TAM-CEVIRI";
+    const empty = llmFail === "closing" && phrase?.[1] === "true";
+    const text = empty ? "[nothing]" : phrase ? `[${phrase[2].trim()}]` : interim ? "ARA-CEVIRI" : "TAM-CEVIRI";
     reply(res, j, "m", text);
   });
 }).listen(3996);
@@ -187,12 +188,28 @@ assert.equal(interimCalls, interimBefore, "no interim calls without word-by-word
 ps.stop();
 console.log("✓ steady captions: phrase by phrase, append-only, final phrase closes the line");
 
+// 6b2. Calls too: the closing phrase keeps coming back empty, so the whole-sentence translation
+//      becomes the line (it used to settle on the first half, the end never translated).
+steady.length = 0;
+llmFail = "closing";
+ps.setLanguages("en-AU", "tr-TR");
+ps.audio(audio);
+await until(() => configs === 6);
+push(sockets[5], [tok("so yesterday I went to the market,", true), tok(" and I", false)]);
+await until(() => steady.some((m) => m.stage === "steady" && m.text === "[so yesterday I went to the market,]"));
+push(sockets[5], [tok(" and I bought some fresh fish for dinner.", true), tok("<end>", true)]);
+await until(() => steady.some((m) => m.stage === "final"), 8000);
+assert.equal(steady.find((m) => m.stage === "final").text, "TAM-CEVIRI");
+llmFail = "";
+ps.stop();
+console.log("✓ steady captions: a closing phrase that keeps failing is replaced by the whole-sentence translation");
+
 // 6c. Steady, short utterance: nothing shown while speaking, then the whole-utterance rewrite once.
 steady.length = 0;
 ps.setLanguages("en-AU", "tr-TR");
 ps.audio(audio);
-await until(() => configs === 6);
-const ws6 = sockets[5];
+await until(() => configs === 7);
+const ws6 = sockets[6];
 push(ws6, [tok("see you", true)]);
 await sleep(1200);
 push(ws6, [tok(" soon", true), tok("<end>", true)]);
@@ -209,8 +226,8 @@ steady.length = 0;
 llmFail = "rewrite";
 ps.setLanguages("en-AU", "tr-TR");
 ps.audio(audio);
-await until(() => configs === 7);
-push(sockets[6], [tok("see you soon", true), tok("<end>", true)]);
+await until(() => configs === 8);
+push(sockets[7], [tok("see you soon", true), tok("<end>", true)]);
 await until(() => steady.some((m) => m.style === "steady" && m.stage === "final"), 6000);
 assert.equal(steady.filter((m) => m.style === "steady").at(-1).text, "[see you soon]");
 llmFail = "";
@@ -222,11 +239,11 @@ steady.length = 0;
 llmFail = "all";
 ps.setLanguages("en-AU", "tr-TR");
 ps.audio(audio);
-await until(() => configs === 8);
-push(sockets[7], [tok("one two three four five six seven eight nine ten eleven twelve", true)]);
+await until(() => configs === 9);
+push(sockets[8], [tok("one two three four five six seven eight nine ten eleven twelve", true)]);
 ps.audio(audio); // the next words reopen the stream (now translating)
-await until(() => configs === 9 || (ps.audio(audio), false), 15000);
-assert.ok(configList[8].translation, "Soniox translates while Claude is down");
+await until(() => configs === 10 || (ps.audio(audio), false), 15000);
+assert.ok(configList[9].translation, "Soniox translates while Claude is down");
 llmFail = "";
 ps.stop();
 console.log("✓ Claude down: Soniox translation comes back on as the backup");
@@ -311,6 +328,18 @@ assert.equal(dropRepeat("no", "no, wait, I meant tomorrow"), "no, wait, I meant 
 assert.equal(dropRepeat("and suddenly ran into Mia", "ran into her, so we grabbed a chai"), "so we grabbed a chai");
 assert.equal(dropRepeat("I told my sister", "told her everything"), "told her everything", "a new verb about her is kept");
 console.log("✓ a phrase never repeats the end of the subtitle");
+
+// Words already translated, found again after Soniox revised them.
+const w = (s: string) => s.split(" ");
+assert.equal(realign(w("Dün akşam bir şey yaptık, sonra eve"), "Dün akşam bir şey yaptık,", " ", 5), 5, "unchanged");
+assert.equal(realign(w("Dün akşam bişey yaptık, sonra eve"), "Dün akşam bir şey yaptık,", " ", 5), 4, "two words became one");
+assert.equal(realign(w("Dün akşam bir şey yaptık, sonra eve"), "Dün akşam bişey yaptık,", " ", 4), 5, "one word became two");
+assert.equal(realign(w("I went to the market , so"), "I went to the market", " ", 5), 5, "unchanged words keep the count");
+assert.equal(realign(w("I went to the mar ket so"), "I went to the market", " ", 5), 6, "a word split");
+assert.equal(realign(w("I went to them a ket so"), "I went to the market", " ", 5), 6, "boundaries moved: found by letters");
+assert.equal(realign(w("so"), "so yesterday I went", " ", 4), 1, "words dropped");
+assert.equal(realign(Array.from("我昨天去了商店"), "我昨天去了", "", 5), 5);
+console.log("✓ revised words: the translated part is found again by its letters");
 
 // "her" for a Turkish "o" with nothing saying who it is gets a second look; "annem" explains it.
 assert.deepEqual(guessedGender("I'll call her again", "içim rahat etmedi bi daha arıycam onu", "tr", "en"), ["her"]);

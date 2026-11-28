@@ -113,7 +113,8 @@ ipWss.on("connection", (ws, req) => {
   ws.on("message", (data, isBinary) => {
     const buf = data as Buffer;
     if (isBinary) {
-      if (buf.length > 1) session.audio(buf.subarray(1));
+      // Byte 0 is the frame's level (dBFS + 120).
+      if (buf.length > 1) session.audio(buf.subarray(1), buf[0] - 120);
       return;
     }
     let msg: InPersonClientMsg;

@@ -8,7 +8,7 @@ import type { RoomKind } from "@/shared/protocol";
 import { detectEnv, systemBrowserUrl, type BrowserEnv } from "@/lib/env";
 import { useT } from "@/lib/i18n";
 import { getLocalMedia, type MediaFailure } from "@/lib/media";
-import { peerIdFor } from "@/lib/prefs";
+import { peerIdFor, withDetect } from "@/lib/prefs";
 import { loadPhoto } from "@/lib/photo";
 import { myKey } from "@/lib/pair";
 import { CallScreen } from "./CallScreen";
@@ -186,7 +186,7 @@ export function Room({ code }: { code: string }) {
       onJoin={({ audioOnly, name, inRoom, gender }) => {
         const me = loadProfile();
         if (!(media instanceof MediaStream)) return;
-        const c = new CallController(code, peerIdFor(code), callLang(lang, me), media, {
+        const c = new CallController(code, peerIdFor(code), callLang(withDetect(lang), me), media, {
           audioOnly,
           name,
           inRoom,

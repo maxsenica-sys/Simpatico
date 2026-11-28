@@ -13,7 +13,7 @@ import { detectEnv } from "@/lib/env";
 import { loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
 import { MAX_WORDS, TOPICS, clearProfile, countries, loadProfile, readTransfer, saveProfile, transferLink, type Profile, type Transfer } from "@/lib/profile";
-import { langFromChoice } from "@/lib/prefs";
+import { autoDetect, langFromChoice, setAutoDetect, withDetect } from "@/lib/prefs";
 import { baseLang } from "@/shared/lang";
 import { LANGUAGES } from "@/shared/languages";
 import { CaptionSettings } from "./CaptionSettings";
@@ -64,6 +64,8 @@ export function ProfileScreen() {
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => setPhoto(loadPhoto()), []);
   const [newLink, setNewLink] = useState(false);
+  const [auto, setAuto] = useState(false);
+  useEffect(() => setAuto(autoDetect()), []);
   useEffect(() => {
     setP(loadProfile());
     setPrefs(loadCaptionPrefs());
@@ -128,6 +130,8 @@ export function ProfileScreen() {
                     void forgetPush();
                     setP(loadProfile());
                     setPrefs(loadCaptionPrefs());
+                    setAuto(autoDetect());
+                    setLang(withDetect(lang));
                     setPhoto(null);
                     setClearing(false);
                     setNewLink(false);
@@ -257,7 +261,27 @@ export function ProfileScreen() {
           )}
         </div>
       </section>
-      {/* Everything else is optional and folded away, so a first visit is just the card above. */}
+      {/* For people who switch languages mid-conversation: one switch, nothing to fill in. */}
+      <section className="pcard me-autolang">
+        <label className="switch-row">
+          <span>{t("autoLang")}</span>
+          <input
+            type="checkbox"
+            role="switch"
+            className="switch"
+            checked={auto}
+            onChange={(e) => {
+              const on = e.target.checked;
+              setAutoDetect(on);
+              setAuto(on);
+              setLang(withDetect(lang));
+              flashSaved();
+            }}
+          />
+        </label>
+        <p className="muted small">{t(auto ? "autoLangOn" : "autoLangOff")}</p>
+      </section>
+      {/* Everything else is optional and folded away, so a first visit is just the cards above. */}
       <details className="pgroup">
         <summary>
           <span>

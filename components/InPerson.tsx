@@ -25,7 +25,8 @@ import { AudioOutbox } from "@/lib/outbox";
 /** Languages people most often need face to face; the rest are under "More". */
 const COMMON = ["tr", "es", "zh", "ar", "hi", "fr", "pt", "ru", "ja", "ko", "de", "it", "id", "vi", "th", "en"];
 const SORTED = [...LANGUAGES].sort((a, b) => a.name.localeCompare(b.name));
-const SIZES = ["clamp(20px, 5.4vw, 28px)", "clamp(25px, 6.6vw, 34px)", "clamp(30px, 8vw, 42px)"];
+// vmin: the width of a half, upright or (phone turned sideways) the height of a half on its side.
+const SIZES = ["clamp(20px, 5.4vmin, 28px)", "clamp(25px, 6.6vmin, 34px)", "clamp(30px, 8vmin, 42px)"];
 
 type Own = { id: string; text: string; final: boolean; at: number } | null;
 
@@ -467,10 +468,14 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
         )}
       </section>
 
-      {/* The owner's controls, in the owner's language. */}
+      {/* The owner's controls, in the owner's language: between the halves, or (phone on its
+          side) along the top edge, between the two columns. */}
       <nav className="ip-mid">
         <button className="pill" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
-          ⇅ {t("ipFlip")}
+          <span className="ip-flip-icon" aria-hidden="true">
+            ⇅
+          </span>{" "}
+          {t("ipFlip")}
         </button>
         <button className="pill" onClick={() => setSize((n) => (n + 1) % SIZES.length)} aria-label={t("ipSize")}>
           Aa

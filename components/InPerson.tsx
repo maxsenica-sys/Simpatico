@@ -6,7 +6,7 @@ import { MicCapture } from "@/lib/audio";
 import type { Caption } from "@/lib/call";
 import { useT } from "@/lib/i18n";
 import { getMicTrack } from "@/lib/media";
-import { loadLang } from "@/lib/prefs";
+import { loadLang, noteSpoken } from "@/lib/prefs";
 import { loadProfile } from "@/lib/profile";
 import { loadRecent } from "@/lib/recent";
 import { RECOVERY_DAYS, keepsTalks, setKeepTalks, stashTalk, talkText, type SavedTalk } from "@/lib/saved";
@@ -235,7 +235,8 @@ class Session {
     this.ws = ws;
     ws.onopen = () => {
       const p = loadProfile();
-      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [] });
+      const { auto, known } = loadLang();
+      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], auto, known });
     };
     ws.onmessage = (e) => {
       let m: InPersonServerMsg;
@@ -264,6 +265,7 @@ class Session {
         if (shown) this.note(m.id, m.for === "me" ? "them" : "me", { read: shown });
       } else if (m.t === "own") {
         const line = { id: m.id, text: m.text, final: m.final, at: Date.now() };
+        if (m.lang) noteSpoken(m.lang);
         if (m.by === "me") this.ownMe = line;
         else this.ownThem = line;
         if (m.text.trim()) this.note(m.id, m.by, { said: m.text });

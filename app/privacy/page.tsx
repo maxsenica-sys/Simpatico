@@ -131,7 +131,9 @@ export default function Privacy() {
         </p>
         <h3>On your device</h3>
         <p>
-          Your browser stores your language, name, gender and caption settings, and a random ID for each call link, so a reload rejoins the same call. Nothing else is
+          Your browser stores your language, name, gender and caption settings, and a random ID for each call link, so a reload rejoins the same call. If you turn on
+          &ldquo;Detect my language automatically&rdquo;, it also remembers which languages you were heard speaking (the language names only), and sends them with
+          your language when you join, so recognition expects them. Nothing else is
           stored, and nothing is shared with advertisers.
         </p>
 

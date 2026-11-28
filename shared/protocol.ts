@@ -103,8 +103,8 @@ export type ServerMsg =
   /** A caption of what `from` said, in this reader's language. */
   /** `tail`: Live reading style only, a faint preview of the words after `text` (may still change). */
   | { t: "caption"; id: string; from: string; stage: CaptionStage; text: string; tail?: string }
-  /** What this participant themself said (source language), for the transcript. */
-  | { t: "own"; id: string; text: string; final: boolean }
+  /** What this participant themself said (source language), for the transcript. `lang`: as in In person. */
+  | { t: "own"; id: string; text: string; final: boolean; lang?: string }
   /** Both languages of a finished line: to the speaker (what the others read) and to its readers (what was said). */
   | { t: "pair"; id: string; source: string; translation: string }
   /** Caption service health: "theirs" = captions of `from` reaching me, "mine" = captions of my speech. */
@@ -115,7 +115,8 @@ export type ServerMsg =
 
 /** In person (one phone, two people): the phone to the server. Audio goes as binary frames. */
 export type InPersonClientMsg =
-  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[] }
+  /** `auto`, `known`: "Detect my language automatically" and the languages I was heard speaking before (see ParticipantLang). */
+  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[]; auto?: boolean; known?: string[] }
   /** Their language, picked after starting (or corrected). */
   | { t: "theirs"; lang: string }
   /** My language, changed during the conversation. */
@@ -128,7 +129,8 @@ export type InPersonServerMsg =
   | { t: "ready" }
   | { t: "lang"; theirs: string }
   | { t: "cap"; for: "me" | "them"; id: string; stage: CaptionStage; text: string; tail?: string }
-  | { t: "own"; by: "me" | "them"; id: string; text: string; final: boolean }
+  /** `lang`: with detection on, the language a finished line of mine was surely said in (the phone learns it). */
+  | { t: "own"; by: "me" | "them"; id: string; text: string; final: boolean; lang?: string }
   | { t: "status"; state: CaptionState }
   | { t: "error"; code: "bad-request" | "unavailable" };
 

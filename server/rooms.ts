@@ -5,7 +5,7 @@ import type { CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfil
 import { TYPED_MAX } from "../shared/protocol";
 import { log } from "./log";
 import { dropRoomMedia, newMediaKey } from "./media";
-import { SpeakerPipeline, type ReaderMsg } from "./pipeline";
+import { SpeakerPipeline, type Detect, type ReaderMsg } from "./pipeline";
 import { append } from "./store";
 import type { ContextLine } from "./refine";
 
@@ -93,7 +93,18 @@ export function send(ws: WebSocket | null | undefined, msg: ServerMsg) {
 }
 
 export function info(p: Peer): PeerInfo {
-  return { id: p.id, name: p.name, lang: p.lang, inRoom: p.inRoom };
+  // The others need to know what this person speaks and reads, not the languages they were heard in before.
+  const { speaks, reads, ui } = p.lang;
+  return { id: p.id, name: p.name, lang: { speaks, reads, ui }, inRoom: p.inRoom };
+}
+
+/** Soniox's language hints for someone who turned on detection: theirs first, then the call's, then learned ones. */
+const MAX_HINTS = 8;
+export function detectFor(room: Room, p: Peer): Detect | null {
+  if (!p.lang.auto) return null;
+  const langs = [p.lang.speaks, ...others(room, p).flatMap((o) => [o.lang.speaks, o.lang.reads]), ...(p.lang.known ?? [])];
+  const hints = [...new Set(langs.map((l) => baseLang(l)).filter((l): l is NonNullable<typeof l> => !!l))].slice(0, MAX_HINTS);
+  return { hints, any: true };
 }
 
 export function createRoom(kind: RoomKind = "pair", fixedCode?: string): Room | null {
@@ -307,6 +318,8 @@ export function removePeer(room: Room, peer: Peer, why: string) {
  * one Soniox stream (the primary's) while Claude writes the subtitles.
  * People who read the speaker's own language get the original words: from the primary
  * pipeline when there are translations, else from a transcription-only pipeline ("same").
+ * Someone who turned on language detection may say a sentence in any language, so readers of
+ * their own language get a pipeline like everyone else's (it passes through what needs no translation).
  */
 export function updatePipelines(room: Room) {
   for (const p of room.peers.values()) {
@@ -317,6 +330,7 @@ export function updatePipelines(room: Room) {
       continue;
     }
     const speaks = baseLang(p.lang.speaks);
+    const detect = detectFor(room, p);
     // Someone whose connection just dropped still counts: their captions wait for them (deliver).
     const listeners = others(room, p);
     const counts = new Map<string, number>();
@@ -324,7 +338,7 @@ export function updatePipelines(room: Room) {
     for (const o of listeners) {
       const r = baseLang(o.lang.reads);
       if (!r) continue;
-      if (r === speaks) sameReaders++;
+      if (r === speaks && !detect) sameReaders++;
       else counts.set(r, (counts.get(r) ?? 0) + 1);
     }
     // Most-read language first: it becomes the primary pipeline.
@@ -344,7 +358,7 @@ export function updatePipelines(room: Room) {
         pl = makePipeline(room, p, key);
         p.pipelines.set(key, pl);
       }
-      pl.setLanguages(p.lang.speaks, key === "same" ? p.lang.speaks : key);
+      pl.setLanguages(p.lang.speaks, key === "same" ? p.lang.speaks : key, detect);
     }
     // One Soniox stream per speaker: the primary pipeline transcribes, the others translate its words.
     const leader = p.primaryKey ? p.pipelines.get(p.primaryKey) ?? null : null;
@@ -414,9 +428,11 @@ function makePipeline(room: Room, p: Peer, key: string): SpeakerPipeline {
     callNames: () => [...room.peers.values()].map((x) => x.name),
     callWords: () => [...new Set([...room.peers.values()].flatMap((x) => x.profile.words ?? []))],
     speakerName: () => p.name,
-    settled: (id, source, translation) => {
-      room.recent.set(id, { from: p.id, source, translation, srcLang: p.lang.speaks, tgtLang: key === "same" ? p.lang.speaks : key });
+    settled: (id, source, translation, lang) => {
+      room.recent.set(id, { from: p.id, source, translation, srcLang: lang || p.lang.speaks, tgtLang: key === "same" ? p.lang.speaks : key });
       if (room.recent.size > RECENT_LINES) room.recent.delete(room.recent.keys().next().value!);
+      // Said in the reader's language and passed through: there is no other language to keep.
+      if (translation === source.replace(/\s+/g, " ").trim()) return;
       // Both languages go to the phones in the call, for people who keep their conversations on
       // their own phone. Nothing more is held here than before.
       const pair: ServerMsg = { t: "pair", id, source, translation };

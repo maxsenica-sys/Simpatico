@@ -3,6 +3,7 @@ import type { CaptionStage, CaptionState, SpeakerProfile } from "../shared/proto
 import { log } from "./log";
 import { phraseTranslate, refine, refineConfigured, type ContextLine, type People } from "./refine";
 import { SonioxStream, sonioxConfigured, type SonioxToken } from "./soniox";
+import { sentenceLang, sureEnough, type LangToken } from "./spokenlang";
 import { sonioxContext } from "./vocab";
 import { dropRepeat, isTrivialEdit } from "./text";
 
@@ -239,8 +240,17 @@ export type ReaderMsg =
   | { t: "caption"; id: string; stage: CaptionStage; text: string; tail?: string; style?: CaptionStyleTag; cover?: number }
   | { t: "captions"; state: CaptionState; side: "theirs" };
 export type SpeakerMsg =
-  | { t: "own"; id: string; text: string; final: boolean }
+  /** `lang`: with language detection, the language a finished line was surely said in (the phone learns it). */
+  | { t: "own"; id: string; text: string; final: boolean; lang?: string }
   | { t: "captions"; state: CaptionState; side: "mine" };
+
+/**
+ * "Detect my language automatically": Soniox listens for any language, biased towards `hints`
+ * (base codes, the speaker's own first), and each sentence is translated from the language it was
+ * said in. `any`: a sentence may be in any supported language (calls); otherwise only in `hints`
+ * (In person, where the other person's language goes to the other side).
+ */
+export type Detect = { hints: string[]; any: boolean };
 
 export interface PipelineHost {
   /** Room-unique label for logs and Soniox. */
@@ -263,9 +273,10 @@ export interface PipelineHost {
   billed?(seconds: number): void;
   /**
    * A caption line settled: what was said and how it was translated. The room keeps the latest
-   * ones in memory only, so a reader can report a bad translation (see rooms.ts).
+   * ones in memory only, so a reader can report a bad translation (see rooms.ts). `lang`: the
+   * language it was said in (base code).
    */
-  settled?(id: string, source: string, translation: string): void;
+  settled?(id: string, source: string, translation: string, lang: string): void;
   /** First names of everyone in the call, so the translator can recognise a misheard name. */
   callNames?(): string[];
   /** Names and words the people in the call saved on their Me page (a pet, a place, a nickname). */
@@ -283,6 +294,12 @@ export interface PipelineHost {
 
 type Utterance = {
   id: string;
+  /** The language it is being said in (base code): the speaker's, or detected per sentence. */
+  lang: string;
+  /** With detection: the language of the sentence before, which it keeps unless clearly another. */
+  startLang: string;
+  langFinal: LangToken[];
+  langLive: LangToken[];
   origFinal: string;
   origLive: string;
   trFinal: string;
@@ -353,19 +370,34 @@ export class SpeakerPipeline {
    */
   private leader: SpeakerPipeline | null = null;
   private followers = new Set<SpeakerPipeline>();
+  /** Language detection per sentence (null: the speaker's one language, strict). */
+  private detect: Detect | null = null;
+  /** With detection: the language of the last sentence. */
+  private current = "";
+  private switches = 0;
 
   constructor(private host: PipelineHost) {}
 
   /** Configure from the speaker's `speaks` and the reader's `reads`. Null reader means nobody to caption for. */
-  setLanguages(speaks: string, reads: string | null) {
-    const changed = !this.speaks || !this.reads || !reads || baseLang(speaks) !== baseLang(this.speaks) || baseLang(reads) !== baseLang(this.reads);
+  setLanguages(speaks: string, reads: string | null, detect: Detect | null = null) {
+    const key = (d: Detect | null) => (d ? `${d.any}:${d.hints.join(",")}` : "");
+    const changed =
+      !this.speaks || !this.reads || !reads || baseLang(speaks) !== baseLang(this.speaks) || baseLang(reads) !== baseLang(this.reads) || key(detect) !== key(this.detect);
+    if (!this.current || baseLang(speaks) !== baseLang(this.speaks)) this.current = baseLang(speaks) ?? "";
     this.speaks = speaks;
     this.reads = reads;
+    this.detect = detect;
     if (changed) this.stopStream("reconfigure");
   }
 
+  /** Something may need translating: the languages differ, or each sentence's language is detected. */
   private get translating() {
-    return !!this.speaks && !!this.reads && !sameLanguage(this.speaks, this.reads);
+    return !!this.speaks && !!this.reads && (!!this.detect || !sameLanguage(this.speaks, this.reads));
+  }
+
+  /** This sentence needs translating (it isn't already in the reader's language). */
+  private translates(u: Utterance) {
+    return !!this.reads && !sameLanguage(u.lang, this.reads);
   }
 
   /** Claude writes the subtitles (and Soniox only transcribes). */
@@ -449,9 +481,10 @@ export class SpeakerPipeline {
     if (primary) {
       this.host.record({ who: this.host.label, lang: this.speaks, text });
       this.host.toSpeaker({ t: "own", id, text, final: true });
-      this.host.toOriginal?.({ t: "caption", id: `${id}-src`, stage: "final", text });
+      // With detection, readers of the speaker's language have their own pipeline.
+      if (!this.detect) this.host.toOriginal?.({ t: "caption", id: `${id}-src`, stage: "final", text });
     }
-    if (!this.translating) {
+    if (sameLanguage(this.speaks, this.reads)) {
       this.host.toReader({ t: "caption", id, stage: "final", text, style: "all" });
       return;
     }
@@ -473,7 +506,7 @@ export class SpeakerPipeline {
       // If translation fails, the reader still gets the message as typed rather than nothing.
       const shown = out ?? text;
       this.host.toReader({ t: "caption", id, stage: "final", text: shown, style: "all" });
-      if (out) this.host.settled?.(id, text, out);
+      if (out) this.host.settled?.(id, text, out, baseLang(this.speaks) ?? "");
     });
   }
 
@@ -491,7 +524,14 @@ export class SpeakerPipeline {
     // Soniox's own translation is only needed when Claude isn't writing the subtitles.
     const target = this.translating && !this.claudeWrites ? baseLang(this.reads)! : null;
     this.sonioxTranslates = !!target;
-    const stream = new SonioxStream({ source, target, ref: this.host.ref, context: sonioxContext(source, this.host.names?.() ?? []) });
+    const detect = this.detect;
+    const stream = new SonioxStream({
+      source,
+      target,
+      ref: this.host.ref,
+      context: sonioxContext(source, this.host.names?.() ?? []),
+      ...(detect ? { hints: detect.hints, identify: true, mode: "auto" as const } : { mode: "strict" as const }),
+    });
     this.stream = stream;
     stream.on("ready", () => {
       this.status("ok");
@@ -553,6 +593,10 @@ export class SpeakerPipeline {
   private newUtterance(): Utterance {
     return {
       id: `${this.host.ref}-${this.epoch}-${++this.seq}`,
+      lang: this.detect ? this.current : (baseLang(this.speaks) ?? ""),
+      startLang: this.current,
+      langFinal: [],
+      langLive: [],
       origFinal: "",
       origLive: "",
       trFinal: "",
@@ -588,7 +632,10 @@ export class SpeakerPipeline {
 
   private onTokens(tokens: SonioxToken[]) {
     // Non-final tokens are re-sent in full with every response.
-    if (this.open) this.open.origLive = "";
+    if (this.open) {
+      this.open.origLive = "";
+      this.open.langLive = [];
+    }
     for (const u of this.closing) u.trLive = "";
     if (this.open) this.open.trLive = "";
     const touched = new Set<Utterance>();
@@ -606,6 +653,7 @@ export class SpeakerPipeline {
         const u = (this.open ??= this.newUtterance());
         if (tok.is_final) u.origFinal += tok.text;
         else u.origLive += tok.text;
+        if (this.detect) (tok.is_final ? u.langFinal : u.langLive).push({ text: tok.text, language: tok.language });
         touched.add(u);
       } else {
         const u = this.translationTarget();
@@ -615,11 +663,19 @@ export class SpeakerPipeline {
         if (u.state === "closing") this.armSeal(u);
       }
     }
+    if (this.open) this.decide(this.open);
     for (const u of touched) this.emit(u);
     if (this.open) {
       this.maybeSteady(this.open);
       this.maybePreview(this.open);
     }
+  }
+
+  /** With detection: the sentence's language so far, by the rule in spokenlang.ts. */
+  private decide(u: Utterance) {
+    const d = this.detect;
+    if (!d) return;
+    u.lang = sentenceLang([...u.langFinal, ...u.langLive], u.startLang, d.any ? undefined : (l) => d.hints.includes(l));
   }
 
   private get wants() {
@@ -648,8 +704,8 @@ export class SpeakerPipeline {
    * almost never change once a couple more have been heard.
    */
   /** Verb-final languages: wait longer for a clause boundary, so a phrase usually includes its verb. */
-  private get phraseScale() {
-    return VERB_FINAL.has(baseLang(this.speaks) ?? "") ? 1.5 : 1;
+  private phraseScale(lang: string) {
+    return VERB_FINAL.has(lang) ? 1.5 : 1;
   }
 
   private steadyUnits(u: Utterance) {
@@ -670,9 +726,9 @@ export class SpeakerPipeline {
     for (let i = pending.length - 1; i + 1 >= STEADY_MIN_WORDS * scale; i--) {
       if (CLAUSE_END.test(pending[i])) return this.steadyPhrase(u, false, i + 1);
     }
-    if (pending.length >= Math.round(STEADY_MAX_WORDS * scale * this.phraseScale)) {
+    if (pending.length >= Math.round(STEADY_MAX_WORDS * scale * this.phraseScale(u.lang))) {
       // Don't end a phrase on a joining word ("when", "and", "the"): it belongs with what follows.
-      const lang = baseLang(this.speaks) ?? "";
+      const lang = u.lang;
       // The words still being heard are passed too: only to see what comes next, never cut into.
       return this.steadyPhrase(u, false, phraseCut(units.slice(u.steadyWords), pending.length, lang, STEADY_MIN_WORDS * scale, scale === 1));
     }
@@ -690,24 +746,28 @@ export class SpeakerPipeline {
     if (!phrase) return final ? this.steadyEmit(u, true) : undefined;
     u.steadyBusy = true;
     const upTo = u.steadyWords + n;
-    phraseTranslate({
-      phrase,
-      before: units.slice(0, u.steadyWords).join(sep).trim(),
-      shown: u.steadyText,
-      final,
-      // The next few words already heard: lets the translator see the verb that is coming
-      // (verb-last languages) without translating it yet.
-      ahead: final ? undefined : units.slice(upTo, upTo + 3).join(sep).trim() || undefined,
-      sourceLang: this.speaks!,
-      targetLang: this.reads!,
-      context: this.host.context(),
-      people: this.host.people?.(),
-      profile: this.host.profile?.(),
-      callNames: this.host.callNames?.(),
-      callWords: this.host.callWords?.(),
-      speakerName: this.host.speakerName?.(),
-      signal: AbortSignal.timeout(STEADY_TIMEOUT_MS),
-    }).then((text) => {
+    // Already in the reader's language: their words as said.
+    const translated = !this.translates(u)
+      ? Promise.resolve(phrase)
+      : phraseTranslate({
+          phrase,
+          before: units.slice(0, u.steadyWords).join(sep).trim(),
+          shown: u.steadyText,
+          final,
+          // The next few words already heard: lets the translator see the verb that is coming
+          // (verb-last languages) without translating it yet.
+          ahead: final ? undefined : units.slice(upTo, upTo + 3).join(sep).trim() || undefined,
+          sourceLang: u.lang,
+          targetLang: this.reads!,
+          context: this.host.context(),
+          people: this.host.people?.(),
+          profile: this.host.profile?.(),
+          callNames: this.host.callNames?.(),
+          callWords: this.host.callWords?.(),
+          speakerName: this.host.speakerName?.(),
+          signal: AbortSignal.timeout(STEADY_TIMEOUT_MS),
+        });
+    translated.then((text) => {
       u.steadyBusy = false;
       if (u.steadyDone) return;
       // An empty reply for a real phrase (3+ words) is a miss, not "nothing to say": retry it.
@@ -754,7 +814,7 @@ export class SpeakerPipeline {
   private steadyEmit(u: Utterance, final: boolean) {
     if (final) {
       u.steadyDone = true;
-      if (u.steadyText) this.host.settled?.(`${u.id}~s`, (u.origFinal + u.origLive).trim(), u.steadyText);
+      if (u.steadyText) this.host.settled?.(`${u.id}~s`, (u.origFinal + u.origLive).trim(), u.steadyText, u.lang);
     }
     // The preview covered words that are now settled: drop it (the next one follows within a second).
     u.previewText = "";
@@ -784,7 +844,7 @@ export class SpeakerPipeline {
   }
 
   private literal(u: Utterance): string {
-    if (!this.translating) return (u.origFinal + u.origLive).trim();
+    if (!this.translates(u)) return (u.origFinal + u.origLive).trim();
     return (u.trFinal + u.trLive).trim();
   }
 
@@ -844,22 +904,25 @@ export class SpeakerPipeline {
     };
     // Same continuation prompt as the settled phrases: it sees the subtitle already shown, so the
     // preview carries on from it instead of re-translating it.
-    phraseTranslate({
-      phrase: fragment,
-      before: units.slice(0, from).join(sep),
-      shown: u.steadyText,
-      final: false,
-      sourceLang: this.speaks!,
-      targetLang: this.reads!,
-      context: this.host.context(),
-      people: this.host.people?.(),
-      profile: this.host.profile?.(),
-      callNames: this.host.callNames?.(),
-      callWords: this.host.callWords?.(),
-      speakerName: this.host.speakerName?.(),
-      signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
-      onPartial: show,
-    }).then((text) => {
+    const translated = !this.translates(u)
+      ? Promise.resolve(fragment)
+      : phraseTranslate({
+          phrase: fragment,
+          before: units.slice(0, from).join(sep),
+          shown: u.steadyText,
+          final: false,
+          sourceLang: u.lang,
+          targetLang: this.reads!,
+          context: this.host.context(),
+          people: this.host.people?.(),
+          profile: this.host.profile?.(),
+          callNames: this.host.callNames?.(),
+          callWords: this.host.callWords?.(),
+          speakerName: this.host.speakerName?.(),
+          signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
+          onPartial: show,
+        });
+    translated.then((text) => {
       u.previewInFlight--;
       if (text) show(text);
       // A phrase landed meanwhile: preview what's left, right away.
@@ -889,7 +952,7 @@ export class SpeakerPipeline {
       u.lastOwnText = own;
       this.host.toSpeaker({ t: "own", id: u.id, text: own, final: u.state !== "open" });
     }
-    if (this.translating && this.host.toOriginal && own && own !== u.lastOrigText && u.state === "open") {
+    if (this.translating && !this.detect && this.host.toOriginal && own && own !== u.lastOrigText && u.state === "open") {
       u.lastOrigText = own;
       this.host.toOriginal({ t: "caption", id: `${u.id}-src`, stage: "live", text: own });
     }
@@ -909,6 +972,9 @@ export class SpeakerPipeline {
     if (!u) return;
     u.origFinal += u.origLive;
     u.origLive = "";
+    u.langFinal.push(...u.langLive);
+    u.langLive = [];
+    this.decide(u);
     const source = u.origFinal.trim();
     if (!source) {
       u.state = "done";
@@ -916,16 +982,25 @@ export class SpeakerPipeline {
       if (u.steadyText || u.previewText) this.steadyEmit(u, true);
       return;
     }
+    if (this.detect && u.lang !== this.current) {
+      // Count only, never the words. Followers see the same words: only the stream's owner logs.
+      this.switches++;
+      if (!this.leader) log("lang_switch", { ref: this.host.ref, from: this.current, to: u.lang, switches: this.switches });
+      this.current = u.lang;
+    }
     const context = this.host.context();
-    this.host.record({ who: this.host.label, lang: this.speaks!, text: source });
+    this.host.record({ who: this.host.label, lang: u.lang, text: source });
     // Always mark the speaker's own line final, even when its text didn't change at close.
-    this.host.toSpeaker({ t: "own", id: u.id, text: source, final: true });
+    const learned = this.detect && sureEnough(u.langFinal, u.lang) ? { lang: u.lang } : {};
+    this.host.toSpeaker({ t: "own", id: u.id, text: source, final: true, ...learned });
     u.lastOwnText = source;
-    if (this.translating && this.host.toOriginal) this.host.toOriginal({ t: "caption", id: `${u.id}-src`, stage: "final", text: source });
+    if (this.translating && !this.detect && this.host.toOriginal) this.host.toOriginal({ t: "caption", id: `${u.id}-src`, stage: "final", text: source });
 
-    if (!this.translating) {
+    // Already in the reader's language: their words as said (light cleanup only, no translation).
+    const passThrough = !this.translates(u);
+    if (passThrough && !(this.detect && this.steadyOn)) {
       u.state = "done";
-      this.host.toReader({ t: "caption", id: u.id, stage: "final", text: source, style: "all" });
+      this.host.toReader({ t: "caption", id: u.id, stage: "final", text: this.detect ? tidy(source) : source, style: "all" });
       return;
     }
 
@@ -933,6 +1008,14 @@ export class SpeakerPipeline {
     this.closing.push(u);
     this.armSeal(u);
     u.sealMax = setTimeout(() => this.seal(u), SEAL_MAX_MS);
+    if (passThrough) {
+      // Detected as the reader's language, maybe with phrases already shown: the subtitle line
+      // ends with the rest of the words as said.
+      u.refineDone = true;
+      u.refined = tidy(source);
+      this.steadyClose(u);
+      return;
+    }
     this.steadyClose(u);
 
     // The whole-utterance rewrite serves word-by-word readers, and steady readers when the
@@ -948,7 +1031,7 @@ export class SpeakerPipeline {
     const closedAt = Date.now();
     refine({
       source,
-      sourceLang: this.speaks!,
+      sourceLang: u.lang,
       targetLang: this.reads!,
       speaker: this.host.label,
       context,
@@ -1003,7 +1086,7 @@ export class SpeakerPipeline {
     u.state = "done";
     if (this.steadyOn) return; // steady / live readers get their own version
     this.host.toReader({ t: "caption", id: u.id, stage, text: text.trim(), style: this.instantTag });
-    this.host.settled?.(u.id, u.origFinal.trim(), text.trim());
+    this.host.settled?.(u.id, u.origFinal.trim(), text.trim(), u.lang);
     // Keep it attached until sealed so trailing translation tokens are not misattributed to the next one.
   }
 
@@ -1015,6 +1098,11 @@ export class SpeakerPipeline {
       this.seal(u);
     }
   }
+}
+
+/** Light cleanup of words passed through untranslated: spacing only. */
+function tidy(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
 }
 
 function joinText(a: string, b: string): string {

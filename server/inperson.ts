@@ -1,5 +1,5 @@
 import type { WebSocket } from "ws";
-import { baseLang, langInfo } from "../shared/lang";
+import { baseLang, langInfo, sanitizeLang } from "../shared/lang";
 import type { InPersonClientMsg, InPersonServerMsg } from "../shared/protocol";
 import { log } from "./log";
 import { SpeakerPipeline, type ReaderMsg, type SpeakerMsg } from "./pipeline";
@@ -34,6 +34,9 @@ export class InPersonSession {
   private streamSeconds = 0;
   private words: string[] = [];
   private names: string[] = [];
+  /** "Detect my language automatically", and the languages I was heard speaking before. */
+  private auto = false;
+  private known: string[] = [];
 
   constructor(private ws: WebSocket, private device: string) {
     const host = (side: "me" | "them") => ({
@@ -46,7 +49,7 @@ export class InPersonSession {
         this.send({ t: "cap", for: side === "me" ? "them" : "me", id: m.id, stage: m.stage, text: m.text, tail: m.tail });
       },
       toSpeaker: (m: SpeakerMsg) => {
-        if (m.t === "own") this.send({ t: "own", by: side, id: m.id, text: m.text, final: m.final });
+        if (m.t === "own") this.send({ t: "own", by: side, id: m.id, text: m.text, final: m.final, ...(side === "me" && m.lang ? { lang: m.lang } : {}) });
       },
       context: () => this.history.slice(-6),
       record: (line: ContextLine) => {
@@ -76,9 +79,12 @@ export class InPersonSession {
       this.mine = mine;
       this.names = Array.isArray(msg.names) ? msg.names.filter((x) => typeof x === "string").slice(0, 4).map((x) => x.slice(0, 40)) : [];
       this.words = Array.isArray(msg.words) ? msg.words.filter((x) => typeof x === "string").slice(0, 30).map((x) => x.slice(0, 40)) : [];
+      const lang = sanitizeLang({ speaks: mine, auto: msg.auto, known: msg.known });
+      this.auto = !!lang?.auto;
+      this.known = lang?.known ?? [];
       this.startedAt ||= Date.now();
       this.setTheirs(typeof msg.theirs === "string" && baseLang(msg.theirs) && baseLang(msg.theirs) !== baseLang(mine) ? msg.theirs : null, false);
-      log("inperson_start", { mine: baseLang(mine), theirs: baseLang(this.theirs), device: this.device });
+      log("inperson_start", { mine: baseLang(mine), theirs: baseLang(this.theirs), device: this.device, auto: this.auto, known: this.known.length });
       this.send({ t: "ready" });
       // Be listening before the first word: connecting only when someone talks delays it.
       if (!this.stream) {
@@ -114,9 +120,21 @@ export class InPersonSession {
     this.pending = [];
   }
 
+  /**
+   * The languages whose words are mine: my own, and with detection on (once theirs is known) the
+   * ones I was heard speaking before. Their language is always theirs.
+   */
+  private myLangs(): string[] {
+    const mine = baseLang(this.mine)!;
+    const theirs = baseLang(this.theirs);
+    if (!this.auto || !theirs) return [mine];
+    return [...new Set([mine, ...this.known])].filter((l) => l !== theirs);
+  }
+
   private setTheirs(lang: string | null, tell: boolean) {
     this.theirs = lang;
-    this.me.setLanguages(this.mine, lang);
+    const mineAll = this.myLangs();
+    this.me.setLanguages(this.mine, lang, mineAll.length > 1 ? { hints: mineAll, any: false } : null);
     this.them.setLanguages(lang ?? this.mine, lang ? this.mine : null);
     if (lang && tell) this.send({ t: "lang", theirs: lang });
   }
@@ -136,7 +154,8 @@ export class InPersonSession {
       source,
       target: null,
       ref: "inperson",
-      hints: theirs ? [source, theirs] : [source],
+      // With detection on, the languages I was heard speaking before too.
+      hints: [...new Set([source, ...(theirs ? [theirs] : []), ...(this.auto ? this.known : [])])],
       identify: true,
       context: sonioxContext(source, [...this.names, ...this.words]),
     });
@@ -156,7 +175,8 @@ export class InPersonSession {
 
   /** Each word to the side whose language it is in. */
   private route(tokens: SonioxToken[]) {
-    const mine = baseLang(this.mine);
+    const mine = new Set<string>(this.myLangs());
+    const fallback = baseLang(this.mine);
     const forMe: SonioxToken[] = [];
     const forThem: SonioxToken[] = [];
     const unsure: SonioxToken[] = [];
@@ -167,8 +187,8 @@ export class InPersonSession {
         forThem.push(tok);
         continue;
       }
-      const lang = baseLang(tok.language ?? "") ?? mine;
-      if (lang === mine) forMe.push(tok);
+      const lang = baseLang(tok.language ?? "") ?? fallback;
+      if (lang && mine.has(lang)) forMe.push(tok);
       else if (this.theirs) forThem.push(tok);
       else unsure.push(tok);
     }

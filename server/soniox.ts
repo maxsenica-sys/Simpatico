@@ -34,9 +34,13 @@ export type SonioxStreamConfig = {
   /**
    * In person (one phone, two people): the languages that may be spoken, and per-word language
    * identification so each sentence can be given to the right side. Default: just `source`.
+   * Calls with "Detect my language automatically": the speaker's likely languages, with
+   * identification (non-strict, so any supported language can still be recognised).
    */
   hints?: string[];
   identify?: boolean;
+  /** For the logs: "strict" (one known language), "auto" (detected per sentence) or "inperson". */
+  mode?: "strict" | "auto" | "inperson";
 };
 
 const URL = process.env.SONIOX_URL ?? "wss://stt-rt.soniox.com/transcribe-websocket";
@@ -85,8 +89,9 @@ export class SonioxStream extends EventEmitter {
           audio_format: "pcm_s16le",
           sample_rate: 16000,
           num_channels: 1,
-          // A call's stream carries one person's own mic, so the source language is known. In
-          // person, two languages share one mic and each word is tagged with its language.
+          // A call's stream carries one person's own mic, so the source language is usually known.
+          // In person, two languages share one mic, and someone who switches languages turned on
+          // detection: then each word is tagged with its language.
           language_hints: this.config.hints ?? [source],
           language_hints_strict: !this.config.identify,
           ...(this.config.identify ? { enable_language_identification: true } : {}),
@@ -110,7 +115,8 @@ export class SonioxStream extends EventEmitter {
           this.lastSent = Date.now();
         }
       }, 2000);
-      log("soniox_open", { ref, source, target, model: MODEL });
+      const mode = this.config.mode ?? (this.config.identify ? "inperson" : "strict");
+      log("soniox_open", { ref, source, target, model: MODEL, mode, hints: (this.config.hints ?? [source]).length });
       this.emit("ready");
     });
 

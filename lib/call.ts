@@ -3,6 +3,7 @@ import { AudioOutbox } from "./outbox";
 import type { ParticipantLang } from "@/shared/lang";
 import { validPhoto } from "./photo";
 import { validKey } from "./pair";
+import { noteSpoken } from "./prefs";
 import type { CaptionStage, CaptionState, CaptionStyle, Gender, SpeakerProfile, ClientMsg, PeerInfo, PeerStatus, RoomKind, ServerMsg, SignalData } from "@/shared/protocol";
 import { TYPED_MAX } from "@/shared/protocol";
 import { MicCapture } from "./audio";
@@ -1016,6 +1017,7 @@ export class CallController {
         break;
       }
       case "own":
+        if (msg.lang) noteSpoken(msg.lang);
         this.upsertTranscript({ id: msg.id, who: "me", from: null, text: msg.text, final: msg.final });
         this.set({ ownLine: { text: msg.text, at: Date.now() } });
         break;

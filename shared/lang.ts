@@ -7,7 +7,19 @@ export type ParticipantLang = {
   speaks: string;
   reads: string;
   ui: string;
+  /**
+   * "Detect my language automatically" (Me page). Off or missing: recognition listens for
+   * `speaks` only (strict, most accurate). On: it listens for any language, biased towards
+   * `speaks`, the languages of the others in the call and `known`, and each sentence is
+   * translated from the language it was actually said in.
+   */
+  auto?: boolean;
+  /** Languages this person was detected speaking before (base codes, newest first), learned on the phone. */
+  known?: string[];
 };
+
+/** How many learned languages a phone remembers and sends. */
+export const KNOWN_MAX = 5;
 
 const BY_CODE = new Map<string, (typeof LANGUAGES)[number]>(LANGUAGES.map((l) => [l.code, l]));
 
@@ -49,5 +61,10 @@ export function sanitizeLang(input: unknown): ParticipantLang | null {
   if (!speaks || !isSupported(speaks)) return null;
   const reads = tag(o.reads) && isSupported(tag(o.reads)) ? (o.reads as string) : speaks;
   const ui = tag(o.ui) ?? reads;
-  return { speaks, reads, ui };
+  // Older phones send neither field: recognition stays strict on `speaks`, as before.
+  if (o.auto !== true) return { speaks, reads, ui };
+  const known = Array.isArray(o.known)
+    ? [...new Set(o.known.map((k) => baseLang(typeof k === "string" ? k : null)).filter((k): k is LangCode => !!k && k !== baseLang(speaks)))].slice(0, KNOWN_MAX)
+    : [];
+  return { speaks, reads, ui, auto: true, known };
 }

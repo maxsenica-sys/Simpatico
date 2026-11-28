@@ -220,7 +220,7 @@ wss.on("connection", (ws, req) => {
       // that follow this card that someone is waiting.
       if (room.kind === "pair") noteSeat(room.code, peer.id);
       if (result.fresh && room.kind === "pair") notifyWaiting(room.code, peer.name, peer.id, new Set([...room.peers.values()].filter((p) => p.ws).map((p) => p.id)));
-      log("peer_joined", { room: room.code, kind: room.kind, peer: peer.label, fresh: result.fresh, speaks: lang.speaks, reads: lang.reads, inRoom: peer.inRoom, others: rest.length });
+      log("peer_joined", { room: room.code, kind: room.kind, peer: peer.label, fresh: result.fresh, speaks: lang.speaks, reads: lang.reads, auto: !!lang.auto, known: lang.known?.length ?? 0, inRoom: peer.inRoom, others: rest.length });
       return;
     }
 

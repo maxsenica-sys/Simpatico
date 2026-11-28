@@ -7,7 +7,7 @@ import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 
 const WORDS = "so I was thinking we could grab dinner later if you are free tonight".split(" ");
-const wss = new WebSocketServer({ port: 3999 });
+const wss = new WebSocketServer({ port: Number(process.env.MOCK_SONIOX_PORT ?? 3999) });
 let openSockets = 0;
 
 wss.on("connection", (ws, req) => {
@@ -95,6 +95,6 @@ createServer((req, res) => {
       reply(res, parsed, `msg_${n}`, phrase !== undefined ? `◆ (${target}) ${phrase}` : fragment !== undefined ? `~ (${target}) ${fragment}` : `✨ (${target}) ${utterance}`);
     }, delay);
   });
-}).listen(3998);
+}).listen(Number(process.env.MOCK_LLM_PORT ?? 3998));
 
-console.log(JSON.stringify({ mock: "ready", soniox: "ws://localhost:3999", llm: "http://localhost:3998" }));
+console.log(JSON.stringify({ mock: "ready", soniox: `ws://localhost:${process.env.MOCK_SONIOX_PORT ?? 3999}`, llm: `http://localhost:${process.env.MOCK_LLM_PORT ?? 3998}` }));

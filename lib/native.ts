@@ -6,7 +6,10 @@
  * fall back to web APIs.
  */
 type Plugins = {
-  App?: { addListener(event: "appUrlOpen", cb: (e: { url: string }) => void): Promise<unknown> };
+  App?: {
+    addListener(event: "appUrlOpen", cb: (e: { url: string }) => void): Promise<unknown>;
+    addListener(event: "resume", cb: () => void): Promise<{ remove(): Promise<void> | void }>;
+  };
   Share?: { share(o: { url?: string; title?: string; text?: string }): Promise<unknown> };
   VoiceFocus?: { showMicModes(): Promise<{ shown: boolean }>; status(): Promise<{ mode: string; available: boolean }> };
   Filesystem?: {
@@ -56,6 +59,28 @@ export function installNativeLinks() {
       if (u.pathname.startsWith("/r/")) location.assign(u.pathname + u.search);
     } catch {}
   });
+}
+
+/**
+ * App shells: the app came back to the front (it can do so without the page seeing a visibility
+ * change, e.g. after a phone call or Control Centre). Returns a function that stops listening.
+ */
+export function onAppResume(cb: () => void): () => void {
+  const app = plugins()?.App;
+  if (!app) return () => {};
+  let stopped = false;
+  let handle: { remove(): Promise<void> | void } | null = null;
+  void app
+    .addListener("resume", cb)
+    .then((h) => {
+      if (stopped) void h?.remove();
+      else handle = h;
+    })
+    .catch(() => {});
+  return () => {
+    stopped = true;
+    void handle?.remove();
+  };
 }
 
 /**

@@ -205,6 +205,156 @@ try {
   await none.getByRole("button", { name: "Save conversation" }).waitFor();
   await none.context().close();
 
+  // ---------------------------------------------------------------- away and back
+  // The page's sockets and microphone tracks, a switch to "leave the app" (the page's visibility),
+  // and a way to make getUserMedia fail (another app holding the microphone).
+  const spy = () => {
+    window.__sockets = [];
+    const Real = window.WebSocket;
+    window.WebSocket = class extends Real {
+      constructor(url, ...a) {
+        super(window.__wsFail ? "ws://localhost:1/" : url, ...a);
+        window.__sockets.push(this);
+      }
+    };
+    window.__tracks = [];
+    window.__gumFail = false;
+    const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      if (window.__gumFail) throw new DOMException("in use", "NotReadableError");
+      const s = await gum(c);
+      window.__tracks.push(...s.getTracks());
+      return s;
+    };
+    let vis = "visible";
+    Object.defineProperty(Document.prototype, "visibilityState", { get: () => vis, configurable: true });
+    Object.defineProperty(Document.prototype, "hidden", { get: () => vis !== "visible", configurable: true });
+    window.__setVisible = (on) => {
+      vis = on ? "visible" : "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      if (on) window.dispatchEvent(new Event("pageshow"));
+    };
+  };
+  const capIds = (p) => p.evaluate(() => [...document.querySelectorAll(".ip-half p.cap")].map((x) => x.dataset.id));
+  const stored = (p) =>
+    p.evaluate(
+      () =>
+        new Promise((res) => {
+          const q = indexedDB.open("simpatico", 1);
+          q.onsuccess = () => {
+            const g = q.result.transaction("talks").objectStore("talks").getAll();
+            g.onsuccess = () => res(g.result.map((t) => ({ id: t.id, lines: t.lines.length, open: !!t.open, langs: t.langs, said: t.lines.map((l) => l.said ?? "") })));
+          };
+        }),
+    );
+  /** New captions after `before`, with every one of `before` still there, in order before them. */
+  const appended = (p, before, ms = 30000) =>
+    p.waitForFunction(
+      (old) => {
+        const ids = [...document.querySelectorAll(".ip-half p.cap")].map((x) => x.dataset.id);
+        const at = old.map((id) => ids.indexOf(id));
+        if (at.some((i) => i < 0)) return false;
+        const last = Math.max(-1, ...at);
+        return ids.slice(last + 1).some((id) => !old.includes(id));
+      },
+      before,
+      { timeout: ms },
+    );
+
+  step("Away from the app: iOS ended the microphone and left a dead connection looking open; back in the app it carries on by itself");
+  const away = await fresh(spy);
+  await talkABit(away);
+  const before = await capIds(away);
+  const socketsBefore = await away.evaluate(() => window.__sockets.length);
+  await away.evaluate(() => {
+    window.__setVisible(false);
+    // The connection looks open but nothing gets through, either way.
+    const ws = window.__sockets.at(-1);
+    ws.send = () => {};
+    ws.onmessage = null;
+    for (const t of window.__tracks) t.stop();
+  });
+  await away.waitForTimeout(3000);
+  await away.evaluate(() => window.__setVisible(true));
+  await away.waitForFunction((n) => window.__sockets.length > n && window.__sockets.at(-1).readyState === 1, socketsBefore, { timeout: 15000 });
+  await away.waitForFunction(() => window.__tracks.some((t) => t.readyState === "live"), null, { timeout: 15000 });
+  await appended(away, before);
+  if (await away.locator(".ip-stuck").count()) throw new Error("it came back by itself: no Continue button needed");
+  await away.waitForFunction(() => !document.querySelector(".ip-reconnecting"), null, { timeout: 5000 });
+  console.log("  captions before:", before.length, "| after:", (await capIds(away)).length, "| sockets:", await away.evaluate(() => window.__sockets.length));
+  await away.screenshot({ path: out("inperson-6-back-in-app.png") });
+
+  step("The microphone can't be had back on its own (another app has it): a clear Continue button, and one tap carries on");
+  const before2 = await capIds(away);
+  await away.evaluate(() => {
+    window.__gumFail = true;
+    window.__setVisible(false);
+    for (const t of window.__tracks) t.stop();
+  });
+  await away.waitForTimeout(1000);
+  await away.evaluate(() => window.__setVisible(true));
+  await away.getByRole("alertdialog").getByRole("button", { name: "Continue" }).waitFor({ timeout: 15000 });
+  await away.screenshot({ path: out("inperson-7-continue.png") });
+  await away.evaluate(() => (window.__gumFail = false));
+  await away.getByRole("alertdialog").getByRole("button", { name: "Continue" }).click();
+  await away.locator(".ip-stuck").waitFor({ state: "detached", timeout: 10000 });
+  await appended(away, before2);
+
+  step("The connection stays down for a while: a small 'Reconnecting…' shows, and goes once it is back");
+  const before3 = await capIds(away);
+  await away.evaluate(() => {
+    window.__wsFail = true;
+    window.__sockets.at(-1).close();
+  });
+  await away.locator(".ip-reconnecting", { hasText: "Reconnecting…" }).waitFor({ timeout: 5000 });
+  await away.screenshot({ path: out("inperson-9-reconnecting.png") });
+  await away.evaluate(() => (window.__wsFail = false));
+  await away.locator(".ip-reconnecting").waitFor({ state: "detached", timeout: 15000 });
+  await appended(away, before3);
+  const one = await stored(away);
+  if (one.length !== 1) throw new Error("still one conversation after coming back: " + JSON.stringify(one));
+  await away.context().close();
+
+  step("The page is lost mid-conversation (iOS dropped it, the app was closed): the setup screen and the home screen offer to carry it on");
+  const lost = await fresh();
+  await talkABit(lost);
+  const ctx = lost.context();
+  const said = await lost.evaluate(() => [...document.querySelectorAll(".ip-half.me p.cap.done")].map((x) => x.textContent).filter(Boolean));
+  // (Each line is written to the phone within a moment of changing.)
+  await lost.waitForTimeout(1000);
+  const was = await stored(lost);
+  await lost.close();
+  const back = await ctx.newPage();
+  await back.goto(BASE + "/talk");
+  await back.getByText("Your conversation was interrupted").waitFor({ timeout: 10000 });
+  await back.getByRole("button", { name: "Continue conversation" }).waitFor();
+  await back.screenshot({ path: out("inperson-8-setup-continue.png") });
+  await back.goto(BASE);
+  await back.getByRole("button", { name: "Continue conversation" }).waitFor({ timeout: 15000 });
+  await back.getByRole("button", { name: "Continue conversation" }).click();
+  await back.locator(".ip-live").waitFor({ timeout: 10000 });
+  step("It carries on: the earlier lines are there, their language is already known, and new lines follow");
+  if (!/Español/.test((await back.locator(".ip-half.them .ip-lang").textContent()) ?? "")) throw new Error("their language should be restored");
+  const shownNow = (await back.locator(".ip-half.me .ip-caps").textContent()) ?? "";
+  if (!said.length || !said.every((x) => shownNow.includes(x))) throw new Error("the earlier lines should be on screen: " + JSON.stringify({ said, shownNow }));
+  const prevIds = await capIds(back);
+  await appended(back, prevIds);
+  await back.waitForTimeout(1500);
+  await back.getByRole("button", { name: "End" }).click();
+  await back.getByRole("dialog", { name: "Conversation ended" }).waitFor({ timeout: 5000 });
+  const after = await stored(back);
+  console.log("  before:", JSON.stringify(was.map((t) => [t.id, t.lines])), "| after:", JSON.stringify(after.map((t) => [t.id, t.lines, t.open])));
+  if (after.length !== 1 || after[0].id !== was[0].id) throw new Error("it should stay one saved conversation, under the same id");
+  if (after[0].lines <= was[0].lines) throw new Error("the new lines should be added to it");
+  // (The last one may still have been growing when the page went.)
+  if (!was[0].said.slice(0, -1).filter(Boolean).every((x) => after[0].said.includes(x))) throw new Error("the earlier lines should all still be in it");
+  if (after[0].open) throw new Error("ended with End: no longer offered to carry on");
+  await back.getByRole("button", { name: "Done" }).click();
+  await back.waitForURL((u) => new URL(u).pathname === "/", { timeout: 5000 });
+  await back.waitForTimeout(1000);
+  if (await back.getByRole("button", { name: "Continue conversation" }).count()) throw new Error("nothing to carry on after End");
+  await ctx.close();
+
   console.log("\nIN PERSON E2E PASSED");
   process.exit(0);
 } catch (e) {

@@ -69,6 +69,7 @@ export class InPersonSession {
   }
 
   message(msg: InPersonClientMsg) {
+    if (msg.t === "ping") return this.send({ t: "pong" });
     if (msg.t === "start") {
       const mine = typeof msg.mine === "string" && baseLang(msg.mine) ? msg.mine : null;
       if (!mine) return this.send({ t: "error", code: "bad-request" });
@@ -78,7 +79,7 @@ export class InPersonSession {
       this.words = Array.isArray(msg.words) ? msg.words.filter((x) => typeof x === "string").slice(0, 30).map((x) => x.slice(0, 40)) : [];
       this.startedAt ||= Date.now();
       this.setTheirs(typeof msg.theirs === "string" && baseLang(msg.theirs) && baseLang(msg.theirs) !== baseLang(mine) ? msg.theirs : null, false);
-      log("inperson_start", { mine: baseLang(mine), theirs: baseLang(this.theirs), device: this.device });
+      log("inperson_start", { mine: baseLang(mine), theirs: baseLang(this.theirs), device: this.device, resumed: msg.resumed === true });
       this.send({ t: "ready" });
       // Be listening before the first word: connecting only when someone talks delays it.
       if (!this.stream) {

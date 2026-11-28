@@ -1057,7 +1057,13 @@ p { margin: 0; line-height: 1.5; }
 /* Home: a conversation that closed before it could be saved. */
 .unsaved { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 18px; background: rgba(255, 194, 75, 0.12); border: 1px solid rgba(255, 194, 75, 0.45); }
 .unsaved span { font-size: 0.85rem; color: rgba(244, 245, 247, 0.75); }
-.unsaved-actions { display: flex; gap: 8px; margin-top: 4px; }
+.unsaved-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+/* In person, back in the app: carrying on (setup screen), reconnecting, and the Continue button. */
+.ip-continue { margin-bottom: 6px; }
+.ip-reconnecting { position: absolute; z-index: 15; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(17, 20, 25, 0.9); border: 1px solid var(--line); color: var(--text); font-size: 0.85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
+.ip-stuck { position: absolute; inset: 0; z-index: 19; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.7); }
+.ip-stuck-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
+.ip-stuck-card p { margin: 0; font-weight: 600; }
 .talk-head { margin: 6px 0 0; font-size: 0.8rem; font-weight: 700; color: rgba(244, 245, 247, 0.6); }
 .talk-row.draft { border-style: dashed; }
 /* Saved conversations (Me page). */

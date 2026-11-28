@@ -1031,16 +1031,20 @@ p { margin: 0; line-height: 1.5; }
 .ip-caps .cap-frame { width: 100%; max-width: none; margin: 0; height: 100%; display: flex; flex-direction: column; }
 .ip-caps .captions.cap-box-scroll, .ip-caps .cap-frame.with-preview .captions.cap-box-scroll { height: auto; flex: 1; min-height: 0; }
 .ip-caps .ip-empty { position: absolute; inset: auto 14px 12px; }
+/* "Didn't catch that": a quiet note across the top of the caption box for a few seconds. */
+.ip-note { position: absolute; z-index: 4; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 6px 12px; border-radius: 12px; background: rgba(255, 194, 75, 0.16); border: 1px solid rgba(255, 194, 75, 0.45); color: #ffd98a; font-size: 0.85rem; font-weight: 600; line-height: 1.3; text-align: center; animation: ip-note-in 0.25s ease-out; }
+@keyframes ip-note-in { from { opacity: 0; transform: translate(-50%, -4px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .ip-caps .cap { font-weight: 650; }
 .ip-caps .cap-scroll-hint { display: none; }
 .ip-caps .cap-latest { bottom: 4px; right: 8px; }
 .ip-caps .typing { position: absolute; left: 4px; bottom: 4px; }
 .ip-empty { margin: auto 0 0; color: var(--muted); font-size: 1.05rem; line-height: 1.45; }
 /* What each person said: the same fixed height on both halves, scrollable back through it all. */
-.ip-own { flex: none; display: flex; flex-direction: column; height: calc(0.95rem * 1.35 * 3 + 0.68rem * 1.4 + 20px); padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); font-size: 0.95rem; line-height: 1.35; color: rgba(255, 255, 255, 0.85); }
+.ip-own { position: relative; flex: none; display: flex; flex-direction: column; height: calc(0.95rem * 1.35 * 3 + 0.68rem * 1.4 + 20px); padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); font-size: 0.95rem; line-height: 1.35; color: rgba(255, 255, 255, 0.85); }
 .ip-own-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .ip-own-list p { margin: 0; color: rgba(255, 255, 255, 0.5); }
 .ip-own-list p.latest { color: rgba(255, 255, 255, 0.88); }
+.ip-own-latest { position: absolute; right: 8px; bottom: 6px; padding: 3px 10px; border-radius: 999px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 .ip-own i { flex: none; display: block; font-style: normal; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
 /* In person, ended: save it before leaving (in the owner's half, the right way up). */
 .ip-end { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.92); }
@@ -1078,22 +1082,16 @@ p { margin: 0; line-height: 1.5; }
 .ip-mid { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; border-block: 1px solid var(--line); background: #111419; flex-wrap: wrap; }
 .ip-mid .pill { padding: 8px 13px; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
 .ip-mid .pill.end { background: var(--danger); }
+/* A thumb's width between End and the other buttons, so adjusting the text never hangs up. */
+.ip-mid .pill.end { margin-inline-start: 28px; }
 .ip-flip-icon { display: inline-block; }
 
 /* In person, side by side (the phone held sideways, two people next to each other, both reading
    the right way up): two upright columns, their language on the left and mine on the right (Flip
-   swaps them), Upright / Flip / Aa / End in a thin bar along the top. Switched on by the phone
-   turning sideways, and kept until Upright is tapped (see useSideBySide). The --sl/--sr/--st/--sb
-   insets are the screen edges that end up left/right/top/bottom of the sideways layout. */
+   swaps them), Flip / Aa / End in a thin bar along the top. Exactly while the screen is sideways
+   (see useSideBySide). */
 .ip-live.side { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: var(--safe-t); --sb: var(--safe-b);
   --ip-bar: calc(var(--st) + 48px); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: var(--ip-bar) minmax(0, 1fr); }
-/* The phone says it is upright but it is still held sideways: draw the layout turned a quarter
-   round, filling the screen. rot90: the top of the layout along the phone's right edge. */
-.ip-live.side.rot90, .ip-live.side.rot270 { inset: auto; top: 0; left: 0; width: 100vh; height: 100vw; transform-origin: 0 0; }
-@supports (height: 100dvh) { .ip-live.side.rot90, .ip-live.side.rot270 { width: 100dvh; } }
-.ip-live.side.rot90 { transform: translateX(100vw) rotate(90deg); --sl: var(--safe-t); --sr: var(--safe-b); --st: 0px; --sb: 0px; }
-.ip-live.side.rot270 { transform: translateY(100vh) rotate(-90deg); --sl: var(--safe-b); --sr: var(--safe-t); --st: 0px; --sb: 0px; }
-@supports (height: 100dvh) { .ip-live.side.rot270 { transform: translateY(100dvh) rotate(-90deg); } }
 .ip-live.side.flipped { transform: none; }
 .ip-live.side .ip-mid { grid-column: 1 / -1; grid-row: 1; padding: var(--st) calc(var(--sr) + 16px) 0 calc(var(--sl) + 16px); flex-wrap: nowrap; gap: 10px; border-block: 0; border-bottom: 1px solid var(--line); }
 .ip-live.side .ip-mid .pill { padding: 7px 14px; }
@@ -1106,7 +1104,7 @@ p { margin: 0; line-height: 1.5; }
 .ip-live.side .ip-half.them { transform: none; background: linear-gradient(to top, #0f1a15, var(--bg) 75%); }
 .ip-live.side .ip-half.me { background: linear-gradient(to top, #0f1422, var(--bg) 75%); }
 .ip-live.side .ip-head { min-height: 32px; }
-.ip-live.side .ip-own { height: calc(0.95rem * 1.35 * 2 + 0.68rem * 1.4 + 18px); padding: 7px 12px; }
+.ip-live.side .ip-own { height: calc(0.95rem * 1.35 * 3 + 0.68rem * 1.4 + 16px); padding: 6px 12px; }
 .ip-live.side .ip-end { overflow-y: auto; display: flex; padding: 12px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px); }
 .ip-live.side .ip-end-card { margin: auto; gap: 10px; padding: 18px 20px; }
 

@@ -142,34 +142,55 @@ try {
   await page.screenshot({ path: out("inperson-4-sideways-flipped.png") });
   await page.getByRole("button", { name: "Flip" }).click();
 
-  step("The phone says it's upright again (lying flat, a tilt, or rotation lock): side by side stays, drawn turned a quarter round; Flip turns it the other way; Upright goes back");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.waitForTimeout(400);
-  const rot = await page.evaluate(() => {
+  step("'You said' boxes on its side: three lines, both the same, following the newest words; scrolling back shows Latest, which brings them back");
+  const own = await page.evaluate(() => [...document.querySelectorAll(".ip-own")].map((e) => e.getBoundingClientRect().height));
+  if (Math.abs(own[0] - own[1]) > 0.5 || own[0] < 70) throw new Error("the 'You said' boxes should be equal and a little larger on its side: " + own);
+  // Words keep coming in (the fake microphone loops): the box should stay at its newest line.
+  const atEnd = () => page.evaluate(() => { const el = document.querySelector(".ip-half.me .ip-own-list"); return el.scrollHeight - el.scrollTop - el.clientHeight < 8; });
+  await page.waitForFunction(() => { const el = document.querySelector(".ip-half.me .ip-own-list"); return el && el.scrollHeight > el.clientHeight + 10; }, null, { timeout: 30000 });
+  for (let i = 0; i < 5; i++) {
+    await page.waitForTimeout(1200);
+    if (!(await atEnd())) throw new Error("the 'You said' box should keep to the newest words while talking");
+  }
+  const ownBox = page.locator(".ip-half.me .ip-own-list");
+  await ownBox.hover();
+  await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(300);
+  await page.locator(".ip-half.me .ip-own-latest").waitFor({ timeout: 3000 });
+  await page.waitForTimeout(2500);
+  if (await atEnd()) throw new Error("scrolled back, the box should stay where the person is reading");
+  await page.screenshot({ path: out("inperson-4-sideways-scrolled.png") });
+  await page.locator(".ip-half.me .ip-own-latest").click();
+  await page.waitForTimeout(300);
+  if (!(await atEnd()) || (await page.locator(".ip-half.me .ip-own-latest").count())) throw new Error("Latest should go back to the newest words and hide");
+
+  step("End sits a thumb's width away from the other buttons");
+  const gap = await page.evaluate(() => { const p = [...document.querySelectorAll(".ip-mid .pill")]; const end = p.find((x) => x.classList.contains("end")); const prev = p[p.indexOf(end) - 1]; return end.getBoundingClientRect().left - prev.getBoundingClientRect().right; });
+  if (gap < 34) throw new Error("End should be well apart from the other buttons, gap " + gap);
+
+  step("Turning the phone, twelve times, with Flip pressed in either layout: upright is always exactly the upright layout, sideways always exactly side by side");
+  const layout = () => page.evaluate(() => {
     const live = document.querySelector(".ip-live");
-    const r = live.getBoundingClientRect();
-    const m = new DOMMatrix(getComputedStyle(live).transform);
+    const turn = (el) => { const m = new DOMMatrix(getComputedStyle(el).transform); return Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI); };
     const them = document.querySelector(".ip-half.them").getBoundingClientRect();
     const me = document.querySelector(".ip-half.me").getBoundingClientRect();
-    return { cls: live.className, turn: Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI), box: { l: r.left, t: r.top, r: r.right, b: r.bottom }, them: { t: them.top, b: them.bottom }, me: { t: me.top, b: me.bottom } };
+    return { cls: live.className, live: turn(live), them: turn(document.querySelector(".ip-half.them")), me: turn(document.querySelector(".ip-half.me")), themBox: { l: them.left, t: them.top, r: them.right, b: them.bottom }, meBox: { l: me.left, t: me.top, r: me.right, b: me.bottom } };
   });
-  console.log("  held sideways, phone says upright:", JSON.stringify(rot));
-  if (!/\bside\b/.test(rot.cls) || !/rot90/.test(rot.cls) || rot.turn !== 90) throw new Error("side by side should stay, turned a quarter round");
-  if (Math.abs(rot.box.l) > 1 || Math.abs(rot.box.t) > 1 || Math.abs(rot.box.r - 390) > 1 || Math.abs(rot.box.b - 844) > 1) throw new Error("the turned layout should fill the screen exactly: " + JSON.stringify(rot.box));
-  // Turned clockwise: the left column (theirs) ends up at the top of the upright screen.
-  if (!(rot.them.b <= rot.me.t + 1)) throw new Error("their column should be towards the phone's top, mine towards its bottom");
-  await page.screenshot({ path: out("inperson-4-sideways-held.png") });
-  await page.getByRole("button", { name: "Flip" }).click();
-  if (!/rot270/.test(await page.evaluate(() => document.querySelector(".ip-live").className))) throw new Error("Flip should turn the sideways layout the other way round");
-  await page.getByRole("button", { name: "Upright" }).click();
-  await page.waitForTimeout(300);
-  if (/\bside\b/.test(await page.evaluate(() => document.querySelector(".ip-live").className))) throw new Error("Upright should go back to the upright layout");
-  if (Math.abs((await sideways()).turnThem) !== 180) throw new Error("back upright, their half should be upside down again");
-  step("Side by side by hand, without turning the phone (rotation lock on): the same layout, turned");
-  await page.getByRole("button", { name: "Side by side" }).click();
-  await page.waitForTimeout(300);
-  if (!/rot(90|270)/.test(await page.evaluate(() => document.querySelector(".ip-live").className))) throw new Error("Side by side should work with the phone upright");
-  await page.getByRole("button", { name: "Upright" }).click();
+  for (let i = 0; i < 12; i++) {
+    const sideways = i % 2 === 0;
+    await page.setViewportSize(sideways ? { width: 844, height: 390 } : { width: 390, height: 844 });
+    await page.waitForTimeout(350);
+    const l = await layout();
+    if (sideways) {
+      if (!/\bside\b/.test(l.cls) || /flipped/.test(l.cls) || l.live !== 0 || l.them !== 0 || l.me !== 0 || !(l.themBox.r <= l.meBox.l + 1)) throw new Error(`turn ${i + 1}: should be plain side by side, got ${JSON.stringify(l)}`);
+    } else {
+      if (/\bside\b/.test(l.cls) || /flipped/.test(l.cls) || l.live !== 0 || Math.abs(l.them) !== 180 || l.me !== 0 || !(l.themBox.b <= l.meBox.t + 1)) throw new Error(`turn ${i + 1}: should be the plain upright layout, got ${JSON.stringify(l)}`);
+    }
+    // Press Flip on some turns: the next turn must still start plain.
+    if (i % 3 === 1) await page.getByRole("button", { name: "Flip" }).click();
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(350);
 
   step("Flip turns the whole screen round; End goes home");
   await page.getByRole("button", { name: "Flip" }).click();

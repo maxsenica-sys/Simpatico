@@ -253,6 +253,8 @@ class Session {
   ownMe: Own = null;
   ownThem: Own = null;
   status: CaptionState = "ok";
+  /** Something said wasn't caught or translated (the server says so): a short note on screen. */
+  notice: { why: "heard" | "untranslated"; at: number } | null = null;
   /** Everything said, in order, in both languages: so it can be saved when the conversation ends. */
   log = new Map<string, { by: "me" | "them"; said: string; read: string; at: number }>();
   startedAt = Date.now();
@@ -434,6 +436,8 @@ class Session {
         // A caption on my half is their words translated, and the other way round.
         const shown = `${m.text}${m.tail ? ` ${m.tail}` : ""}`.trim();
         if (shown) this.note(m.id, m.for === "me" ? "them" : "me", { read: shown });
+      } else if (m.t === "missed") {
+        this.notice = { why: m.why, at: Date.now() };
       } else if (m.t === "own") {
         const line = { id: m.id, text: m.text, final: m.final, at: Date.now() };
         if (m.lang) noteSpoken(m.lang);
@@ -737,47 +741,36 @@ class Session {
 const session = { current: null as Session | null };
 
 /**
- * The sideways layout (two people side by side, both reading the right way up). It comes on by
- * itself when the phone turns sideways and then STAYS until "Upright" is tapped, because iOS is not
- * a reliable guide: a phone lying flat on a table often flips back to upright on a small tilt, and
- * with Portrait Orientation Lock on it never turns at all. While the phone reports itself upright,
- * the sideways layout is drawn turned a quarter round, towards the side it was last held (or the
- * usual way, top of the phone to the left); Flip turns it round for the other way.
+ * Side by side (two people next to each other, both reading the right way up) exactly while the
+ * screen is sideways; the upright layout exactly while it is upright. Nothing is remembered across
+ * a turn: each turn starts that layout fresh (Flip undone), so turning the phone back always gives
+ * the plain upright layout. `turns` counts turns, so state that belongs to one layout can reset.
  */
 function useSideBySide() {
   const [side, setSide] = useState(false);
-  const [land, setLand] = useState(false);
-  // 90: top of the phone to the left (the usual way to turn it); 270: to the right.
-  const [angle, setAngle] = useState<90 | 270>(90);
+  const [turns, setTurns] = useState(0);
   useEffect(() => {
     const mq = window.matchMedia("(orientation: landscape) and (max-height: 560px)");
-    const read = () => {
-      const a = (screen.orientation?.angle ?? Number((window as { orientation?: number }).orientation ?? 0)) % 360;
-      return a === 270 || a === -90 ? 270 : 90;
-    };
+    let last = mq.matches;
+    setSide(last);
     const update = () => {
-      setLand(mq.matches);
-      if (mq.matches) {
-        setSide(true);
-        setAngle(read());
-      }
+      if (mq.matches === last) return;
+      last = mq.matches;
+      setSide(last);
+      setTurns((n) => n + 1);
     };
-    update();
     mq.addEventListener?.("change", update);
-    window.addEventListener("orientationchange", update);
+    // Older iOS: the media query can lag the turn; check again once the turn has happened.
+    const late = () => setTimeout(update, 250);
+    window.addEventListener("orientationchange", late);
+    window.addEventListener("resize", update);
     return () => {
       mq.removeEventListener?.("change", update);
-      window.removeEventListener("orientationchange", update);
+      window.removeEventListener("orientationchange", late);
+      window.removeEventListener("resize", update);
     };
   }, []);
-  const rotated = side && !land;
-  return {
-    side,
-    rotated,
-    className: side ? `side${rotated ? ` rot${angle}` : ""}` : "",
-    toggle: () => setSide((v) => !v),
-    turn: () => setAngle((a) => (a === 90 ? 270 : 90)),
-  };
+  return { side, turns };
 }
 
 function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
@@ -786,8 +779,24 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const [flipped, setFlipped] = useState(false);
   const [size, setSize] = useState(1);
   const lay = useSideBySide();
+  // "Didn't catch that": shown on both halves (each in its own language) for a few seconds.
+  const NOTE_MS = 5000;
+  const noteAt = s.notice?.at ?? 0;
+  const note: StringKey | null = s.notice && Date.now() - noteAt < NOTE_MS ? (s.notice.why === "heard" ? "ipMissedHeard" : "ipMissedTranslate") : null;
+  useEffect(() => {
+    if (!noteAt) return;
+    const left = NOTE_MS - (Date.now() - noteAt);
+    if (left <= 0) return;
+    const timer = setTimeout(() => setTick((n) => n + 1), left + 50);
+    return () => clearTimeout(timer);
+  }, [noteAt]);
   /** Whose language list is open (each opens inside that person's half, the right way up). */
   const [picking, setPicking] = useState<"me" | "them" | null>(null);
+  // A turn of the phone starts the new layout plain: Flip is undone, any open list closes.
+  useEffect(() => {
+    setFlipped(false);
+    setPicking(null);
+  }, [lay.turns]);
   const [them, setThem] = useState<Strings>(en);
   useEffect(() => {
     const f = () => setTick((n) => n + 1);
@@ -858,7 +867,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const iTalk = !!s.ownMe && !s.ownMe.final;
 
   return (
-    <main className={`ip-live ${lay.className} ${flipped && !lay.rotated ? "flipped" : ""}`} style={{ ["--cap-size" as string]: SIZES[size] }}>
+    <main className={`ip-live ${lay.side ? "side" : ""} ${flipped ? "flipped" : ""}`} style={{ ["--cap-size" as string]: SIZES[size] }}>
       {!done && <Recovery session={s} onEnd={finish} />}
       {done && (
         <div className="ip-end" role="dialog" aria-modal="true" aria-label={t("talkEnded")}>
@@ -902,13 +911,14 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
           {iTalk ? <span className="ip-talking">{tt("ipTalking")}</span> : null}
         </div>
         <div className="ip-caps">
+          {note && <p className="ip-note" role="status">{tt(note)}</p>}
           {s.forThem.length ? (
             <CaptionBox captions={s.forThem} names={null} lang={s.theirs ?? undefined} speaking={iTalk} tr={tt} />
           ) : (
             <p className="ip-empty">{tt("ipThemHint")}</p>
           )}
         </div>
-        <OwnHistory session={s} who="them" label={tt("ipYouSaid")} />
+        <OwnHistory session={s} who="them" label={tt("ipYouSaid")} latest={tt("ownLatest")} />
         {picking === "them" && (
           <LangList
             title={tt("ipYourLang")}
@@ -926,14 +936,8 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
       {/* The owner's controls, in the owner's language: between the halves, or (phone on its
           side) along the top edge, above the two columns. */}
       <nav className="ip-mid">
-        {/* Side by side when held sideways (it stays that way however the phone reports itself),
-            Upright to go back. */}
-        <button className="pill" onClick={lay.toggle} aria-pressed={lay.side}>
-          {t(lay.side ? "ipUpright" : "ipSideBySide")}
-        </button>
-        {/* Upright: their half turns round. Side by side: the two sides swap (or, when the phone
-            says it's upright, the whole screen turns round for holding it the other way). */}
-        <button className="pill" onClick={() => (lay.rotated ? lay.turn() : setFlipped((f) => !f))} aria-label={t("ipFlip")}>
+        {/* Upright: their half turns round. Side by side: the two sides swap. */}
+        <button className="pill" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
           <span className="ip-flip-icon" aria-hidden="true">
             ⇅
           </span>{" "}
@@ -958,13 +962,14 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
           {theyTalk ? <span className="ip-talking">{t("ipTalking")}</span> : s.status !== "ok" ? <span className="ip-status">{t(s.status === "paused" ? "captionsPaused" : "captionsUnavailable")}</span> : null}
         </div>
         <div className="ip-caps">
+          {note && <p className="ip-note" role="status">{t(note)}</p>}
           {s.forMe.length ? (
             <CaptionBox captions={s.forMe} names={null} lang={s.mine} speaking={theyTalk} />
           ) : (
             <p className="ip-empty">{s.theirs ? t("ipStartTalking") : t("ipListening")}</p>
           )}
         </div>
-        <OwnHistory session={s} who="me" label={t("ipYouSaid")} />
+        <OwnHistory session={s} who="me" label={t("ipYouSaid")} latest={t("ownLatest")} />
         {picking === "me" && (
           <LangList
             title={t("ipYourLang")}
@@ -988,27 +993,53 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
  */
 /**
  * What this person has said, in their own words: always there and the same size on both halves
- * (so the two sides line up), newest at the bottom, and scrollable back through the whole
- * conversation. It follows new words unless the person has scrolled back to read.
+ * (so the two sides line up), newest at the bottom, scrollable back through the whole
+ * conversation. It keeps to the newest words, also while a line is still growing and when the box
+ * changes size (a turn of the phone). Only the person's own finger or wheel, scrolling back, stops
+ * that; then a small "Latest" button brings them back (as in the caption box).
  */
-function OwnHistory({ session: s, who, label }: { session: Session; who: "me" | "them"; label: string }) {
+function OwnHistory({ session: s, who, label, latest }: { session: Session; who: "me" | "them"; label: string; latest: string }) {
   const box = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
+  const following = useRef(true);
+  const [away, setAway] = useState(false);
+  const touchedAt = useRef(0);
   const lines = [...s.log.entries()].filter(([, l]) => l.by === who && l.said.trim()).slice(-200);
-  const last = lines.length ? lines[lines.length - 1][1].said : "";
+  const toEnd = () => {
+    const el = box.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
+  };
+  // Every change of words (a new line, or the current one growing).
+  useEffect(toEnd);
+  // A new size (the phone turned, the text size changed): back to the newest words.
   useEffect(() => {
     const el = box.current;
-    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
-  }, [lines.length, last]);
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(toEnd);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const follow = (on: boolean) => {
+    following.current = on;
+    setAway(!on);
+  };
   return (
     <div className="ip-own">
       <i>{label}</i>
       <div
         ref={box}
         className="ip-own-list"
+        onTouchStart={() => (touchedAt.current = Date.now())}
+        onTouchMove={() => (touchedAt.current = Date.now())}
+        onWheel={() => (touchedAt.current = Date.now())}
         onScroll={(e) => {
           const el = e.currentTarget;
-          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
+          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 6;
+          if (atEnd) {
+            if (!following.current) follow(true);
+          } else if (Date.now() - touchedAt.current < 1500) {
+            // Scrolled back by the person: stay where they are.
+            if (following.current) follow(false);
+          } else toEnd();
         }}
       >
         {lines.map(([id, l], i) => (
@@ -1017,6 +1048,18 @@ function OwnHistory({ session: s, who, label }: { session: Session; who: "me" | 
           </p>
         ))}
       </div>
+      {away && (
+        <button
+          className="ip-own-latest"
+          onClick={() => {
+            follow(true);
+            const el = box.current;
+            if (el) el.scrollTop = el.scrollHeight;
+          }}
+        >
+          ↓ {latest}
+        </button>
+      )}
     </div>
   );
 }

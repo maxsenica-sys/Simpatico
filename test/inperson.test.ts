@@ -92,6 +92,19 @@ function phone() {
   console.log("✓ in person: their language is worked out from their first words, which aren't lost");
 }
 
+// 3. The phone asks whether the connection is still alive (after the app was away): answered at once,
+// even before the conversation has started, and without opening a stream.
+{
+  const { session, got } = phone();
+  const before = configs.length;
+  session.message({ t: "ping" });
+  assert.deepEqual(got, [{ t: "pong" }]);
+  await sleep(50);
+  assert.equal(configs.length, before, "a ping opens no stream");
+  session.close("test");
+  console.log("✓ in person: a ping is answered with a pong");
+}
+
 soniox.close();
 llm.close();
 console.log("\nIN PERSON TESTS PASSED");

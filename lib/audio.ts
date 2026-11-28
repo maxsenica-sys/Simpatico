@@ -36,6 +36,8 @@ export class MicCapture {
   /** Who is speaking at this phone, decided per 100 ms chunk (lib/vad.ts). */
   private gate = new VoiceGate();
   enabled = true;
+  /** When the last ~100 ms of sound came through (silence included): 0 = never. Stops when iOS pauses the audio. */
+  lastFrameAt = 0;
   /** Ignore voices much quieter than the person at this phone (people further away). */
   get focus() {
     return this.gate.focus;
@@ -63,6 +65,18 @@ export class MicCapture {
     this.source.connect(this.node).connect(this.sink).connect(this.ctx.destination);
     this.node.port.onmessage = (e: MessageEvent<{ pcm: ArrayBuffer; db: number; zcr?: number }>) => this.onLevel(e.data.pcm, e.data.db, e.data.zcr ?? 0);
     await this.resume();
+  }
+
+  /**
+   * A new microphone track (iOS ended the old one while the app was away), into the same audio
+   * context: one the Start tap unlocked, so no new tap is needed to hear again.
+   */
+  replaceTrack(track: MediaStreamTrack) {
+    this.track = track;
+    if (!this.node) return;
+    this.source?.disconnect();
+    this.source = this.ctx.createMediaStreamSource(new MediaStream([track]));
+    this.source.connect(this.node);
   }
 
   /** "running", "suspended"…: for the logs when the app is in the background. */
@@ -109,6 +123,7 @@ export class MicCapture {
   private sentencePeak = -120;
 
   private onLevel(pcm: ArrayBuffer, db: number, zcr: number) {
+    this.lastFrameAt = Date.now();
     if (!this.enabled) db = -120;
     const ev = this.gate.push(db, zcr, this.remoteTalking(), Date.now());
     if (ev === null) {

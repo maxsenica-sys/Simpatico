@@ -115,8 +115,11 @@ export type ServerMsg =
 
 /** In person (one phone, two people): the phone to the server. Audio goes as binary frames. */
 export type InPersonClientMsg =
-  /** `auto`, `known`: "Detect my language automatically" and the languages I was heard speaking before (see ParticipantLang). */
-  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[]; auto?: boolean; known?: string[] }
+  /** `auto`, `known`: "Detect my language automatically" and the languages I was heard speaking before (see ParticipantLang).
+   *  `resumed`: the same conversation carrying on (after the app was away, or the page was lost). */
+  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[]; auto?: boolean; known?: string[]; resumed?: boolean }
+  /** Is this connection still alive? (iOS can leave a dead one looking open after the app was away.) */
+  | { t: "ping" }
   /** Their language, picked after starting (or corrected). */
   | { t: "theirs"; lang: string }
   /** My language, changed during the conversation. */
@@ -127,6 +130,7 @@ export type InPersonClientMsg =
 /** In person: the server to the phone. `for`: whose half a caption goes on; `by`: who said it. */
 export type InPersonServerMsg =
   | { t: "ready" }
+  | { t: "pong" }
   | { t: "lang"; theirs: string }
   | { t: "cap"; for: "me" | "them"; id: string; stage: CaptionStage; text: string; tail?: string }
   /** `lang`: with detection on, the language a finished line of mine was surely said in (the phone learns it). */

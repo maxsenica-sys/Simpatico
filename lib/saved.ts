@@ -238,6 +238,25 @@ export async function listTalks(): Promise<SavedTalk[]> {
 export async function listDrafts(): Promise<SavedTalk[]> {
   return (await everything()).filter((t) => t.draft);
 }
+/** Conversations that stopped without being ended (still running, or the app was closed or lost), newest first. */
+export async function openTalks(): Promise<SavedTalk[]> {
+  return (await everything()).filter((t) => t.open && t.lines.length).sort((a, b) => b.endedAt - a.endedAt);
+}
+/** How long after it stopped an In person conversation can be carried on, in the same saved conversation. */
+export const CONTINUE_MS = 3 * 3_600_000;
+export function canContinue(t: SavedTalk, now = Date.now()): boolean {
+  return t.kind === "inperson" && !!t.open && t.lines.length > 0 && now - t.endedAt < CONTINUE_MS;
+}
+/** The In person conversation to offer carrying on (it stopped without End in the last few hours). */
+export async function unfinishedInPerson(): Promise<SavedTalk | null> {
+  return (await openTalks()).find((t) => canContinue(t)) ?? null;
+}
+/** Not carrying it on: it stays as it is (kept, or a recovery copy), just no longer unfinished. */
+export async function closeTalk(id: string): Promise<boolean> {
+  const t = await getTalk(id);
+  if (!t) return false;
+  return saveTalk({ ...t, open: undefined });
+}
 /** One conversation, kept or recovery copy (for carrying on after a reload). */
 export async function getTalk(id: string): Promise<SavedTalk | null> {
   return (await everything()).find((t) => t.id === id) ?? null;

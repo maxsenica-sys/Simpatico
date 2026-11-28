@@ -6,16 +6,17 @@ import { MicCapture } from "@/lib/audio";
 import type { Caption } from "@/lib/call";
 import { useT } from "@/lib/i18n";
 import { getMicTrack } from "@/lib/media";
+import { onAppResume } from "@/lib/native";
 import { loadLang, noteSpoken } from "@/lib/prefs";
 import { loadProfile } from "@/lib/profile";
 import { loadRecent } from "@/lib/recent";
-import { RECOVERY_DAYS, keepsTalks, setKeepTalks, stashTalk, talkText, type SavedTalk } from "@/lib/saved";
+import { RECOVERY_DAYS, closeTalk, keepsTalks, setKeepTalks, stashTalk, talkText, unfinishedInPerson, type SavedTalk } from "@/lib/saved";
 import { saveTranscript } from "@/lib/transcriptFile";
 import { ScreenAwake } from "@/lib/wakeLock";
 import { en, loadStrings, type StringKey, type Strings } from "@/i18n";
 import { baseLang, isRtl, langInfo } from "@/shared/lang";
 import { LANGUAGES } from "@/shared/languages";
-import type { CaptionState, InPersonServerMsg } from "@/shared/protocol";
+import type { CaptionState, InPersonClientMsg, InPersonServerMsg } from "@/shared/protocol";
 import { CaptionBox } from "./CaptionBox";
 import { KeepSign } from "./KeepSign";
 import { LanguageLine } from "./LanguageLine";
@@ -67,6 +68,48 @@ export function InPerson() {
   const myBase = baseLang(mine);
   const choices = [...new Set([...known, ...COMMON])].filter((c) => c !== myBase);
 
+  // An In person conversation that stopped without End (the app was closed, iOS dropped the page,
+  // the back gesture) in the last few hours: offer to carry it on. From the home screen's banner
+  // (?continue=id) it carries on straight away.
+  const [unfinished, setUnfinished] = useState<SavedTalk | null>(null);
+
+  /** Start listening; `prev`: carry on a conversation that stopped without End, in the same saved conversation. */
+  const begin = async (prev?: SavedTalk) => {
+    setError(null);
+    setPhase("starting");
+    // Whatever "change" below last set, not what it was when this screen opened; a continued
+    // conversation keeps its own languages.
+    const myNow = prev && baseLang(prev.langs[0]) ? prev.langs[0] : loadLang().speaks;
+    const theirNow = prev ? (prev.langs[1] && baseLang(prev.langs[1]) ? prev.langs[1] : null) : detect ? null : theirs;
+    setMine(myNow);
+    // A new conversation instead: the unfinished one (already kept) is no longer offered.
+    if (!prev && unfinished && !unfinished.draft) void closeTalk(unfinished.id);
+    const s = new Session(myNow, theirNow, () => setPhase("live"), prev);
+    session.current = s;
+    const r = await s.start();
+    if (r) {
+      session.current = null;
+      setError(r);
+      setPhase("setup");
+      if (prev) setUnfinished(prev);
+    }
+  };
+
+  useEffect(() => {
+    let live = true;
+    const want = new URLSearchParams(location.search).get("continue");
+    if (want) window.history.replaceState(window.history.state, "", location.pathname);
+    void unfinishedInPerson().then((u) => {
+      if (!live || !u) return;
+      if (u.id === want) void begin(u);
+      else setUnfinished(u);
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (phase !== "live" || !session.current)
     return (
       <main className="screen ip-setup">
@@ -78,6 +121,19 @@ export function InPerson() {
         </header>
         <h1>{t("ipHeading")}</h1>
         <p className="muted">{t("ipIntro")}</p>
+        {unfinished && phase === "setup" && (
+          <ContinueTalk
+            talk={unfinished}
+            onContinue={() => {
+              setUnfinished(null);
+              void begin(unfinished);
+            }}
+            onDismiss={() => {
+              void closeTalk(unfinished.id);
+              setUnfinished(null);
+            }}
+          />
+        )}
         <button className={`ip-choice ${detect ? "on" : ""}`} onClick={() => setDetect(true)} aria-pressed={detect}>
           <b>{t("ipDetect")}</b>
           <small>{t("ipDetectSub")}</small>
@@ -124,21 +180,7 @@ export function InPerson() {
         <button
           className="btn primary big"
           disabled={phase === "starting" || (!detect && !theirs)}
-          onClick={async () => {
-            setError(null);
-            setPhase("starting");
-            // Whatever "change" below last set, not what it was when this screen opened.
-            const myNow = loadLang().speaks;
-            setMine(myNow);
-            const s = new Session(myNow, detect ? null : theirs, () => setPhase("live"));
-            session.current = s;
-            const r = await s.start();
-            if (r) {
-              session.current = null;
-              setError(r);
-              setPhase("setup");
-            }
-          }}
+          onClick={() => void begin()}
         >
           {phase === "starting" ? t("starting") : t("ipStart")}
         </button>
@@ -148,6 +190,50 @@ export function InPerson() {
     );
 
   return <Live session={session.current} onEnd={() => router.push("/")} />;
+}
+
+/**
+ * Coming back to the app (another app, the lock screen, a notification): iOS may have paused the
+ * audio, ended the microphone or left a dead connection looking open. A watchdog looks every
+ * TICK_MS while the screen is showing and brings back whatever stopped, keeping everything said.
+ */
+const TICK_MS = 2000;
+/** Nothing from the server for this long: ask whether the connection is still alive. */
+const PING_AFTER_MS = 15_000;
+/** No answer to that within this long: it is dead, connect again. */
+const PONG_WAIT_MS = 4000;
+/** Still connecting after this long: try again. */
+const CONNECT_WAIT_MS = 10_000;
+/** No sound at all from the microphone (not even silence) for this long: it has stopped. */
+const MIC_QUIET_MS = 3000;
+/** Not back on its own after this long: show the Continue button (it keeps trying meanwhile). */
+const STUCK_AFTER_MS = 20_000;
+/** Microphone restarts tried on its own before it only waits for the Continue button. */
+const MIC_TRIES = 4;
+
+/** A microphone track, or a failure after `ms` (one that arrives later is let go at once). */
+function micTrack(ms: number): Promise<MediaStreamTrack> {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      done = true;
+      reject(new Error("microphone timeout"));
+    }, ms);
+    getMicTrack().then(
+      (t) => {
+        if (done) return t.stop();
+        done = true;
+        clearTimeout(timer);
+        resolve(t);
+      },
+      (e) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
 }
 
 /** The running conversation: the connection, the microphone and what's on each half. */
@@ -171,6 +257,10 @@ class Session {
   log = new Map<string, { by: "me" | "them"; said: string; read: string; at: number }>();
   startedAt = Date.now();
   endedAt = 0;
+  /** The saved conversation this is: a continued one keeps its id, so it stays one conversation. */
+  readonly id: string;
+  /** Carrying on a conversation that stopped (the server is told, for its logs). */
+  private resumed = false;
   /** Counts changes to the log, so saving only happens when there is something new. */
   rev = 0;
   private note(id: string, by: "me" | "them", part: { said?: string; read?: string }) {
@@ -184,7 +274,7 @@ class Session {
   /** The conversation so far, ready to keep. */
   talk(): SavedTalk {
     return {
-      id: `ip-${this.startedAt}`,
+      id: this.id,
       kind: "inperson",
       startedAt: this.startedAt,
       endedAt: this.endedAt || Date.now(),
@@ -198,10 +288,55 @@ class Session {
     public mine: string,
     public theirs: string | null,
     private onLive: () => void,
-  ) {}
+    /** A conversation that stopped without End (the app was closed or lost): carry it on. */
+    prev?: SavedTalk,
+  ) {
+    if (!prev) {
+      this.id = `ip-${this.startedAt}`;
+      return;
+    }
+    this.id = prev.id;
+    this.startedAt = prev.startedAt;
+    this.resumed = true;
+    prev.lines.forEach((l, i) => this.log.set(`prev-${i}`, { by: l.who, said: l.said ?? "", read: l.read ?? "", at: l.at }));
+    // What was on screen: each half has the other person's words in its language, and its own last words.
+    const now = Date.now();
+    const caps = (who: "me" | "them") =>
+      prev.lines.flatMap((l, i): Caption[] => (l.who === who && l.read?.trim() ? [{ id: `prev-${i}`, from: "x", text: l.read.trim(), stage: "refined", updatedAt: l.at, doneAt: now }] : [])).slice(-60);
+    this.forMe = caps("them");
+    this.forThem = caps("me");
+    const own = (who: "me" | "them"): Own => {
+      const l = [...prev.lines].reverse().find((x) => x.who === who && x.said?.trim());
+      return l ? { id: `prev-own-${who}`, text: l.said!.trim(), final: true, at: l.at } : null;
+    };
+    this.ownMe = own("me");
+    this.ownThem = own("them");
+  }
 
   private changed() {
     for (const f of this.listeners) f();
+  }
+
+  private makeMic(track: MediaStreamTrack): MicCapture {
+    const mic = new MicCapture(
+      track,
+      (pcm, db) => this.sendAudio(pcm, db),
+      (on) => {
+        if (!on) this.outbox.mark(this.ws, JSON.stringify({ t: "speech", on: false }), this.canSend());
+      },
+    );
+    // Both people count: the one across the table is further from the mic (voice focus, on in
+    // calls, would take them for someone in the background).
+    mic.focus = false;
+    return mic;
+  }
+
+  /** The first connection, while Start waits for it. */
+  private first: ((r: "unavailable" | null) => void) | null = null;
+  private settleFirst(r: "unavailable" | null) {
+    const f = this.first;
+    this.first = null;
+    f?.(r);
   }
 
   /** Inside the Start tap (iOS only lets audio start from a tap). Null when it's running. */
@@ -211,51 +346,86 @@ class Session {
     } catch {
       return "mic";
     }
-    this.mic = new MicCapture(
-      this.track,
-      (pcm, db) => this.sendAudio(pcm, db),
-      (on) => {
-        if (!on) this.outbox.mark(this.ws, JSON.stringify({ t: "speech", on: false }), !!this.ws && this.ws === this.readyWs);
-      },
-    );
-    // Both people count: the one across the table is further from the mic (voice focus, on in
-    // calls, would take them for someone in the background).
-    this.mic.focus = false;
+    this.mic = this.makeMic(this.track);
     try {
       await this.mic.start();
     } catch {
+      this.end();
       return "mic";
     }
     this.awake.on();
-    return await new Promise((resolve) => this.connect(resolve));
+    const r = await new Promise<"unavailable" | null>((resolve) => {
+      this.first = resolve;
+      this.connect();
+    });
+    // Not started: let go of the microphone (it used to stay on behind the setup screen).
+    if (r) this.end();
+    else this.watch();
+    return r;
   }
 
-  private connect(first?: (r: "unavailable" | null) => void) {
+  /** Last message of any kind from the server. */
+  private heardAt = 0;
+  /** This server answers pings (an older one doesn't: then a quiet connection is not taken for dead). */
+  private pongs = false;
+  private pongTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Back from being away and not yet sure the connection is alive: audio waits on the phone meanwhile. */
+  private doubtful = false;
+  private wsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the connection went (0: it is up). */
+  private downSince = 0;
+
+  private canSend() {
+    return !!this.ws && this.ws === this.readyWs && !this.doubtful;
+  }
+
+  private connect() {
+    if (this.wsTimer) clearTimeout(this.wsTimer);
+    this.wsTimer = null;
+    if (this.ended) return;
     const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/inperson`);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
+    const slow = setTimeout(() => this.ws === ws && this.readyWs !== ws && this.lost(ws, "connect-timeout"), CONNECT_WAIT_MS);
     ws.onopen = () => {
       const p = loadProfile();
       const { auto, known } = loadLang();
-      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], auto, known });
+      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], auto, known, resumed: this.resumed || undefined });
     };
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
       let m: InPersonServerMsg;
       try {
         m = JSON.parse(String(e.data));
       } catch {
         return;
       }
+      // Anything from the server shows the connection is alive.
+      this.heardAt = Date.now();
+      if (this.pongTimer) clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+      if (this.doubtful) {
+        this.doubtful = false;
+        this.outbox.flush(ws, this.canSend());
+      }
+      if (m.t === "pong") {
+        this.pongs = true;
+        return this.healthChanged();
+      }
       if (m.t === "ready") {
+        clearTimeout(slow);
         this.readyWs = ws;
         this.outbox.flush(ws);
         this.retries = 0;
-        first?.(null);
-        first = undefined;
+        this.downSince = 0;
+        // Later connections of this conversation carry it on.
+        this.resumed = true;
+        this.settleFirst(null);
         this.onLive();
+        // Learn straight away whether this server answers pings.
+        if (!this.pongs) this.ping();
       } else if (m.t === "error") {
-        first?.("unavailable");
-        first = undefined;
+        this.settleFirst("unavailable");
       } else if (m.t === "lang") this.theirs = m.theirs;
       else if (m.t === "status") this.status = m.state;
       else if (m.t === "cap") {
@@ -271,23 +441,76 @@ class Session {
         else this.ownThem = line;
         if (m.text.trim()) this.note(m.id, m.by, { said: m.text });
       }
+      this.healthChanged();
       this.changed();
     };
     ws.onclose = () => {
-      if (this.ended) return;
-      if (first) {
-        first("unavailable");
-        first = undefined;
-        return;
-      }
-      // Dropped (tunnel, lift, bad signal): come back on our own.
-      this.status = "paused";
-      this.changed();
-      setTimeout(() => !this.ended && this.connect(), Math.min(5000, 500 * 2 ** this.retries++));
+      clearTimeout(slow);
+      this.lost(ws, "closed");
     };
   }
 
-  send(msg: object) {
+  /**
+   * The connection is gone (tunnel, lift, bad signal, or iOS closed it while the app was away):
+   * come back on our own. Mic audio waits on the phone meanwhile, and goes out once it is back.
+   */
+  private lost(ws: WebSocket, why: string) {
+    ws.onopen = ws.onmessage = ws.onclose = null;
+    try {
+      ws.close();
+    } catch {}
+    if (this.ws !== ws || this.ended) return;
+    if (this.first) return this.settleFirst("unavailable");
+    this.ws = null;
+    this.readyWs = null;
+    this.doubtful = false;
+    if (this.pongTimer) clearTimeout(this.pongTimer);
+    this.pongTimer = null;
+    this.downSince ||= Date.now();
+    this.status = "paused";
+    this.changed();
+    if (why !== "closed") this.retries = 0;
+    this.wsTimer = setTimeout(() => this.connect(), Math.min(5000, 500 * 2 ** this.retries++));
+  }
+
+  /** Is the connection alive? Reconnects now if it is plainly gone; asks the server if it looks fine. */
+  private checkSocket(away = false) {
+    if (this.ended || this.first) return;
+    const ws = this.ws;
+    if (!ws) {
+      // Waiting to try again (maybe slowed down while the app was away): try now.
+      this.retries = 0;
+      return this.connect();
+    }
+    if (ws.readyState === WebSocket.CONNECTING) return;
+    if (ws.readyState !== WebSocket.OPEN) return this.lost(ws, "not-open");
+    if (away && this.pongs && ws === this.readyWs) this.doubtful = true;
+    this.ping();
+  }
+
+  private ping() {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN || this.pongTimer) return;
+    const buffered = ws.bufferedAmount;
+    try {
+      ws.send(JSON.stringify({ t: "ping" }));
+    } catch {}
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = null;
+      if (this.ws !== ws || this.ended) return;
+      // Only a server that has answered before counts as gone; and a socket still sending is alive
+      // (a slow uplink, with audio ahead of the ping).
+      if (!this.pongs || (buffered > 0 && ws.bufferedAmount < buffered)) {
+        this.doubtful = false;
+        return this.outbox.flush(ws, this.canSend());
+      }
+      // In the background timers run late: look again on coming back.
+      if (document.visibilityState !== "visible") return;
+      this.lost(ws, "no-pong");
+    }, PONG_WAIT_MS);
+  }
+
+  send(msg: InPersonClientMsg) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
@@ -296,7 +519,144 @@ class Session {
     frame[0] = Math.max(0, Math.min(255, Math.round(db + 120)));
     frame.set(new Uint8Array(pcm), 1);
     // A slow or dropped connection holds the audio on the phone instead of losing it.
-    this.outbox.audio(this.ws, frame, db, !!this.ws && this.ws === this.readyWs);
+    this.outbox.audio(this.ws, frame, db, this.canSend());
+  }
+
+  // ------------------------------------------------ coming back, and the watchdog
+
+  private unwatch: (() => void) | null = null;
+  private micBusy = false;
+  private micRestartAt = 0;
+  /** Microphone restarts since it last worked. */
+  private micTries = 0;
+  /** Watchdog looks in a row that found the microphone silent. */
+  private quietTicks = 0;
+  /** Automatic recovery has not worked: the Continue button shows (it keeps trying meanwhile). */
+  private stuck = false;
+  private lastHealth: "ok" | "reconnecting" | "stuck" = "ok";
+
+  /** "reconnecting" while a piece is coming back on its own; "stuck" when it needs the Continue tap. */
+  get health(): "ok" | "reconnecting" | "stuck" {
+    if (this.ended) return "ok";
+    if (this.stuck) return "stuck";
+    if (this.micBusy || !this.ws || this.ws !== this.readyWs) return "reconnecting";
+    return "ok";
+  }
+  private healthChanged() {
+    if (this.stuck && this.ws && this.ws === this.readyWs && !this.micQuiet(Date.now())) this.stuck = false;
+    if (this.health === this.lastHealth) return;
+    this.lastHealth = this.health;
+    this.changed();
+  }
+
+  private watch() {
+    const back = () => this.recover();
+    const shown = () => document.visibilityState === "visible" && this.recover();
+    document.addEventListener("visibilitychange", shown);
+    window.addEventListener("pageshow", back);
+    window.addEventListener("focus", back);
+    window.addEventListener("online", back);
+    // Unfrozen by the browser (Page Lifecycle), and the app shells' own "back in the app".
+    document.addEventListener("resume", back);
+    const offApp = onAppResume(back);
+    const tick = setInterval(() => this.tick(), TICK_MS);
+    this.unwatch = () => {
+      document.removeEventListener("visibilitychange", shown);
+      window.removeEventListener("pageshow", back);
+      window.removeEventListener("focus", back);
+      window.removeEventListener("online", back);
+      document.removeEventListener("resume", back);
+      offApp();
+      clearInterval(tick);
+    };
+  }
+
+  /** Back on screen: wake the audio, check the connection, and let the watchdog look at the rest. */
+  recover() {
+    if (this.ended || document.visibilityState !== "visible") return;
+    void this.mic?.resume();
+    this.checkSocket(true);
+    // A microphone iOS ended is replaced at once; a paused one usually comes back by itself.
+    if (this.track?.readyState === "ended") this.tick();
+  }
+
+  private micQuiet(now: number): boolean {
+    const m = this.mic;
+    const t = this.track;
+    return !m || !t || t.readyState === "ended" || t.muted || m.contextState !== "running" || now - m.lastFrameAt > MIC_QUIET_MS;
+  }
+
+  private tick() {
+    if (this.ended || document.visibilityState !== "visible") return;
+    const now = Date.now();
+    if (now - this.heardAt > PING_AFTER_MS) this.checkSocket();
+    if (this.ws && this.ws === this.readyWs) this.downSince = 0;
+    else if (this.downSince && now - this.downSince > STUCK_AFTER_MS) this.stuck = true;
+    if (!this.micBusy) {
+      if (!this.micQuiet(now)) {
+        this.quietTicks = 0;
+        this.micTries = 0;
+      } else {
+        void this.mic?.resume();
+        this.quietTicks++;
+        const ended = !this.track || this.track.readyState === "ended";
+        const since = now - this.micRestartAt;
+        // A restart that didn't bring the sound back: say so (and keep trying for a while).
+        if (this.micTries && since > MIC_QUIET_MS) this.stuck = true;
+        if ((ended || this.quietTicks >= 2) && this.micTries < MIC_TRIES && (!this.micTries || since > 8000)) void this.restartMic(this.micTries >= 1);
+      }
+    }
+    this.healthChanged();
+  }
+
+  /**
+   * A new microphone, into the audio already unlocked by the Start tap when it still works (no tap
+   * needed); `fresh` builds the audio again too (the Continue tap, or when that didn't help).
+   */
+  private async restartMic(fresh: boolean) {
+    if (this.micBusy || this.ended) return;
+    this.micBusy = true;
+    this.micTries++;
+    this.micRestartAt = Date.now();
+    this.healthChanged();
+    try {
+      // Let go first: iOS gives the microphone to one capture at a time.
+      this.track?.stop();
+      const track = await micTrack(10_000);
+      if (this.ended) return track.stop();
+      this.track = track;
+      if (!fresh && this.mic && this.mic.contextState !== "closed") {
+        this.mic.replaceTrack(track);
+        await this.mic.resume();
+      } else {
+        this.mic?.stop();
+        this.mic = this.makeMic(track);
+        await Promise.race([this.mic.start(), new Promise((_, no) => setTimeout(() => no(new Error("audio timeout")), 8000))]);
+      }
+      this.quietTicks = 0;
+    } catch {
+      // Not now (another app has the microphone, or it was refused): the watchdog tries again, and the Continue button shows.
+    } finally {
+      this.micBusy = false;
+      this.micRestartAt = Date.now();
+      this.healthChanged();
+    }
+  }
+
+  /** The Continue button: listen again from this tap (iOS lets audio start from a tap), keeping everything said. */
+  continueNow() {
+    if (this.ended) return;
+    void this.mic?.resume();
+    this.stuck = false;
+    this.micTries = 0;
+    this.downSince = 0;
+    const ws = this.ws;
+    if (!ws || ws !== this.readyWs) {
+      if (ws) this.lost(ws, "tap");
+      else this.connect();
+    } else this.checkSocket(true);
+    if (this.micQuiet(Date.now())) void this.restartMic(true);
+    this.healthChanged();
   }
 
   setTheirs(lang: string) {
@@ -315,8 +675,13 @@ class Session {
     if (this.ended) return;
     this.ended = true;
     this.endedAt = Date.now();
+    this.unwatch?.();
+    if (this.wsTimer) clearTimeout(this.wsTimer);
+    if (this.pongTimer) clearTimeout(this.pongTimer);
     this.send({ t: "end" });
+    if (this.ws) this.ws.onclose = null;
     this.ws?.close();
+    this.mic?.stop();
     this.track?.stop();
     this.awake.off();
   }
@@ -402,6 +767,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
 
   return (
     <main className={`ip-live ${flipped ? "flipped" : ""}`} style={{ ["--cap-size" as string]: SIZES[size] }}>
+      {!done && <Recovery session={s} onEnd={finish} />}
       {done && (
         <div className="ip-end" role="dialog" aria-modal="true" aria-label={t("talkEnded")}>
           <div className="ip-end-card">
@@ -556,5 +922,67 @@ function LangList({ title, current, exclude, onPick, onClose }: { title: string;
         {rest.map((l) => item(l.code, l.native, l.name))}
       </div>
     </div>
+  );
+}
+
+/**
+ * Back in the app: a small "Reconnecting…" while the conversation picks itself up again (only if
+ * that takes a moment), and when it can't, a clear Continue that starts listening again in one
+ * tap. Everything said stays on screen either way.
+ */
+function Recovery({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
+  const t = useT();
+  const health = s.health;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (health !== "reconnecting") return;
+    const id = setTimeout(() => setSlow(true), 800);
+    return () => clearTimeout(id);
+  }, [health]);
+  if (health === "stuck")
+    return (
+      <div className="ip-stuck" role="alertdialog" aria-label={t("ipStopped")}>
+        <div className="ip-stuck-card">
+          <p>{t("ipStopped")}</p>
+          <button className="btn primary big" onClick={() => s.continueNow()}>
+            {t("ipResume")}
+          </button>
+          <button className="btn" onClick={onEnd}>
+            {t("ipEnd")}
+          </button>
+        </div>
+      </div>
+    );
+  if (health === "reconnecting" && slow)
+    return (
+      <div className="ip-reconnecting" role="status">
+        {t("reconnecting")}
+      </div>
+    );
+  return null;
+}
+
+/** The setup screen: an In person conversation that stopped without End, to carry on. */
+function ContinueTalk({ talk, onContinue, onDismiss }: { talk: SavedTalk; onContinue: () => void; onDismiss: () => void }) {
+  const t = useT();
+  const when = new Date(talk.endedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const them = talk.langs[1] ? ` · ${langInfo(talk.langs[1]).native}` : "";
+  return (
+    <section className="unsaved ip-continue" role="status">
+      <b>{t("ipInterrupted")}</b>
+      <span>
+        {when}
+        {them} · {t("talkLines", { n: String(talk.lines.length) })}
+      </span>
+      <div className="unsaved-actions">
+        <button className="btn small primary" onClick={onContinue}>
+          {t("ipContinueTalk")}
+        </button>
+        <button className="btn small" onClick={onDismiss}>
+          {t("notNow")}
+        </button>
+      </div>
+    </section>
   );
 }

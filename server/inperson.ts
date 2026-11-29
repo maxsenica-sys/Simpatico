@@ -19,31 +19,80 @@ const SENTENCE_END = /[.!?。！？…؟]["'”’)\]]*\s*$/u;
 const BACKOFF_MS = [0, 250, 1000, 2000, 5000];
 /**
  * "Nothing was caught": a stretch of speech (first audio after silence to the phone's speech
- * end) at least this long, with at least VOICED_S of it at a speaking level, after which Soniox
- * gave no words within MISSED_WAIT_MS of the finalize. At most one note every MISSED_EVERY_MS.
+ * end) at least this long, with at least VOICED_S of it at a speaking level, for which Soniox,
+ * once it had finished with it, gave no words. Not known within MISSED_GIVEUP_MS: nothing is said.
+ * At most one note every MISSED_EVERY_MS.
  */
 const HEARD_MIN_S = 1.2;
 const VOICED_S = 0.5;
-/** dBFS: the phone's voice gate opens around -52 dB at the quietest. */
+/**
+ * A speaking level: at least VOICED_DB (dBFS; the phone's voice gate opens around -52 dB at the
+ * quietest) and VOICED_ABOVE_DB above the stretch's own quiet (its quietest tenth: the second
+ * before the speech and the pause after it). Measured against -50 dB alone, a café's or a
+ * television's noise was all "speaking", and so was the gate reopening on a cup or a laugh.
+ */
 const VOICED_DB = -50;
-const MISSED_WAIT_MS = 2500;
+const VOICED_ABOVE_DB = 10;
+const MISSED_GIVEUP_MS = 8000;
 const MISSED_EVERY_MS = 15_000;
+
+/** Seconds of a stretch at a speaking level (see VOICED_DB). */
+export function voicedSeconds(levels: [number, number][]): number {
+  if (!levels.length) return 0;
+  const sorted = levels.map((l) => l[0]).sort((a, b) => a - b);
+  const bar = Math.max(VOICED_DB, sorted[Math.floor(sorted.length * 0.1)] + VOICED_ABOVE_DB);
+  return levels.reduce((n, [db, bytes]) => n + (db >= bar ? bytes : 0), 0) / BYTES_PER_S;
+}
 /** 16 kHz, 16-bit mono. */
 const BYTES_PER_S = 32_000;
 
-/** One stretch of speech as the phone sent it. */
-type Stretch = { bytes: number; voiced: number; ok: boolean; words: boolean; stream: SonioxStream | null };
+/** One stretch of speech as the phone sent it: its chunks' levels (dBFS) and sizes. */
+type Stretch = {
+  levels: [number, number][];
+  bytes: number;
+  ok: boolean;
+  words: boolean;
+  stream: SonioxStream | null;
+  /** Where it ends on the stream's clock, and which "<fin>" (counted on the stream) answers its finalize. */
+  endMs?: number;
+  fin?: number;
+  timer?: NodeJS.Timeout;
+};
 
 type Side = "me" | "them";
+/** Where the words given out so far left off (carried from one response to the next). */
+export type SplitState = {
+  /** Who has the floor since the last endpoint (null: nobody yet). */
+  cur: Side | null;
+  /** The last word given out ended a sentence, or a pause followed it: a new turn may start here. */
+  ended: boolean;
+  /** Where the last word given out ended (Soniox's end_ms), when known. */
+  at?: number;
+  /** Whose the last word given out since the last endpoint was. */
+  last?: Side | null;
+};
 type Split = {
   out: Record<Side, SonioxToken[]>;
   /** Words at the end not yet clearly anyone's (fewer than SWITCH_RUN letters), and where they'd go. */
   run: SonioxToken[];
   runTo: Side;
-  runAfterEnd: boolean;
   cur: Side | null;
-  ended: boolean;
+  /** The state to carry on from next time, when the run is looked at again (as it was before the run). */
+  next: SplitState;
 };
+/**
+ * A pause this long (by Soniox's word timings) between two words is a place a turn can change:
+ * people answer each other within half a second, and a stretch of speech only ends (the phone's
+ * voice gate) after 0.7 s of quiet, so a quick "Evet" with no full stop before or after it was
+ * glued to the question.
+ */
+export const TURN_GAP_MS = 500;
+/**
+ * The phone's speech ended (its voice gate closed after 0.7 s of quiet): a turn boundary on the
+ * stream's clock, placed this far before the audio's end, inside that quiet.
+ */
+export const CUT_BACK_MS = 300;
+const END: SonioxToken = { text: "<end>", is_final: true };
 
 /**
  * Who said which words. Soniox tags every word with a language, but now and then a word gets
@@ -51,16 +100,34 @@ type Split = {
  * speaker's "party", "OK", "meeting"). Sent word by word to the side of its tag, such a word left
  * a hole in the sentence and turned up on the other half as something the other person said,
  * translated on its own. So, as in spokenlang.ts, the floor changes hands only on a run of
- * SWITCH_RUN letters in the other side's language, or at a new sentence; shorter runs inside a
- * sentence stay with the speaker. Words with no language tag, spaces and punctuation go with the
+ * SWITCH_RUN letters in the other side's language, or where a turn can change; shorter runs inside
+ * a sentence stay with the speaker. Words with no language tag, spaces and punctuation go with the
  * words around them (they used to go to my side whoever was talking).
  *
- * `cur`: who has the floor since the last endpoint (null: nobody yet). `ended`: the last word
- * given out ended a sentence, so a short reply in the other language ("Tea? Evet") is theirs.
+ * Where a turn can change: an endpoint ("<end>", "<fin>"), the end of a sentence (". ? !"), a pause
+ * of TURN_GAP_MS between words, and `cuts` (where the phone's speech ended, on the stream's clock:
+ * these count as an endpoint even when the finalize that would have put a "<fin>" there was never
+ * sent, as in quick exchanges). A run of the other side's words between two such places is a whole
+ * utterance of theirs however short ("Do you want tea?" "Evet." / "Nasılsın?" "Good."). When the
+ * floor changes hands at one, the line of whoever spoke before is ended too ("<end>"), so their
+ * sentence is translated now instead of after the reply.
+ *
+ * `until`: where the words still being recognised begin, so a cut before them ends the finished
+ * words now.
  */
-export function splitBySide(tokens: SonioxToken[], isMine: (lang: string) => boolean, start: { cur: Side | null; ended: boolean }): Split {
+export function splitBySide(
+  tokens: SonioxToken[],
+  isMine: (lang: string) => boolean,
+  start: SplitState,
+  opts: { cuts?: number[]; until?: number } = {},
+): Split {
   const out: Record<Side, SonioxToken[]> = { me: [], them: [] };
+  const cuts = opts.cuts ?? [];
   let { cur, ended } = start;
+  let last: Side | null = start.last ?? null;
+  // Where the last word looked at ended (given out or in the run), and the last one given out.
+  let seen = start.at;
+  let givenAt = start.at;
   // The run: words not given out yet. While someone has the floor, only the other side's words
   // (and the spaces and punctuation among them); at the start of a sentence, everyone's, until
   // one side has SWITCH_RUN letters and more than the other ("Bu akşam party var mı" is theirs).
@@ -68,9 +135,22 @@ export function splitBySide(tokens: SonioxToken[], isMine: (lang: string) => boo
   let runSide: Side | null = null;
   let weight = { me: 0, them: 0 };
   let runAfterEnd = false;
+  let before: SplitState = { cur, ended, at: givenAt, last };
+  const startRun = () => {
+    runAfterEnd = ended;
+    before = { cur, ended, at: givenAt, last };
+  };
   const give = (side: Side, toks: SonioxToken[]) => {
+    const first = toks.find((t) => t.text.trim());
+    // The floor changes hands where a turn can change: the line before it is finished.
+    if (first && last && last !== side && ended) out[last].push({ ...END, is_final: first.is_final });
     out[side].push(...toks);
-    for (const t of toks) if (t.text.trim()) ended = SENTENCE_END.test(t.text);
+    for (const t of toks) {
+      if (!t.text.trim()) continue;
+      ended = SENTENCE_END.test(t.text);
+      last = side;
+      if (tokenWeight(t.text) && t.end_ms !== undefined) givenAt = t.end_ms;
+    }
   };
   const lead = (): Side | null => (weight.me > weight.them ? "me" : weight.them > weight.me ? "them" : runSide);
   // Where the words of a run go if it ends before it is long enough to change hands.
@@ -80,23 +160,47 @@ export function splitBySide(tokens: SonioxToken[], isMine: (lang: string) => boo
     runSide = null;
     weight = { me: 0, them: 0 };
   };
+  /** The sentence ends: a run left at its end is the other person's if it began a turn. */
+  const endpoint = (tok: SonioxToken) => {
+    if (run.length) give(runTo(), run);
+    clear();
+    out.me.push(tok);
+    out.them.push(tok);
+    cur = null;
+    ended = false;
+    last = null;
+  };
+  const cutBetween = (from: number | undefined, to: number | undefined) =>
+    from !== undefined && to !== undefined && cuts.some((c) => from <= c && to >= c);
   for (const tok of tokens) {
     if (END_TOKENS.has(tok.text)) {
-      // The sentence ends: a run left at its end is the other person's if it began a sentence.
-      if (run.length) give(runTo(), run);
-      clear();
-      out.me.push(tok);
-      out.them.push(tok);
-      cur = null;
-      ended = false;
+      endpoint(tok);
       continue;
     }
     const lang = baseLang(tok.language ?? "");
     const side: Side | null = lang ? (isMine(lang) ? "me" : "them") : null;
     const w = tokenWeight(tok.text);
+    if (w && tok.start_ms !== undefined && seen !== undefined) {
+      // (Not again where an endpoint already is: Soniox's "<fin>" for that speech end came first.)
+      if (cutBetween(seen, tok.start_ms)) {
+        if (last || run.length) endpoint({ ...END, is_final: tok.is_final });
+      }
+      else if (tok.start_ms - seen >= TURN_GAP_MS) {
+        // A pause. A run that began where a turn can change ends at one too: a whole utterance,
+        // whoever's it is. A run that began inside a sentence stays with the speaker.
+        if (run.length) {
+          const whole = runAfterEnd || !cur;
+          give(whole ? (lead() ?? cur ?? "me") : cur!, run);
+          if (whole) cur = null;
+          clear();
+        }
+        ended = true;
+      }
+    }
+    if (w && tok.end_ms !== undefined) seen = tok.end_ms;
     if (!side || !w) {
       if (run.length || !cur) {
-        if (!run.length) runAfterEnd = ended;
+        if (!run.length) startRun();
         run.push(tok);
       } else give(cur, [tok]);
       continue;
@@ -116,7 +220,7 @@ export function splitBySide(tokens: SonioxToken[], isMine: (lang: string) => boo
       give(lead() ?? runSide, run);
       clear();
     }
-    if (!run.length) runAfterEnd = ended;
+    if (!run.length) startRun();
     runSide = side;
     run.push(tok);
     weight[side] += w;
@@ -127,7 +231,9 @@ export function splitBySide(tokens: SonioxToken[], isMine: (lang: string) => boo
       clear();
     }
   }
-  return { out, run, runTo: runTo(), runAfterEnd, cur, ended };
+  // The phone's speech ended before the words still being recognised: the finished ones are a turn.
+  if ((last || run.length) && cutBetween(seen, opts.until)) endpoint({ ...END });
+  return { out, run, runTo: runTo(), cur, next: run.length ? before : { cur, ended, at: givenAt, last } };
 }
 
 /**
@@ -154,9 +260,12 @@ export class InPersonSession {
   private auto = false;
   private known: string[] = [];
   /** Who has the floor, and finished words not yet clearly anyone's (see splitBySide). */
-  private cur: Side | null = null;
-  private ended = false;
+  private split: SplitState = { cur: null, ended: false };
   private held: SonioxToken[] = [];
+  /** Where the phone's speech ended, on the current stream's clock (turn boundaries: splitBySide). */
+  private cuts: number[] = [];
+  /** "<fin>"s the current stream has sent (each answers one finalize). */
+  private fins = 0;
   /** Their language was just worked out: listen for it too from the next pause (see route). */
   private rehint = false;
   private failures = 0;
@@ -283,40 +392,67 @@ export class InPersonSession {
     if (this.idle) clearTimeout(this.idle);
     this.idle = setTimeout(() => this.stop("idle"), IDLE_CLOSE_MS);
     // The phone only sends audio while someone is talking: this is a stretch of speech.
-    const s = (this.stretch ??= { bytes: 0, voiced: 0, ok: true, words: false, stream: this.stream });
+    const s = (this.stretch ??= { levels: [], bytes: 0, ok: true, words: false, stream: this.stream });
     s.bytes += chunk.length;
-    if (db !== undefined && db >= VOICED_DB) s.voiced += chunk.length;
+    if (db !== undefined && s.levels.length < 6000) s.levels.push([db, chunk.length]);
     // Connecting, reconnecting or another stream meanwhile: words missed then aren't the speaker's fault.
     if (!this.streamOk || s.stream !== this.stream) s.ok = false;
   }
 
   /**
-   * The phone's speech ended: finish the sentence (finalize), and if Soniox gives no words at all
-   * for a real stretch of speech, tell the phone it wasn't caught (too fast, quiet or far).
+   * The phone's speech ended: finish the sentence (finalize), mark the turn boundary on the
+   * stream's clock (see splitBySide), and if Soniox, once it has finished with this stretch, gave no
+   * words at all for real speech in it, tell the phone it wasn't caught (too fast, quiet or far).
    */
   private speechEnded() {
-    const sent = this.stream?.finalize() ?? false;
+    const stream = this.stream;
+    const sent = stream?.finalize() ?? false;
+    if (stream) {
+      this.cuts.push(stream.audioMs - CUT_BACK_MS);
+      if (this.cuts.length > 20) this.cuts.shift();
+    }
     const s = this.stretch;
     this.stretch = null;
-    if (!s || !s.ok || s.words) return;
-    const seconds = s.bytes / BYTES_PER_S;
-    if (seconds < HEARD_MIN_S || s.voiced / BYTES_PER_S < VOICED_S) return;
+    if (!s || !s.ok || s.words || !stream || s.stream !== stream) return;
+    if (s.bytes / BYTES_PER_S < HEARD_MIN_S || voicedSeconds(s.levels) < VOICED_S) return;
+    // Judged once Soniox has finished with it: when the "<fin>" for its finalize comes (one held
+    // back by the rate limit is sent a moment later, so it's the next one), or it reports its final
+    // words reach past it. It used to be judged 2.5 s after the speech end, however far behind
+    // Soniox was: the phone's backlog after a dropped connection arrives all at once, and its
+    // words came later than that, so speech that was recognised was reported as not caught.
+    s.endMs = stream.audioMs - CUT_BACK_MS;
+    s.fin = stream.finalizesSent + (sent ? 0 : 1);
     this.ending.add(s);
-    // A finalize held back by its rate limit goes out up to 1.5 s later.
-    setTimeout(() => {
-      this.ending.delete(s);
-      if (this.closed || s.words || !this.streamOk || this.stream !== s.stream) return;
-      if (Date.now() - this.heardNoteAt < MISSED_EVERY_MS) return;
-      this.heardNoteAt = Date.now();
-      log("missed", { why: "heard", ms: Math.round(seconds * 1000) });
-      this.send({ t: "missed", why: "heard" });
-    }, MISSED_WAIT_MS + (sent ? 0 : 1500));
+    // No answer by then (Soniox far behind, the stream gone): nobody knows, so nothing is said.
+    s.timer = setTimeout(() => this.ending.delete(s), MISSED_GIVEUP_MS);
   }
 
   /** Words came from Soniox: the speech being sent, and any just ended, were heard. */
   private heard() {
     if (this.stretch) this.stretch.words = true;
     for (const s of this.ending) s.words = true;
+  }
+
+  /** Stretches Soniox has now finished with (see speechEnded): any that gave no words are told. */
+  private judge(finalMs?: number) {
+    for (const s of [...this.ending]) {
+      if (s.stream !== this.stream) {
+        this.forget(s);
+        continue;
+      }
+      if (this.fins < s.fin! && !(finalMs !== undefined && finalMs >= s.endMs!)) continue;
+      this.forget(s);
+      if (this.closed || s.words || !this.streamOk) continue;
+      if (Date.now() - this.heardNoteAt < MISSED_EVERY_MS) continue;
+      this.heardNoteAt = Date.now();
+      log("missed", { why: "heard", ms: Math.round((s.bytes / BYTES_PER_S) * 1000), voiced: Math.round(voicedSeconds(s.levels) * 1000) });
+      this.send({ t: "missed", why: "heard" });
+    }
+  }
+
+  private forget(s: Stretch) {
+    this.ending.delete(s);
+    if (s.timer) clearTimeout(s.timer);
   }
 
   private open() {
@@ -333,13 +469,16 @@ export class InPersonSession {
       context: sonioxContext(source, [...this.names, ...this.words]),
       // The phone's backlog (up to 45 s) often arrives while this stream is still connecting.
       bufferSeconds: 60,
+      // One per stretch of speech, so a quick reply is finished (and translated) straight away.
+      finalizeEveryMs: 600,
     });
     this.stream = stream;
     this.streamOk = false;
-    // A new stream starts a new sentence, and is told both languages when they are known.
+    // A new stream starts a new sentence (and a new clock), and is told both languages when they are known.
     this.rehint = false;
-    this.cur = null;
-    this.ended = false;
+    this.split = { cur: null, ended: false };
+    this.cuts = [];
+    this.fins = 0;
     stream.on("ready", () => {
       if (this.stream === stream) this.streamOk = true;
       this.send({ t: "status", state: "ok" });
@@ -348,7 +487,12 @@ export class InPersonSession {
       if (this.stream !== stream) return;
       this.failures = 0;
       if (tokens.some((t) => t.translation_status !== "translation" && !END_TOKENS.has(t.text) && t.text.trim())) this.heard();
+      this.fins += tokens.filter((t) => t.text === "<fin>").length;
       this.route(tokens);
+      if (this.stream === stream) this.judge();
+    });
+    stream.on("progress", (finalMs: number) => {
+      if (this.stream === stream) this.judge(finalMs);
     });
     stream.on("drop", ({ fatal, reason }: { fatal: boolean; reason: string }) => {
       if (this.stream !== stream) return;
@@ -374,8 +518,7 @@ export class InPersonSession {
   private settleHeld() {
     if (this.held.length) this.route([{ text: "<fin>", is_final: true }], false);
     this.held = [];
-    this.cur = null;
-    this.ended = false;
+    this.split = { cur: null, ended: false };
   }
 
   /**
@@ -389,12 +532,15 @@ export class InPersonSession {
     const isMine = (l: string) => mine.has(l);
     const own = tokens.filter((t) => t.translation_status !== "translation");
     const live = own.filter((t) => !t.is_final);
-    const done = splitBySide([...this.held, ...own.filter((t) => t.is_final)], isMine, { cur: this.cur, ended: this.ended });
-    this.cur = done.cur;
-    this.ended = done.run.length ? done.runAfterEnd : done.ended;
+    // Where the words still being recognised begin: a speech end before them ends the finished ones.
+    const until = live.find((t) => tokenWeight(t.text) && t.start_ms !== undefined)?.start_ms;
+    const done = splitBySide([...this.held, ...own.filter((t) => t.is_final)], isMine, this.split, { cuts: this.cuts, until });
+    this.split = done.next;
     this.held = done.run;
+    const at = this.split.at;
+    if (at !== undefined) this.cuts = this.cuts.filter((c) => c >= at);
     const asLive = (t: SonioxToken) => (t.is_final ? { ...t, is_final: false } : t);
-    const shown = splitBySide([...done.run.map(asLive), ...live], isMine, { cur: this.cur, ended: this.ended });
+    const shown = splitBySide([...done.run.map(asLive), ...live], isMine, this.split, { cuts: this.cuts });
     shown.out[shown.runTo].push(...shown.run);
     const forMe = [...done.out.me, ...shown.out.me];
     let forThem = [...done.out.them, ...shown.out.them];
@@ -467,6 +613,7 @@ export class InPersonSession {
 
   close(why: string) {
     this.closed = true;
+    for (const s of [...this.ending]) this.forget(s);
     this.stop(why);
     this.me.stop();
     this.them.stop();

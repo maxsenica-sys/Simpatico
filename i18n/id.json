@@ -370,6 +370,8 @@
   "ipThemHint": "Bicaralah dalam bahasamu. Ucapan lawan bicaramu muncul di sini.",
   "ipTheySpeak": "Dia berbahasa {lang}",
   "ipFlip": "Balik",
+  "ipSideBySide": "Berdampingan",
+  "ipFaceToFace": "Berhadapan",
   "ipMissedHeard": "Tidak terdengar jelas. Ulangi sedikit lebih pelan.",
   "ipMissedTranslate": "Sebagian tidak diterjemahkan. Tolong ulangi.",
   "ipSize": "Ukuran teks",

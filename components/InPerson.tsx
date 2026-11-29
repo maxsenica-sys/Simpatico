@@ -7,6 +7,7 @@ import type { Caption } from "@/lib/call";
 import { useT } from "@/lib/i18n";
 import { getMicTrack } from "@/lib/media";
 import { onAppResume } from "@/lib/native";
+import { askMotion, watchHeld, type Held } from "@/lib/orientation";
 import { loadLang, noteSpoken } from "@/lib/prefs";
 import { loadProfile } from "@/lib/profile";
 import { loadRecent } from "@/lib/recent";
@@ -75,6 +76,8 @@ export function InPerson() {
 
   /** Start listening; `prev`: carry on a conversation that stopped without End, in the same saved conversation. */
   const begin = async (prev?: SavedTalk) => {
+    // Inside the tap: the motion sensor (so the layout can follow the phone with rotation locked).
+    askMotion();
     setError(null);
     setPhase("starting");
     // Whatever "change" below last set, not what it was when this screen opened; a continued
@@ -741,36 +744,115 @@ class Session {
 const session = { current: null as Session | null };
 
 /**
- * Side by side (two people next to each other, both reading the right way up) exactly while the
- * screen is sideways; the upright layout exactly while it is upright. Nothing is remembered across
- * a turn: each turn starts that layout fresh (Flip undone), so turning the phone back always gives
- * the plain upright layout. `turns` counts turns, so state that belongs to one layout can reset.
+ * Which layout In person shows, and how it is drawn.
+ * - Side by side (two people next to each other, both reading the right way up) when the phone is
+ *   held sideways; face to face (the upright layout, their half upside down) when it is upright.
+ * - With rotation free (Portrait Orientation Lock off) it follows the screen exactly, as iOS turns
+ *   it: no turning of our own, so nothing ever rotates twice.
+ * - With rotation locked the screen never turns, so the motion sensor says how the phone is held
+ *   and the layout is drawn turned a quarter round to match. "Locked" is known once the phone has
+ *   been held sideways for a while without the screen turning (and dropped as soon as the screen
+ *   turns by itself).
+ * - The button switches to the other layout whichever way the phone is held; it holds until the
+ *   phone is next turned, then the phone leads again.
+ * `turn`: the quarter turns (0, 90, 270) the layout is drawn at, to fit the screen as it is.
  */
-function useSideBySide() {
-  const [side, setSide] = useState(false);
-  const [turns, setTurns] = useState(0);
+function useLayout() {
+  const [vp, setVp] = useState({ w: 390, h: 844, angle: 0 });
+  const [held, setHeld] = useState<{ held: Held; dir: 90 | 270 } | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [override, setOverride] = useState<boolean | null>(null);
+  const screenTurned = useRef(false);
+  const calibrate = useRef<((d: 90 | 270) => void) | null>(null);
+  const vpLand = vp.w > vp.h;
+  const phone = Math.min(vp.w, vp.h) <= 560;
+  // The screen as it is now (after a turn, iOS may resize a moment later: read again then).
   useEffect(() => {
-    const mq = window.matchMedia("(orientation: landscape) and (max-height: 560px)");
-    let last = mq.matches;
-    setSide(last);
-    const update = () => {
-      if (mq.matches === last) return;
-      last = mq.matches;
-      setSide(last);
-      setTurns((n) => n + 1);
+    let lastLand: boolean | null = null;
+    const read = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const a = (((screen.orientation?.angle ?? Number((window as { orientation?: number }).orientation ?? 0)) % 360) + 360) % 360;
+      setVp((v) => (v.w === w && v.h === h && v.angle === a ? v : { w, h, angle: a }));
+      const land = w > h;
+      if (lastLand !== null && land !== lastLand) {
+        // The screen turned by itself: rotation is free, and the phone leads again.
+        screenTurned.current = true;
+        setLocked(false);
+        setOverride(null);
+        if (land && (a === 90 || a === 270)) calibrate.current?.(a);
+      }
+      lastLand = land;
     };
-    mq.addEventListener?.("change", update);
-    // Older iOS: the media query can lag the turn; check again once the turn has happened.
-    const late = () => setTimeout(update, 250);
+    read();
+    const late = () => setTimeout(read, 300);
+    window.addEventListener("resize", read);
     window.addEventListener("orientationchange", late);
-    window.addEventListener("resize", update);
+    screen.orientation?.addEventListener?.("change", read);
     return () => {
-      mq.removeEventListener?.("change", update);
+      window.removeEventListener("resize", read);
       window.removeEventListener("orientationchange", late);
-      window.removeEventListener("resize", update);
+      screen.orientation?.removeEventListener?.("change", read);
     };
   }, []);
-  return { side, turns };
+  // How the phone is held (motion sensor), where the browser gives it.
+  useEffect(() => {
+    const w = watchHeld((h, dir) => {
+      setHeld({ held: h, dir });
+      // Turned by hand: the phone leads again.
+      setOverride(null);
+    });
+    calibrate.current = w.calibrate;
+    return w.stop;
+  }, []);
+  // Held sideways for a while and the screen hasn't turned: rotation is locked.
+  useEffect(() => {
+    if (held?.held !== "landscape" || vpLand || screenTurned.current) return;
+    const timer = setTimeout(() => setLocked(true), 900);
+    return () => clearTimeout(timer);
+  }, [held, vpLand]);
+  const auto = locked && held ? held.held === "landscape" : phone && vpLand;
+  const side = override ?? auto;
+  // Drawn turned when the layout and the screen disagree.
+  let turn: 0 | 90 | 270 = 0;
+  if (side && !vpLand) turn = held?.held === "landscape" ? held.dir : 90;
+  else if (!side && vpLand && phone) turn = vp.angle === 270 ? 90 : 270;
+  const [turns, setTurns] = useState(0);
+  const was = useRef(side);
+  useEffect(() => {
+    if (was.current !== side) setTurns((n) => n + 1);
+    was.current = side;
+  }, [side]);
+  return {
+    side,
+    turn,
+    turns,
+    vp,
+    toggle: () => {
+      askMotion();
+      setOverride(!side);
+    },
+  };
+}
+
+/** The screen box and transform for a layout drawn a quarter turn round (see useLayout). */
+function turnedStyle(turn: 0 | 90 | 270, side: boolean, vp: { w: number; h: number }): Record<string, string> {
+  if (!turn) return {};
+  const box = { position: "fixed", inset: "auto", top: "0", left: "0", width: `${vp.h}px`, height: `${vp.w}px`, transformOrigin: "0 0" };
+  const transform = turn === 90 ? `translateX(${vp.w}px) rotate(90deg)` : `translateY(${vp.h}px) rotate(-90deg)`;
+  // The screen's edges that end up at each side of the turned layout, for the notch and home bar.
+  const T = "env(safe-area-inset-top, 0px)";
+  const B = "env(safe-area-inset-bottom, 0px)";
+  const L = "env(safe-area-inset-left, 0px)";
+  const R = "env(safe-area-inset-right, 0px)";
+  const insets: Record<string, string> = side
+    ? turn === 90
+      ? { "--sl": T, "--sr": B, "--st": "0px", "--sb": "0px" }
+      : { "--sl": B, "--sr": T, "--st": "0px", "--sb": "0px" }
+    : turn === 90
+      ? { "--safe-t": R, "--safe-b": L }
+      : { "--safe-t": L, "--safe-b": R };
+  return { ...box, transform, ...insets };
 }
 
 function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
@@ -778,7 +860,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const [, setTick] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [size, setSize] = useState(1);
-  const lay = useSideBySide();
+  const lay = useLayout();
   // "Didn't catch that": shown on both halves (each in its own language) for a few seconds.
   const NOTE_MS = 5000;
   const noteAt = s.notice?.at ?? 0;
@@ -867,7 +949,10 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const iTalk = !!s.ownMe && !s.ownMe.final;
 
   return (
-    <main className={`ip-live ${lay.side ? "side" : ""} ${flipped ? "flipped" : ""}`} style={{ ["--cap-size" as string]: SIZES[size] }}>
+    <main
+      className={`ip-live ${lay.side ? "side" : ""} ${flipped ? "flipped" : ""} ${lay.turn ? `turned turn${lay.turn}` : ""}`}
+      style={{ ["--cap-size" as string]: SIZES[size], ...turnedStyle(flipped && !lay.side && lay.turn ? ((lay.turn === 90 ? 270 : 90) as 90 | 270) : lay.turn, lay.side, lay.vp) }}
+    >
       {!done && <Recovery session={s} onEnd={finish} />}
       {done && (
         <div className="ip-end" role="dialog" aria-modal="true" aria-label={t("talkEnded")}>
@@ -936,7 +1021,11 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
       {/* The owner's controls, in the owner's language: between the halves, or (phone on its
           side) along the top edge, above the two columns. */}
       <nav className="ip-mid">
-        {/* Upright: their half turns round. Side by side: the two sides swap. */}
+        {/* The other layout, whichever way the phone is held (until it is next turned). */}
+        <button className="pill" onClick={lay.toggle} aria-pressed={lay.side}>
+          {t(lay.side ? "ipFaceToFace" : "ipSideBySide")}
+        </button>
+        {/* Face to face: the whole screen turns round. Side by side: the two sides swap. */}
         <button className="pill" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
           <span className="ip-flip-icon" aria-hidden="true">
             ⇅

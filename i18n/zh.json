@@ -370,6 +370,8 @@
   "ipThemHint": "用你的语言说话。对方说的话会显示在这里。",
   "ipTheySpeak": "对方说{lang}",
   "ipFlip": "翻转",
+  "ipSideBySide": "并排",
+  "ipFaceToFace": "面对面",
   "ipMissedHeard": "没听清。请再说一遍，稍微慢一点。",
   "ipMissedTranslate": "有一部分没能翻译。请再说一遍。",
   "ipSize": "文字大小",

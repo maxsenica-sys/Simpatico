@@ -370,6 +370,8 @@
   "ipThemHint": "Parlez dans votre langue. Ce que l'autre dit s'affiche ici.",
   "ipTheySpeak": "Parle {lang}",
   "ipFlip": "Retourner",
+  "ipSideBySide": "Côte à côte",
+  "ipFaceToFace": "Face à face",
   "ipMissedHeard": "Ce n'était pas clair. Répétez un peu plus lentement.",
   "ipMissedTranslate": "Une partie n'a pas été traduite. Répétez, s'il vous plaît.",
   "ipSize": "Taille du texte",

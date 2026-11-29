@@ -20,6 +20,9 @@ type SonioxResponse = {
   error_code?: number;
   error_type?: string;
   error_message?: string;
+  /** Audio (ms from the start of the stream) turned into final tokens so far. */
+  final_audio_proc_ms?: number;
+  total_audio_proc_ms?: number;
 };
 
 export type SonioxStreamConfig = {
@@ -47,6 +50,12 @@ export type SonioxStreamConfig = {
    * that is only just connecting: with 5 s, everything but the last few seconds of it was lost.
    */
   bufferSeconds?: number;
+  /**
+   * At most one finalize per this many ms (default 1500). In person sets it lower: the phone asks
+   * at the end of each stretch of speech (at least 0.8 s apart), and quick short replies ("Evet")
+   * waited up to 1.5 s for theirs, or lost it when the other person spoke again meanwhile.
+   */
+  finalizeEveryMs?: number;
 };
 
 const URL = process.env.SONIOX_URL ?? "wss://stt-rt.soniox.com/transcribe-websocket";
@@ -80,6 +89,10 @@ export class SonioxStream extends EventEmitter {
   /** When audio was last sent (keepalives don't count): someone is talking. */
   lastAudioAt = 0;
   readonly startedAt = Date.now();
+  /** Audio given to this stream so far, as Soniox will count it (16 kHz, 16-bit mono: 32 bytes a ms). */
+  private audioBytes = 0;
+  /** Finalize requests actually sent (each is answered with one "<fin>"). */
+  finalizesSent = 0;
 
   constructor(readonly config: SonioxStreamConfig) {
     super();
@@ -151,6 +164,8 @@ export class SonioxStream extends EventEmitter {
         return;
       }
       if (msg.tokens?.length) this.emit("tokens", msg.tokens);
+      // How far Soniox has got (also in responses without tokens): see InPersonSession.
+      if (typeof msg.final_audio_proc_ms === "number") this.emit("progress", msg.final_audio_proc_ms);
     });
 
     ws.on("close", (code, reason) => this.fail(false, `closed ${code} ${reason.toString()}`.trim()));
@@ -160,6 +175,7 @@ export class SonioxStream extends EventEmitter {
   sendAudio(chunk: Buffer) {
     if (this.closed) return;
     this.lastAudioAt = Date.now();
+    this.audioBytes += chunk.length;
     if (this.open && this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(chunk);
       this.lastSent = Date.now();
@@ -169,7 +185,9 @@ export class SonioxStream extends EventEmitter {
     this.pendingBytes += chunk.length;
     const max = this.config.bufferSeconds ? 16000 * 2 * this.config.bufferSeconds : MAX_BUFFER_BYTES;
     while (this.pendingBytes > max && this.pending.length) {
-      this.pendingBytes -= this.pending.shift()!.length;
+      const dropped = this.pending.shift()!.length;
+      this.pendingBytes -= dropped;
+      this.audioBytes -= dropped; // never reaches Soniox, so not on its clock
     }
   }
 
@@ -187,7 +205,7 @@ export class SonioxStream extends EventEmitter {
       this.finalizeWanted = true;
       return false;
     }
-    const wait = this.lastFinalize + 1500 - Date.now();
+    const wait = this.lastFinalize + (this.config.finalizeEveryMs ?? 1500) - Date.now();
     if (wait > 0) {
       if (!this.finalizeTimer) {
         const asked = Date.now();
@@ -200,8 +218,14 @@ export class SonioxStream extends EventEmitter {
       return false;
     }
     this.lastFinalize = Date.now();
+    this.finalizesSent++;
     this.ws?.send(JSON.stringify({ type: "finalize" }));
     return true;
+  }
+
+  /** Where the audio given so far ends on Soniox's clock (the start_ms/end_ms of its tokens). */
+  get audioMs(): number {
+    return this.audioBytes / 32;
   }
 
   /** Close immediately. No "drop" event. */

@@ -69,7 +69,7 @@ const until = async (fn: () => boolean, what: string, ms = 4000) => {
 };
 
 /** Soniox-style tokens: split into words (and a long word into pieces), a space in front of each. */
-type Tok = { text: string; is_final: boolean; language?: string };
+type Tok = { text: string; is_final: boolean; language?: string; start_ms?: number; end_ms?: number };
 function toks(text: string, language: string | undefined, is_final: boolean): Tok[] {
   const out: Tok[] = [];
   text.split(" ").forEach((w, i) => {
@@ -84,6 +84,23 @@ function toks(text: string, language: string | undefined, is_final: boolean): To
 }
 const F = (text: string, lang?: string) => toks(text, lang, true);
 const L = (text: string, lang?: string) => toks(text, lang, false);
+/**
+ * With Soniox's timings (ms on the stream's clock): each word (or piece of one) `ms` long from
+ * `at`, punctuation at the end of the word before it.
+ */
+function timed(text: string, lang: string | undefined, is_final: boolean, at: number, ms = 250): Tok[] {
+  let t = at;
+  let end = at;
+  return toks(text, lang, is_final).map((tok) => {
+    if (!/[\p{L}\p{N}]/u.test(tok.text)) return { ...tok, start_ms: end, end_ms: end };
+    const piece = { ...tok, start_ms: t, end_ms: t + ms - 40 };
+    end = piece.end_ms;
+    t += ms;
+    return piece;
+  });
+}
+const TF = (text: string, lang: string | undefined, at: number, ms?: number) => timed(text, lang, true, at, ms);
+const TL = (text: string, lang: string | undefined, at: number, ms?: number) => timed(text, lang, false, at, ms);
 const END = { text: "<end>", is_final: true };
 const FIN = { text: "<fin>", is_final: true };
 const say = (c: Conn, ...tokens: Tok[][]) => c.ws.send(JSON.stringify({ tokens: tokens.flat(), final_audio_proc_ms: 0, total_audio_proc_ms: 0 }));
@@ -130,6 +147,45 @@ async function started(theirs: string | null) {
   assert.deepEqual(run(w("Nerede", "tr"), w("?"), [END]), { me: "", them: "Nerede?" }, "untagged punctuation goes with its words");
   assert.deepEqual(run(w("I really like", "en"), w(" bence çok güzel", "tr"), w(" this place", "en"), [END]), { me: "I really like this place", them: "bence çok güzel" }, "talking over each other");
   console.log("✓ who said which words: loanwords, stray tags, quick replies, untagged punctuation");
+}
+
+// 0b. Short replies with Soniox's word timings: a pause, or the phone's speech end ("cut"), is where
+// a turn can change even with no full stop and no "<fin>" there. Loanwords inside a sentence stay.
+{
+  const mine = (l: string) => l === "en";
+  const FINT = { text: "<fin>", is_final: true };
+  const split = (t: any[][], cuts: number[] = []) => {
+    const s = splitBySide(t.flat(), mine, { cur: null, ended: false }, { cuts });
+    s.out[s.runTo].push(...s.run);
+    // Each side's lines, as its pipeline would close them (at "<end>"/"<fin>").
+    const lines = (x: any[]) =>
+      x.reduce((acc: string[], t) => (t.text.startsWith("<") ? (acc.at(-1) ? [...acc, ""] : acc) : [...acc.slice(0, -1), (acc.at(-1) ?? "") + t.text]), [""]).map((l: string) => l.trim()).filter(Boolean);
+    return { me: lines(s.out.me), them: lines(s.out.them) };
+  };
+  assert.deepEqual(split([TF("Do you want tea", "en", 0), TF(" Evet", "tr", 1600), [FINT]]), { me: ["Do you want tea"], them: ["Evet"] }, "no question mark: the pause before it");
+  assert.deepEqual(split([TF("Do you want tea?", "en", 0), TF(" Evet.", "tr", 1100)]), { me: ["Do you want tea?"], them: ["Evet."] }, "a one-word reply, nothing after it yet");
+  assert.deepEqual(split([TF("Nasılsın", "tr", 0), TF(" Good", "en", 1100), [FINT]]), { me: ["Good"], them: ["Nasılsın"] }, "the other way");
+  assert.deepEqual(split([TF("Nasılsın?", "tr", 0), TF(" Good.", "en", 600), TF(" Sen?", "tr", 900)]), { me: ["Good."], them: ["Nasılsın?", "Sen?"] }, "a one-word reply between two of theirs, no pauses");
+  assert.deepEqual(split([TF("Do you want tea?", "en", 0), TF(" Evet", "tr", 1600), TF(" OK I'll make some", "en", 2500), [FINT]]), { me: ["Do you want tea?", "OK I'll make some"], them: ["Evet"] }, "a reply with pauses on both sides, no full stop");
+  assert.deepEqual(split([TF("Bu akşam", "tr", 0), TF(" party", "en", 500), TF(" var mı?", "tr", 750), [FINT]]), { me: [], them: ["Bu akşam party var mı?"] }, "a loanword in a sentence");
+  assert.deepEqual(split([TF("Bu akşam", "tr", 0), TF(" party", "en", 1100), TF(" var mı?", "tr", 1350), [FINT]]), { me: [], them: ["Bu akşam party var mı?"] }, "a loanword after a hesitation");
+  assert.deepEqual(split([TF("Ben de bu akşam", "tr", 0), TF(" meeting", "en", 1000), TF(" yapacağım.", "tr", 1500), [FINT]]), { me: [], them: ["Ben de bu akşam meeting yapacağım."] }, "a loanword after the floor is theirs");
+  // Two quick exchanges, the finalizes never sent (each speech end too soon after the last): the
+  // phone's speech ends are on the stream's clock.
+  assert.deepEqual(
+    split([TF("Tea", "en", 1000), TF(" Evet", "tr", 2600), TF(" Sugar", "en", 4200), TF(" Hayır", "tr", 5800), [FINT]], [1900, 3500, 5100]),
+    { me: ["Tea", "Sugar"], them: ["Evet", "Hayır"] },
+    "quick short turns, no punctuation, no <fin> between",
+  );
+  assert.deepEqual(
+    split([TF("Tea?", "en", 1000), TF(" Evet.", "tr", 1500), TF(" Sugar?", "en", 2000), TF(" Hayır.", "tr", 2500), [FINT]]),
+    { me: ["Tea?", "Sugar?"], them: ["Evet.", "Hayır."] },
+    "quick short turns in one breath, with punctuation",
+  );
+  // A speech end before words still being recognised ends the finished ones now.
+  const s = splitBySide(TF("Evet", "tr", 1000), mine, { cur: null, ended: false }, { cuts: [1600], until: 2200 });
+  assert.equal(s.out.them.map((t) => t.text).join(""), "Evet<end>", "finished at the speech end");
+  console.log("✓ short replies: pauses and speech ends are turns (\"Do you want tea\" / \"Evet\"), loanwords still stay");
 }
 
 // 1. A sentence as Soniox sends it: pieces, re-sent while recognised, then finished with "<end>".
@@ -189,6 +245,76 @@ async function started(theirs: string | null) {
   console.log("✓ a quick reply with no pause before it goes to the right side");
 }
 
+// 4b. Short replies as the phone sends them: each turn a stretch of speech (a second of pre-roll,
+// the words, 0.7 s of quiet), then its speech end; Soniox's words carry their timings.
+{
+  /** One stretch of speech of `words` 100 ms chunks; returns where its words start on the stream's clock. */
+  const clock = new Map<unknown, number>();
+  const stretch = (p: ReturnType<typeof phone>, words: number, end = true) => {
+    const at = clock.get(p) ?? 0;
+    for (let i = 0; i < 10 + words + 7; i++) p.session.audio(Buffer.alloc(3200), i >= 10 && i < 10 + words ? -30 : -62);
+    clock.set(p, at + (17 + words) * 100);
+    if (end) p.session.message({ t: "speech", on: false });
+    return at + 1000;
+  };
+  const ok = (p: ReturnType<typeof phone>) => until(() => p.got.some((m) => m.t === "status" && m.state === "ok"), "stream ready");
+
+  // "Do you want tea?" … "Evet." Each finalize answered with "<fin>".
+  {
+    const p = await started("tr-TR");
+    await ok(p);
+    const a = stretch(p, 12);
+    say(p.c, TF("Do you want tea?", "en", a), [FIN]);
+    const b = stretch(p, 4);
+    say(p.c, TL("Evet", "tr", b));
+    await until(() => p.c.finalizes.length === 2, "the reply finalized");
+    say(p.c, TF(" Evet.", "tr", b), [FIN]);
+    await until(() => p.caps("me").length > 0 && p.caps("them").length > 0, "both translated");
+    assert.deepEqual(p.said("me"), ["Do you want tea?"]);
+    assert.deepEqual(p.said("them"), ["Evet."]);
+    assert.match(p.caps("me")[0], /^\[English\] Evet\./);
+    p.session.close("test");
+  }
+
+  // "Nasılsın?" … "Good." in one stretch of speech (answered within 0.7 s), no full stop.
+  {
+    const p = await started("tr-TR");
+    await ok(p);
+    const a = stretch(p, 14);
+    say(p.c, TF("Nasılsın", "tr", a), TL(" Good", "en", a + 1050));
+    say(p.c, TF(" Good", "en", a + 1050), [FIN]);
+    await until(() => p.caps("me").length > 0 && p.caps("them").length > 0, "both translated");
+    assert.deepEqual(p.said("them"), ["Nasılsın"]);
+    assert.deepEqual(p.said("me"), ["Good"]);
+    p.session.close("test");
+  }
+
+  // Two quick exchanges: "Tea?" "Evet" "Sugar?" "Hayır". The reply's finalize is held back (too
+  // soon after the last) and then dropped, as the next person is already talking: no "<fin>"
+  // after "Evet", and no full stop. It is still theirs, and translated before anyone stops again.
+  {
+    const p = await started("tr-TR");
+    await ok(p);
+    const a = stretch(p, 6);
+    say(p.c, TF("Tea?", "en", a), [FIN]);
+    const b = stretch(p, 4);
+    const c = stretch(p, 6, false); // talking again at once
+    say(p.c, TF(" Evet", "tr", b), TL(" Sugar", "en", c));
+    await until(() => p.caps("me").length > 0, "Evet translated while they're still talking", 3000);
+    assert.match(p.caps("me")[0], /^\[English\] Evet/);
+    p.session.message({ t: "speech", on: false });
+    say(p.c, TF(" Sugar?", "en", c), [FIN]);
+    const d = stretch(p, 4);
+    say(p.c, TF(" Hayır", "tr", d), [FIN]);
+    await until(() => p.caps("me").length > 1 && p.caps("them").length > 1, "all translated");
+    assert.deepEqual(p.said("me"), ["Tea?", "Sugar?"]);
+    assert.deepEqual(p.said("them"), ["Evet", "Hayır"]);
+    assert.equal(p.c.finalizes.length < 4, true, "(a finalize was dropped, as on a phone)");
+    p.session.close("test");
+  }
+  console.log("✓ short replies as the phone sends them: one word, in one breath, and quick exchanges with no <fin> between");
+}
+
 // 5. Speech ends: the server asks Soniox to finalize; a second end within the rate limit is sent
 // later, not dropped (dropped, the reply stayed untranslated until someone spoke again).
 {
@@ -213,7 +339,7 @@ async function started(theirs: string | null) {
   p.session.message({ t: "speech", on: false });
   await until(() => p.caps("me").length > 0, "the quick reply is finalized too", 3000);
   assert.equal(p.c.finalizes.length, 2);
-  assert.ok(p.c.finalizes[1] - p.c.finalizes[0] >= 1400, "still rate-limited");
+  assert.ok(p.c.finalizes[1] - p.c.finalizes[0] >= 550, "still rate-limited (600 ms In person)");
   assert.deepEqual(p.said("them"), ["İki sokak ileride."]);
   onConnect = () => {};
   p.session.close("test");
@@ -375,46 +501,87 @@ const missed = (p: ReturnType<typeof phone>) => p.got.filter((m) => m.t === "mis
 
 // 13. Speech came in (1.5 s, a real level) but Soniox heard no words: the phone is told, once
 // (at most one note every 15 s). Not for a short sound, a quiet one, or when words did come.
+// Soniox answers each finalize with "<fin>" once it has finished the audio before it (here after
+// `finMs`, or never), and only then is a stretch judged.
 {
-  const level = (db: number) => db; // frame[0] - 120 on the wire
-  const talk = (p: ReturnType<typeof phone>, seconds: number, db: number) => {
-    for (let i = 0; i < seconds * 10; i++) p.session.audio(Buffer.alloc(3200), level(db));
+  /** What the phone sends: a second of room before the speech (pre-roll), the speech, 0.7 s of quiet after. */
+  const talk = (p: ReturnType<typeof phone>, seconds: number, db: number, room = -62) => {
+    const chunk = (level: number) => p.session.audio(Buffer.alloc(3200), level);
+    for (let i = 0; i < 10; i++) chunk(room + (i % 3) - 1);
+    for (let i = 0; i < Math.round(seconds * 10); i++) chunk(db + [0, -4, -2, -7, -1, -9, -3, -5][i % 8]);
+    for (let i = 0; i < 7; i++) chunk(room + (i % 3) - 1);
   };
   const ok = (p: ReturnType<typeof phone>) => until(() => p.got.some((m) => m.t === "status" && m.state === "ok"), "stream ready");
-  const a = await started("tr-TR");
-  const b = await started("tr-TR");
-  const c = await started("tr-TR");
-  const d = await started("tr-TR");
-  await Promise.all([a, b, c, d].map(ok));
-  talk(a, 1.5, -30); // nothing recognised
-  talk(b, 0.6, -30); // too short to be speech
-  talk(c, 1.5, -75); // too quiet: noise, not someone talking
-  talk(d, 1.5, -30); // words did come
+  /** A session whose fake Soniox answers finalizes after `finMs` (null: never), with `words` first if any. */
+  const session = async (finMs: number | null, words?: () => Tok[]) => {
+    onConnect = (c) =>
+      c.ws.on("message", (m, binary) => {
+        if (binary || JSON.parse(String(m)).type !== "finalize" || finMs === null) return;
+        setTimeout(() => say(c, ...(words ? [words()] : []), [FIN]), finMs);
+      });
+    const p = await started("tr-TR");
+    onConnect = () => {};
+    await ok(p);
+    return p;
+  };
+  const a = await session(50); // nothing recognised
+  const b = await session(50); // too short to be speech
+  const c = await session(50); // too quiet: noise, not someone talking
+  const d = await session(50); // words did come
+  const e = await session(50); // a café's noise holding the gate open: no speaking level in it
+  const f = await session(50); // the gate reopening on a sound just after speech (a cup, a laugh)
+  const g = await session(3500, () => F("Merhaba nasılsın?", "tr")); // Soniox far behind (the phone's backlog): words came late
+  const h = await session(null); // Soniox never finished with it: nobody knows
+  talk(a, 1.5, -30);
+  talk(b, 0.3, -30);
+  talk(c, 1.5, -75);
+  talk(d, 1.5, -30);
   say(d.c, F("Merhaba", "tr"));
+  for (let i = 0; i < 64; i++) e.session.audio(Buffer.alloc(3200), -45 + (i % 3) - 1);
+  for (let i = 0; i < 12; i++) f.session.audio(Buffer.alloc(3200), i === 3 ? -38 : -62 + (i % 3));
+  talk(g, 2, -30);
+  talk(h, 2, -30);
   await sleep(50);
-  for (const p of [a, b, c, d]) p.session.message({ t: "speech", on: false });
+  for (const p of [a, b, c, d, e, f, g, h]) p.session.message({ t: "speech", on: false });
   await until(() => missed(a).length > 0, "told nothing was heard", 5000);
   assert.deepEqual(missed(a), [{ t: "missed", why: "heard" }]);
+  await until(() => g.caps("me").length > 0, "the late words translated", 8000);
   await sleep(300);
-  for (const p of [b, c, d]) assert.deepEqual(missed(p), [], "no note");
+  for (const [name, p] of Object.entries({ b, c, d, e, f, g })) assert.deepEqual(missed(p), [], `no note: ${name}`);
   // Again straight away: no second note within 15 s.
   talk(a, 1.5, -30);
   a.session.message({ t: "speech", on: false });
-  await sleep(3000);
+  await sleep(1000);
   assert.equal(missed(a).length, 1, "at most one note every 15 s");
-  for (const p of [a, b, c, d]) p.session.close("test");
+  await sleep(7500);
+  assert.deepEqual(missed(h), [], "no note when Soniox never said it was done");
+  for (const p of [a, b, c, d, e, f, g, h]) p.session.close("test");
+
+  // Soniox reports its final words reach past the stretch (no "<fin>" needed).
+  onConnect = () => {};
+  const k = await started("tr-TR");
+  await ok(k);
+  talk(k, 1.5, -30);
+  k.session.message({ t: "speech", on: false });
+  await sleep(100);
+  k.c.ws.send(JSON.stringify({ tokens: [], final_audio_proc_ms: 1000, total_audio_proc_ms: 3200 }));
+  await sleep(100);
+  assert.deepEqual(missed(k), [], "not yet: Soniox hasn't finished the stretch");
+  k.c.ws.send(JSON.stringify({ tokens: [], final_audio_proc_ms: 3200, total_audio_proc_ms: 3200 }));
+  await until(() => missed(k).length > 0, "told once Soniox is past it", 2000);
+  k.session.close("test");
 
   // Not while the stream is connecting (Soniox down, reconnecting): that isn't the speaker's fault.
   onConnect = (conn) => conn.ws.send(JSON.stringify({ error_code: 503, error_message: "busy" }));
-  const e = await started("tr-TR");
-  await until(() => e.got.some((m) => m.t === "status" && m.state === "paused"), "dropped");
-  talk(e, 1.5, -30);
-  e.session.message({ t: "speech", on: false });
+  const down = await started("tr-TR");
+  await until(() => down.got.some((m) => m.t === "status" && m.state === "paused"), "dropped");
+  talk(down, 1.5, -30);
+  down.session.message({ t: "speech", on: false });
   await sleep(3000);
-  assert.deepEqual(missed(e), [], "no note while the stream is down");
+  assert.deepEqual(missed(down), [], "no note while the stream is down");
   onConnect = () => {};
-  e.session.close("test");
-  console.log("✓ speech with no words recognised: one quiet note, not for noise, short sounds or a down stream");
+  down.session.close("test");
+  console.log("✓ speech with no words recognised: one quiet note once Soniox is done with it; not for noise, a sound, short or late words, or a down stream");
 }
 
 soniox.close();

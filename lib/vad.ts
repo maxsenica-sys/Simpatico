@@ -35,6 +35,24 @@ export const VAD = {
   WHISPER_ZCR: 0.2,
   WHISPER_CHUNKS: 4,
   OPEN_OF_3: 2,
+  /**
+   * A short word ("No", "Yes", "OK": 150-250 ms) often fills only one 100 ms chunk at a clear
+   * level, with the chunk beside it only partly filled (a few dB lower). One clear chunk next to one
+   * at least halfway between the stay and start levels opens the gate too (a single chunk never
+   * does: a click or a tap).
+   */
+  HALF_OF_3: true,
+  /**
+   * The noise floor is learnt from the first second of real sound (the quietest chunk of it)
+   * instead of creeping up from -60 dB at 0.5 dB/s: in a café (-45 dB) the gate used to open on the
+   * room's noise at the start and stay open for half a minute, sending noise and never a speech end.
+   * Again after a second or more of digital silence (an iOS audio interruption, a muted mic), which
+   * is not the room and no longer drags the floor down to -100 dB.
+   */
+  WARMUP_CHUNKS: 10,
+  /** Below this a chunk is digital silence (no microphone sound at all), not the room. */
+  SILENT_DB: -100,
+  WARMUP_MIN_DB: -85,
   HANGOVER_CHUNKS: 7,
   /** Audio kept from before speech was detected (1 s), so a soft beginning is never cut off. */
   PREROLL_CHUNKS: 10,
@@ -50,18 +68,31 @@ export class VoiceGate {
   speaking = false;
   focus = true;
   private recent: boolean[] = [];
+  private halfs: boolean[] = [];
   private breathy = 0;
   private below = 0;
   private endedAt = -Infinity;
   private remoteEndedAt = -Infinity;
   private remoteWas = false;
   private near: number[] = [];
+  /** Real-sound chunks heard since the start or since the last long digital silence. */
+  private heard = 0;
+  private silent = 0;
 
   /** Feed one 100 ms chunk. "start": begin sending (with pre-roll); "chunk": send; "stop": end. */
   push(db: number, zcr: number, remoteTalking: boolean, now: number): GateEvent {
-    // Noise floor: falls fast, rises slowly (~0.5 dB/s).
-    if (db < this.floor) this.floor = this.floor * 0.7 + db * 0.3;
-    else this.floor = Math.min(this.floor + 0.05, db);
+    // Noise floor: falls fast, rises slowly (~0.5 dB/s); in the first second of real sound, the
+    // quietest chunk so far. Digital silence leaves it alone.
+    if (db <= VAD.SILENT_DB) {
+      if (++this.silent >= VAD.WARMUP_CHUNKS) this.heard = 0;
+    } else {
+      this.silent = 0;
+      if (this.heard < VAD.WARMUP_CHUNKS) {
+        // (Near-silent frames while the microphone starts up aren't the room either.)
+        if (db > VAD.WARMUP_MIN_DB) this.floor = this.heard++ === 0 ? db : Math.min(this.floor, db);
+      } else if (db < this.floor) this.floor = this.floor * 0.7 + db * 0.3;
+      else this.floor = Math.min(this.floor + 0.05, db);
+    }
     if (this.remoteWas && !remoteTalking) this.remoteEndedAt = now;
     this.remoteWas = remoteTalking;
 
@@ -76,13 +107,20 @@ export class VoiceGate {
       const whisper = this.breathy >= VAD.WHISPER_CHUNKS;
       const resumed = now - this.endedAt < VAD.RESUME_MS && db > stay;
       const voiced = clear || reply || whisper || resumed;
+      const half = db > (start + stay) / 2 && (!this.focus || db >= this.nearLevel() - VAD.FOCUS_MARGIN_DB);
       this.recent.push(voiced);
+      this.halfs.push(half);
       if (this.recent.length > 3) this.recent.shift();
-      if (resumed || whisper || this.recent.filter(Boolean).length >= VAD.OPEN_OF_3) {
+      if (this.halfs.length > 3) this.halfs.shift();
+      // A short word: one clear chunk with a partly filled one beside it (just before or after).
+      const n = this.recent.length;
+      const short = VAD.HALF_OF_3 && n >= 2 && ((this.recent[n - 1] && this.halfs[n - 2]) || (this.recent[n - 2] && this.halfs[n - 1]));
+      if (resumed || whisper || short || this.recent.filter(Boolean).length >= VAD.OPEN_OF_3) {
         this.speaking = true;
         this.breathy = 0;
         this.below = 0;
         this.recent = [];
+        this.halfs = [];
         return "start";
       }
       return null;

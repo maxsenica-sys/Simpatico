@@ -552,7 +552,9 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
       );
     return text;
   } catch (err) {
-    log(input.signal.aborted ? "phrase_late" : "phrase_error", { ms: Date.now() - started, error: input.signal.aborted ? undefined : String(err) });
+    // `preview`: a Live preview (given 2.5 s, and replaced anyway: nothing is lost); a settled phrase's
+    // words go out again with the next phrase, and a closing one is rescued (see pipeline.ts).
+    log(input.signal.aborted ? "phrase_late" : "phrase_error", { ms: Date.now() - started, final: input.final, preview: !!input.onPartial, error: input.signal.aborted ? undefined : String(err) });
     return null;
   }
 }

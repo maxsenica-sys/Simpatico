@@ -92,4 +92,49 @@ const calibrate = () => [silence(2), speech(4, -24), silence(4)];
   assert.ok(r.covered(idx[2], idx[3]) >= 0.95, `trailing soft words covered ${r.covered(idx[2], idx[3])}`);
   console.log("✓ soft trailing words: kept in the sentence");
 }
+// In person (voice focus off: both people count): one-word replies.
+const word = (levels: number[]): Chunk[] => levels.map((db) => ({ db, zcr: 0.08, remote: false, mine: true }));
+{ // 9. A single short word, near or across the table, is sent whole, its first chunk included.
+  // (Across the table only in a quiet room: in a noisier one a voice that far away is below the gate.)
+  const words: [string, number[], number[]][] = [
+    ["'Evet' (400 ms)", [-33, -28, -30, -36], [-62, -50]],
+    ["'OK' across the table (300 ms)", [-46, -40, -44], [-62]],
+    ["'Yes' across the table (200 ms)", [-43, -45], [-62]],
+    ["'No' (150 ms: one chunk and half of the next)", [-35, -52], [-62]],
+    ["'No' in a noisier room", [-30, -41], [-50]],
+    ["'Tamam' across the table, with a soft middle", [-44, -52, -54, -45], [-62]],
+  ];
+  for (const [name, levels, rooms] of words) {
+    for (const room of rooms) {
+      const { chunks, idx } = at([silence(3, room), word(levels), silence(2, room)]);
+      const r = run(chunks, false);
+      assert.equal(r.starts, 1, `${name} in a ${room} dB room opens the gate`);
+      assert.equal(r.covered(idx[1], idx[2]), 1, `${name} in a ${room} dB room is sent whole`);
+    }
+  }
+  console.log("✓ one short word ('Evet', 'OK', 'No'): sent whole, its beginning included");
+}
+{ // 10. …but a click or a tap (one loud chunk) doesn't open it.
+  const { chunks } = at([silence(3), word([-30]).map((c) => ({ ...c, mine: false })), silence(2)]);
+  assert.equal(run(chunks, false).starts, 0, "a click is not speech");
+  console.log("✓ a click: not sent");
+}
+{ // 11. Starting in a café (-45 dB): the room isn't speech (the floor used to creep up from -60 dB
+  // for half a minute, the gate open on the noise all along). A short word in it still is.
+  const cafe = silence(6, -45).map((c) => ({ ...c, mine: false }));
+  const { chunks, idx } = at([cafe, word([-30, -31, -36]), silence(2, -45)]);
+  const r = run(chunks, false);
+  assert.equal(r.covered(idx[1], idx[2]), 1, "the word is sent");
+  assert.equal(r.starts, 1, "only the word opens the gate");
+  assert.ok(![...r.sent].some((i) => i < idx[1] - VAD.PREROLL_CHUNKS), "no noise sent before it (pre-roll aside)");
+  console.log("✓ starting in a noisy room: the noise isn't sent, a word is");
+}
+{ // 12. After an audio interruption (digital silence), the room's noise doesn't open the gate.
+  const quiet = (s: number, db: number) => silence(s, db).map((c) => ({ ...c, mine: false }));
+  const { chunks, idx } = at([quiet(4, -48), quiet(3, -120), quiet(5, -48), word([-28, -30, -33]), silence(2, -48)]);
+  const r = run(chunks, false);
+  assert.equal(r.starts, 1, "only the word opens the gate");
+  assert.equal(r.covered(idx[3], idx[4]), 1);
+  console.log("✓ after an audio interruption: the room's noise isn't taken for speech");
+}
 console.log("\nVAD TESTS PASSED");

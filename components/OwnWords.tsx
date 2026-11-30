@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { thumbStyle } from "./CaptionBox";
 import type { TranscriptLine } from "@/lib/call";
 import { useT } from "@/lib/i18n";
 
@@ -34,8 +35,8 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
     const over = el.scrollHeight - el.clientHeight;
     setAtBottom(over - el.scrollTop < 8);
     if (over <= 2) return setBar(null);
-    const height = Math.max(14, (el.clientHeight / el.scrollHeight) * el.clientHeight);
-    setBar({ height, top: (el.scrollTop / over) * (el.clientHeight - height) });
+    // Shares of the track (which also runs beside the "You" label), not pixels of the text box.
+    setBar({ height: Math.min(100, (el.clientHeight / el.scrollHeight) * 100), top: Math.min(1, Math.max(0, el.scrollTop / over)) });
   };
 
   const touched = now - touchedAt < TOUCH_MS;
@@ -84,7 +85,7 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
       </div>
       {open && bar && (
         <div className="own-track" aria-hidden="true">
-          <div className="own-thumb" style={{ top: bar.top, height: bar.height }} />
+          <div className="own-thumb" style={thumbStyle(bar, 14)} />
         </div>
       )}
       {!atBottom && (

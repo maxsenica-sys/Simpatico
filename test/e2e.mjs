@@ -43,6 +43,47 @@ const a = await (await browserA.newContext({ locale: "en-AU", viewport: { width:
 const b = await (await browserB.newContext({ locale: "tr-TR", viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true, permissions: ["camera", "microphone"] })).newPage();
 for (const [n, p] of [["A", a], ["B", b]]) p.on("pageerror", (e) => console.log(`[${n} pageerror]`, e.message));
 
+// The caption scroll bar, when the box shows the newest words: the thumb's bottom edge should be
+// the track's bottom edge (layout positions, so an upside-down half measures the same).
+const barAtNewest = (p, scope) => p.evaluate((scope) => {
+  const out = [];
+  for (const root of document.querySelectorAll(scope)) {
+    const box = root.querySelector(".captions.cap-box-scroll");
+    const track = root.querySelector(".cap-track-bar");
+    const thumb = track?.querySelector(".cap-thumb");
+    if (!box || !thumb) continue;
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 3;
+    out.push({ atEnd, height: box.scrollHeight, gap: Math.round(track.clientHeight - (thumb.offsetTop + thumb.offsetHeight)), track: track.clientHeight });
+  }
+  return out;
+}, scope);
+const checkBar = async (p, scope, label) => {
+  let seen = 0;
+  for (let i = 0; i < 30 && seen < 3; i++) {
+    // Settled at the newest words: the same in two looks a moment apart (not mid-glide).
+    const first = await barAtNewest(p, scope);
+    await p.waitForTimeout(250);
+    const second = await barAtNewest(p, scope);
+    for (const [j, b] of second.entries()) {
+      if (!b.atEnd || !first[j]?.atEnd || first[j].height !== b.height) continue;
+      seen++;
+      if (Math.abs(b.gap) > 1) throw new Error(`${label}: at the newest words the scroll bar should reach the bottom of its track, ${b.gap}px short of ${b.track}px`);
+    }
+    await p.waitForTimeout(600);
+  }
+  if (!seen) throw new Error(`${label}: never saw a full caption box at its newest words`);
+  console.log(`  ${label}: scroll bar at the bottom (${seen} checks)`);
+};
+
+// The "You said" box's scroll bar on the call screen, the same way.
+const ownBarAtNewest = (p) => p.evaluate(() => {
+  const box = document.querySelector(".own-words .own-box");
+  const track = document.querySelector(".own-words .own-track");
+  const thumb = track?.querySelector(".own-thumb");
+  if (!box || !thumb) return null;
+  return { atEnd: box.scrollHeight - box.scrollTop - box.clientHeight < 3, gap: Math.round(track.clientHeight - (thumb.offsetTop + thumb.offsetHeight)), track: track.clientHeight };
+});
+
 try {
   step("Personal call links open a room on demand; unknown short codes still don't");
   const personal = await fetch(BASE.replace(/\/$/, "") + "/api/rooms/k7mzq2wx4p");
@@ -203,6 +244,20 @@ try {
   await a.waitForFunction(() => document.querySelector(".own-words .own-box")?.textContent?.length > 4, null, { timeout: 15000 });
   console.log("  A badge:", await a.locator(".cc-pill").textContent(), "| own line:", await a.locator(".own-words .own-box").textContent());
 
+  step("Scroll bars reach the bottom at the newest words: the captions box, and my own words while I talk");
+  await checkBar(b, ".cap-frame", "call captions");
+  {
+    let seen = 0;
+    for (let i = 0; i < 20 && seen < 2; i++) {
+      const o = await ownBarAtNewest(a);
+      if (o && o.atEnd) {
+        seen++;
+        if (Math.abs(o.gap) > 1) throw new Error(`own words: the scroll bar should reach the bottom of its track, ${o.gap}px short of ${o.track}px`);
+      }
+      await a.waitForTimeout(500);
+    }
+    console.log(`  own words: ${seen ? `scroll bar at the bottom (${seen} checks)` : "no scroll bar shown (fits without scrolling)"}`);
+  }
   step("Host and guest have the same controls");
   await show(a);
   await show(b);

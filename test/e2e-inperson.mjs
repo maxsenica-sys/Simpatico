@@ -20,6 +20,38 @@ page.on("pageerror", (e) => {
   console.log("  page error:", e.message);
 });
 
+// The caption scroll bar, when the box shows the newest words: the thumb's bottom edge should be
+// the track's bottom edge (layout positions, so an upside-down half measures the same).
+const barAtNewest = (p, scope) => p.evaluate((scope) => {
+  const out = [];
+  for (const root of document.querySelectorAll(scope)) {
+    const box = root.querySelector(".captions.cap-box-scroll");
+    const track = root.querySelector(".cap-track-bar");
+    const thumb = track?.querySelector(".cap-thumb");
+    if (!box || !thumb) continue;
+    const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 3;
+    out.push({ atEnd, height: box.scrollHeight, gap: Math.round(track.clientHeight - (thumb.offsetTop + thumb.offsetHeight)), track: track.clientHeight });
+  }
+  return out;
+}, scope);
+const checkBar = async (p, scope, label) => {
+  let seen = 0;
+  for (let i = 0; i < 30 && seen < 3; i++) {
+    // Settled at the newest words: the same in two looks a moment apart (not mid-glide).
+    const first = await barAtNewest(p, scope);
+    await p.waitForTimeout(250);
+    const second = await barAtNewest(p, scope);
+    for (const [j, b] of second.entries()) {
+      if (!b.atEnd || !first[j]?.atEnd || first[j].height !== b.height) continue;
+      seen++;
+      if (Math.abs(b.gap) > 1) throw new Error(`${label}: at the newest words the scroll bar should reach the bottom of its track, ${b.gap}px short of ${b.track}px`);
+    }
+    await p.waitForTimeout(600);
+  }
+  if (!seen) throw new Error(`${label}: never saw a full caption box at its newest words`);
+  console.log(`  ${label}: scroll bar at the bottom (${seen} checks)`);
+};
+
 try {
   step("Home: Group call and In person side by side, the call card button at the top, the round Call button in the bar");
   await page.goto(BASE);
@@ -142,6 +174,8 @@ try {
   await page.screenshot({ path: out("inperson-4-sideways-flipped.png") });
   await page.getByRole("button", { name: "Flip" }).click();
 
+  step("Scroll bars on its side reach the bottom at the newest words");
+  await checkBar(page, ".ip-half", "In person sideways");
   step("'You said' boxes on its side: three lines, both the same, following the newest words; scrolling back shows Latest, which brings them back");
   const own = await page.evaluate(() => [...document.querySelectorAll(".ip-own")].map((e) => e.getBoundingClientRect().height));
   if (Math.abs(own[0] - own[1]) > 0.5 || own[0] < 70) throw new Error("the 'You said' boxes should be equal and a little larger on its side: " + own);
@@ -185,6 +219,8 @@ try {
   }, [x, y, z]);
   const UPRIGHT = [0, 9.8], LEFT = [9.8, 0], RIGHT = [-9.8, 0], FLAT = [0.3, 0.2, 9.8];
 
+  step("Scroll bars upright (their half upside down) reach the bottom at the newest words");
+  await checkBar(page, ".ip-half", "In person upright");
   step("Rotation free (the screen turns by itself), twelve turns with Flip pressed now and then: always exactly the matching layout, never turned by us");
   for (let i = 0; i < 12; i++) {
     const sideways = i % 2 === 0;

@@ -175,8 +175,11 @@ export function CaptionBox({
     // (that was a React update per frame, too much for a phone that's also playing video).
     if (glide.current !== null && fromScroll) return;
     if (over <= 2) return setBar((b) => (b ? null : b));
-    const height = Math.round(Math.max(16, (el.clientHeight / el.scrollHeight) * el.clientHeight));
-    const top = Math.round((el.scrollTop / over) * (el.clientHeight - height));
+    // As shares of the track, not pixels of the text box: the track also runs past the box (beside
+    // the strip of words still being spoken), so pixel maths left the thumb about two thirds of
+    // the way down at the newest words. In shares, the newest words put it exactly at the bottom.
+    const height = Math.round(Math.min(100, (el.clientHeight / el.scrollHeight) * 100) * 10) / 10;
+    const top = Math.round(Math.min(1, Math.max(0, el.scrollTop / over)) * 1000) / 1000;
     setBar((b) => (b && b.top === top && b.height === height ? b : { top, height }));
   };
 
@@ -221,6 +224,8 @@ export function CaptionBox({
   const catchUp = () => {
     const el = box.current;
     if (el && following.current && !hands() && el.scrollHeight - el.clientHeight - el.scrollTop > 2) glideTo(el);
+    // And the scroll bar, whatever moved the text since it was last drawn (no update if unchanged).
+    else if (el && glide.current === null) measure();
   };
   useEffect(catchUp, [now]);
   const released = () => {
@@ -330,7 +335,7 @@ export function CaptionBox({
         </div>
         {bar && !gone && (
           <div className="cap-track-bar" aria-hidden="true">
-            <div className="cap-thumb" style={{ top: bar.top, height: bar.height }} />
+            <div className="cap-thumb" style={thumbStyle(bar, 16)} />
           </div>
         )}
         {/* The words still being spoken: a fixed two-line strip, newest words always in view. */}
@@ -373,4 +378,13 @@ export function CaptionBox({
       )}
     </div>
   );
+}
+
+/**
+ * A scroll bar thumb inside its track: `height` in % of the track (at least `min` px), `top` the
+ * share scrolled (0 = oldest, 1 = newest words). At 1 its bottom edge is the track's bottom edge.
+ */
+export function thumbStyle(bar: { top: number; height: number }, min: number): { top: string; height: string } {
+  const h = `max(${min}px, ${bar.height}%)`;
+  return { height: h, top: `calc((100% - ${h}) * ${bar.top})` };
 }

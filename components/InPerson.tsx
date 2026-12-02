@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { MicCapture } from "@/lib/audio";
 import type { Caption } from "@/lib/call";
 import { useT } from "@/lib/i18n";
-import { getMicTrack } from "@/lib/media";
+import { getTableMicTrack } from "@/lib/media";
 import { onAppResume } from "@/lib/native";
 import { askMotion, watchHeld, type Held } from "@/lib/orientation";
 import { loadLang, noteSpoken } from "@/lib/prefs";
@@ -201,6 +201,8 @@ export function InPerson() {
  * TICK_MS while the screen is showing and brings back whatever stopped, keeping everything said.
  */
 const TICK_MS = 2000;
+/** Quiet this long: only speech is sent until someone talks again (see Session.makeMic). */
+const QUIET_SEND_MS = 45_000;
 /** Nothing from the server for this long: ask whether the connection is still alive. */
 const PING_AFTER_MS = 15_000;
 /** No answer to that within this long: it is dead, connect again. */
@@ -222,7 +224,7 @@ function micTrack(ms: number): Promise<MediaStreamTrack> {
       done = true;
       reject(new Error("microphone timeout"));
     }, ms);
-    getMicTrack().then(
+    getTableMicTrack().then(
       (t) => {
         if (done) return t.stop();
         done = true;
@@ -327,14 +329,23 @@ class Session {
       track,
       (pcm, db) => this.sendAudio(pcm, db),
       (on) => {
-        if (!on) this.outbox.mark(this.ws, JSON.stringify({ t: "speech", on: false }), this.canSend());
+        if (on) {
+          this.lastSpeechAt = Date.now();
+          mic.sendAll = true;
+        } else this.outbox.mark(this.ws, JSON.stringify({ t: "speech", on: false }), this.canSend());
       },
     );
     // Both people count: the one across the table is further from the mic (voice focus, on in
     // calls, would take them for someone in the background).
     mic.focus = false;
+    // Everything the microphone hears goes to the speech recognition while people are talking
+    // (see MicCapture.sendAll): no short or quick word is left out by the voice gate.
+    mic.sendAll = true;
+    this.lastSpeechAt = Date.now();
     return mic;
   }
+  /** Last time the voice gate opened: after a long quiet, only speech is sent again (see tick). */
+  private lastSpeechAt = 0;
 
   /** The first connection, while Start waits for it. */
   private first: ((r: "unavailable" | null) => void) | null = null;
@@ -347,7 +358,7 @@ class Session {
   /** Inside the Start tap (iOS only lets audio start from a tap). Null when it's running. */
   async start(): Promise<"mic" | "unavailable" | null> {
     try {
-      this.track = await getMicTrack();
+      this.track = await getTableMicTrack();
     } catch {
       return "mic";
     }
@@ -633,6 +644,9 @@ class Session {
   }
 
   private tick() {
+    // A long quiet (the phone left on the table): back to sending only speech, so the recognition
+    // isn't kept running (and paid for) for nothing. The next word switches it straight back.
+    if (this.mic?.sendAll && Date.now() - this.lastSpeechAt > QUIET_SEND_MS) this.mic.sendAll = false;
     if (this.ended) return;
     const now = Date.now();
     if (document.visibilityState !== "visible") {

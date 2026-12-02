@@ -36,6 +36,13 @@ export class MicCapture {
   /** Who is speaking at this phone, decided per 100 ms chunk (lib/vad.ts). */
   private gate = new VoiceGate();
   enabled = true;
+  /**
+   * Send every chunk, not only while the voice gate is open (In person, while a conversation is
+   * going): the speech recognition hears everything, so a quick "no", the start of a soft word or
+   * the end of fast speech can't fall outside the gate. The gate still marks where speech starts
+   * and ends (`onSpeech`), which finishes sentences and marks turns.
+   */
+  sendAll = false;
   /** When the last ~100 ms of sound came through (silence included): 0 = never. Stops when iOS pauses the audio. */
   lastFrameAt = 0;
   /**
@@ -140,6 +147,16 @@ export class MicCapture {
     if (db > -100) this.lastSoundAt = this.lastFrameAt;
     if (!this.enabled) db = -120;
     const ev = this.gate.push(db, zcr, this.remoteTalking(), Date.now());
+    if (this.sendAll) {
+      if (ev === "start") {
+        this.sentencePeak = db;
+        this.onSpeech(true);
+      }
+      if (ev !== null) this.sentencePeak = Math.max(this.sentencePeak, db);
+      this.send(pcm, db);
+      if (ev === "stop") this.onSpeech(false);
+      return;
+    }
     if (ev === null) {
       // Not speaking: keep the last second, so a soft beginning isn't lost.
       this.preroll.push({ pcm, db });

@@ -60,6 +60,34 @@ export async function getCameraTrack(facing: "user" | "environment"): Promise<Me
   return s.getVideoTracks()[0];
 }
 
+/**
+ * In person: one phone between two people. Voice isolation and noise suppression are made to keep
+ * the voice nearest the phone and drop everyone else, which turns down the person across the
+ * table and swallows short, quick words. Here the microphone hears the whole table, as it is: the
+ * speech recognition copes with the room far better than those filters treat the far voice.
+ * (Without echo cancellation iOS also leaves out its own voice processing, so the phone's
+ * "Mic Mode" can't switch voice isolation back on.)
+ */
+export const AUDIO_TABLE: MediaTrackConstraints = {
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: true,
+  channelCount: 1,
+  ...({ voiceIsolation: false } as MediaTrackConstraints),
+};
+
+/** In person's microphone (see AUDIO_TABLE); the usual call settings if the phone refuses those. */
+export async function getTableMicTrack(): Promise<MediaStreamTrack> {
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO_TABLE });
+    return s.getAudioTracks()[0];
+  } catch (err) {
+    const name = (err as DOMException)?.name;
+    if (name === "NotAllowedError" || name === "SecurityError") throw err;
+    return getMicTrack();
+  }
+}
+
 /** Only used when the original mic track has ended (e.g. iOS ended it in the background). */
 export async function getMicTrack(): Promise<MediaStreamTrack> {
   const s = await navigator.mediaDevices.getUserMedia({ audio: AUDIO });

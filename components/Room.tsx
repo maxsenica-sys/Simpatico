@@ -186,12 +186,13 @@ export function Room({ code }: { code: string }) {
       onJoin={({ audioOnly, name, inRoom, gender }) => {
         const me = loadProfile();
         if (!(media instanceof MediaStream)) return;
-        const c = new CallController(code, peerIdFor(code), callLang(withDetect(lang), me), media, {
+        const spoken = withDetect(lang);
+        const c = new CallController(code, peerIdFor(code), callLang(spoken, me), media, {
           audioOnly,
           name,
           inRoom,
           gender,
-          profile: speakerProfile(me),
+          profile: speakerProfile(me, [spoken.speaks, ...(spoken.known ?? [])].slice(0, 3)),
           photo: loadPhoto(),
           key: myKey(),
           captionStyle: loadCaptionPrefs().style,

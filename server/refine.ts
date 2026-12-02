@@ -4,6 +4,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { baseLang, langInfo } from "../shared/lang";
 import type { SpeakerProfile } from "../shared/protocol";
 import { soundsAlike } from "../shared/soundalike";
+import { misheardTag } from "./hints";
 import { log } from "./log";
 import { vocabExtra } from "./vocab";
 
@@ -46,12 +47,17 @@ export function relevantPeople(text: string, sourceLang: string, p: People | und
  * Who is in the call, plus words in what was heard that sound like one of their names (an
  * English speaker saying "Ezgi" is often transcribed "esky"). The model decides from the
  * sentence whether the word is the name or its ordinary meaning.
+ *
+ * `learned`: names and words the speaker's phone picked up from their own conversations. There
+ * can be many, so they are never listed: one only reaches the prompt as a hint, when something
+ * just heard sounds like it.
  */
-export function namesTag(names: string[] | undefined, heard: string, speaker?: string, saved?: string[]): string {
+export function namesTag(names: string[] | undefined, heard: string, speaker?: string, saved?: string[], learned?: string[]): string {
   const people = [...new Set((names ?? []).map((n) => n.trim()).filter((n) => n && !/^[A-Z]$/.test(n)))];
   const words = [...new Set((saved ?? []).map((w) => w.trim()).filter((w) => w.length >= 2 && !people.includes(w)))].slice(0, 30);
-  if (!people.length && !words.length) return "";
-  const known = [...people, ...words];
+  const extra = [...new Set((learned ?? []).map((w) => w.trim()).filter((w) => w.length >= 3 && !people.includes(w) && !words.includes(w)))];
+  if (!people.length && !words.length && !extra.length) return "";
+  const known = [...people, ...words, ...extra];
   const heardWords = heard.split(/[^\p{L}'’-]+/u).filter((w) => w.length >= 1);
   // Single words, and two short words heard as one ("me a" for "Mia").
   // A word right after "the", "my", "une"… is a thing, not a person ("grab the esky"): no hint.
@@ -166,7 +172,16 @@ export function leftovers(source: string, out: string, sourceLang: string, targe
   return found.slice(0, 5);
 }
 
+/** Learned words that were actually said: allowed to stay as they are in the subtitle (names, places). */
+function learnedSaid(learned: string[] | undefined, said: string): string[] {
+  if (!learned?.length) return [];
+  const low = said.toLocaleLowerCase();
+  return learned.filter((w) => w.length >= 2 && low.includes(w.toLocaleLowerCase()));
+}
+
 export type RefineInput = {
+  /** Names and words the speaker's phone learned from their own conversations (hints only when one seems misheard). */
+  learned?: string[];
   /** Finalised source-language transcript of the utterance (not the machine translation). */
   source: string;
   sourceLang: string;
@@ -201,6 +216,7 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
 - <people_in_call> lists who is on this call. Speech recognition often turns a name said in another accent into a similar-sounding word (an English speaker saying the Turkish name "Ezgi" can come out as "esky"); <name_hints> points these out. If the word works as a name in the sentence (someone is spoken to, or something is said about them), write the person's name. If it clearly has its ordinary meaning ("grab the esky from the car"), keep that. Never add a name that wasn't said.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
 - <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
+- <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Never mention it.
 - Some words mean different things by region or context (Australian "footy" is AFL in most states but rugby league in New South Wales and Queensland; "football" differs by country). Decide from the conversation, the speaker's region and topics; if it is still unclear, keep the neutral meaning ("football", "the game") rather than guessing.
 - Gender: <people> gives the speaker's and listener's gender. Use the speaker's only where the speaker refers to themselves (I, me, my: Russian "я устала", Portuguese "obrigada", Hindi "मैं गई"), and the listener's only where they are addressed as one person (you: Arabic "أنتِ", Spanish "¿estás cansada?"). Everyone else follows the conversation: people mentioned get the gender the context gives them, groups stay plural ("Are they coming?" about several people), "we" is the group, and where nothing says otherwise use neutral wording or the grammatical default. Never put the speaker's or listener's gender on anyone else: a woman saying "My friend is tired" in French is "Mon ami est fatigué" (the friend's gender is unknown), not "Mon amie est fatiguée". The source can show gender too (Russian past tenses, Hindi and Urdu verb endings, Thai "ครับ"/"ค่ะ", Arabic and Hebrew verb forms): use those clues. Never add a gender the source doesn't have: Turkish "o", Persian "u", Indonesian "dia", spoken Chinese "tā" become "they" (or the person's name) in English, never "he/she" or a slash. Example: "O da geliyor mu?" is "Are they coming too?", not "Is he coming too?".
 - Words of address (mate, bro, dude and their equivalents: டா, மச்சான், రా, బావ, maga, yaar, bhai, ya habibi) follow the listener's gender and your relationship: to a woman use the feminine or a neutral one.
@@ -362,8 +378,9 @@ export async function refine(input: RefineInput): Promise<string | null> {
     context ? `<recent_conversation>\n${context}\n</recent_conversation>` : "",
     peopleTag(relevantPeople(input.source, input.sourceLang, peopleFor(input.targetLang, input.people))),
     profileTag(input.profile),
-    namesTag(input.callNames, input.source, input.speakerName, input.callWords),
+    namesTag(input.callNames, input.source, input.speakerName, input.callWords, input.learned),
     phrasebookTag(input.source, input.sourceLang, input.targetLang),
+    misheardTag(input.source, input.sourceLang),
     pronounTag(input.sourceLang, input.targetLang),
     `<utterance speaker="${input.speaker}">${input.source}</utterance>`,
   ]
@@ -398,7 +415,7 @@ export async function refine(input: RefineInput): Promise<string | null> {
       log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
       return null;
     }
-    text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? [])], (extra) =>
+    text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.source)], (extra) =>
       client!.messages.create(
         { model: MODEL, max_tokens: maxTokens, thinking: { type: "disabled" }, output_config: { effort: "medium" }, system: [{ type: "text", text: SYSTEM }, { type: "text", text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }, ...extra] },
         { signal: input.signal, maxRetries: 0 },
@@ -422,6 +439,7 @@ const PHRASE_SYSTEM = `You write the subtitles for a live video call between peo
 - <people_in_call> and <name_hints>: a word that sounds like someone in the call (an English speaker's "esky" for the Turkish name "Ezgi") is that person's name when it works as a name in the sentence; otherwise keep its ordinary meaning.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
 - <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
+- <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Never mention it.
 - Words that differ by region or context (Australian "footy": AFL or rugby league) follow the conversation and <speaker_profile>; if still unclear, keep the neutral meaning rather than guessing.
 - Gender: <people> gives the speaker's and listener's gender. Apply the speaker's only where they refer to themselves (I, me, my) and the listener's only where they are addressed as one person (you). Everyone else follows the conversation: groups stay plural, people mentioned get the gender the context gives them, otherwise neutral wording. Never put the speaker's gender on a friend, colleague or anyone else they mention. Clues in the source (verb endings, Thai "ครับ"/"ค่ะ") count too. Never add a gender the source doesn't have: Turkish "o", Indonesian "dia" and similar become just "they" (or the person's name) in English, never "he/she".
 - The transcript comes from speech recognition and can contain mistakes, especially names, characters and slang in accents or soft speech ("pin okio" for Pinocchio). Use what was said before and the recent conversation to work out what was meant, but translate only the new phrase.
@@ -435,6 +453,8 @@ const PHRASE_SYSTEM = `You write the subtitles for a live video call between peo
 - Your whole reply appears on screen: the translation of the new phrase only, in the target language and its usual script, with no notes or alternatives. Only if the phrase is nothing but fillers ("um", "you know"), reply with exactly [nothing].`;
 
 export type PhraseInput = {
+  /** Names and words the speaker's phone learned from their own conversations (hints only when one seems misheard). */
+  learned?: string[];
   /** The next finished phrase of the utterance, in the source language. */
   phrase: string;
   /** What the speaker already said earlier in this utterance (source language). */
@@ -485,8 +505,9 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     context ? `<recent_conversation>\n${context}\n</recent_conversation>` : "",
     peopleTag(relevantPeople(`${input.before.split(/\s+/).slice(-12).join(" ")} ${input.phrase}`, input.sourceLang, peopleFor(input.targetLang, input.people))),
     profileTag(input.profile),
-    namesTag(input.callNames, `${input.before} ${input.phrase}`, input.speakerName, input.callWords),
+    namesTag(input.callNames, `${input.before} ${input.phrase}`, input.speakerName, input.callWords, input.learned),
     phrasebookTag(`${input.before.split(/\s+/).slice(-12).join(" ")} ${input.phrase}`, input.sourceLang, input.targetLang),
+    misheardTag(input.phrase, input.sourceLang),
     input.before ? `<said_so_far>${input.before}</said_so_far>` : "",
     input.shown ? `<subtitle_so_far>${input.shown}</subtitle_so_far>` : "",
     pronounTag(input.sourceLang, input.targetLang),
@@ -546,7 +567,7 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     }
     // Settled phrases only: a preview is replaced within a second anyway.
     if (!input.onPartial)
-      text = await fixLeftovers(text, input.phrase, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? [])], (extra) =>
+      text = await fixLeftovers(text, input.phrase, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.phrase)], (extra) =>
         client!.messages.create({ ...params, messages: [...params.messages, ...extra] }, { signal: input.signal, maxRetries: 0 }),
         `${context} ${input.before} ${input.shown}`,
       );

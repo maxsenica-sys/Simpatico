@@ -8,6 +8,7 @@ import { dropRoomMedia, newMediaKey } from "./media";
 import { SpeakerPipeline, type Detect, type ReaderMsg } from "./pipeline";
 import { append } from "./store";
 import type { ContextLine } from "./refine";
+import { cleanLearned } from "./vocab";
 
 /** A call has no time limit while anyone is in it. A link nobody has used yet lasts a day. */
 export const UNUSED_TTL_MS = 24 * 60 * 60 * 1000;
@@ -179,7 +180,7 @@ export function cleanProfile(raw: unknown): SpeakerProfile {
     ? [...new Set(r.words.filter((w): w is string => typeof w === "string").map((w) => w.replace(/[\u0000-\u001f<>"]/g, "").trim().slice(0, 40)).filter(Boolean))].slice(0, 30)
     : [];
   const topics = Array.isArray(r.topics) ? (r.topics.filter((t) => TOPICS.includes(t as Topic)) as Topic[]).slice(0, 10) : [];
-  return { from, words: words.length ? words : undefined, topics: topics.length ? topics : undefined };
+  return { from, words: words.length ? words : undefined, topics: topics.length ? topics : undefined, learned: cleanLearned(r.learned) };
 }
 
 function cleanName(name: unknown, label: string): string {
@@ -427,6 +428,8 @@ function makePipeline(room: Room, p: Peer, key: string): SpeakerPipeline {
     profile: () => p.profile,
     callNames: () => [...room.peers.values()].map((x) => x.name),
     callWords: () => [...new Set([...room.peers.values()].flatMap((x) => x.profile.words ?? []))],
+    // What this speaker's own phone learned from their conversations, in the language being heard.
+    learned: (lang) => p.profile.learned?.[baseLang(lang) ?? lang] ?? [],
     speakerName: () => p.name,
     settled: (id, source, translation, lang) => {
       room.recent.set(id, { from: p.id, source, translation, srcLang: lang || p.lang.speaks, tgtLang: key === "same" ? p.lang.speaks : key });

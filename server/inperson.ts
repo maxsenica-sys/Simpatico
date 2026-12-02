@@ -7,7 +7,12 @@ import type { ContextLine } from "./refine";
 import { SonioxStream, sonioxConfigured, type SonioxToken } from "./soniox";
 import { SWITCH_RUN, tokenWeight } from "./spokenlang";
 import { append } from "./store";
-import { sonioxContext } from "./vocab";
+import { cleanLearned, sonioxContext } from "./vocab";
+
+/** Finished lines kept in memory for "Not right?" (as calls keep theirs: rooms.ts). Never written anywhere unless reported. */
+const RECENT_LINES = 60;
+/** A report sent with the phone's own copy of the line (the server no longer has it): longest kept. */
+const REPORT_MAX_CHARS = 600;
 
 /** Close the stream after this long without speech (Soniox bills while it's open). */
 const IDLE_CLOSE_MS = 15_000;
@@ -256,6 +261,10 @@ export class InPersonSession {
   private streamSeconds = 0;
   private words: string[] = [];
   private names: string[] = [];
+  /** Names and words this phone learned from its own conversations, by base language (lib/learned.ts). */
+  private learned: Record<string, string[]> = {};
+  /** Finished lines, for "Not right?" (memory only, like a call's: see reportLine in rooms.ts). */
+  private recent = new Map<string, { by: "me" | "them"; source: string; translation: string; from: string; to: string }>();
   /** "Detect my language automatically", and the languages I was heard speaking before. */
   private auto = false;
   private known: string[] = [];
@@ -300,6 +309,16 @@ export class InPersonSession {
       callNames: () => this.names,
       callWords: () => this.words,
       names: () => [...this.names, ...this.words],
+      learned: (lang: string) => this.learned[baseLang(lang) ?? lang] ?? [],
+      settled: (id: string, source: string, translation: string, lang: string) => {
+        const key = id.replace(/~s$/, "");
+        const mine = side === "me";
+        const from = baseLang(lang) || (baseLang(mine ? this.mine : this.theirs) ?? "");
+        const to = baseLang(mine ? this.theirs : this.mine) ?? "";
+        this.recent.delete(key);
+        this.recent.set(key, { by: side, source, translation, from, to });
+        if (this.recent.size > RECENT_LINES) this.recent.delete(this.recent.keys().next().value!);
+      },
       // Live reading: settled phrases plus the faint preview, as fast as it gets.
       styles: () => ({ steady: false, instant: true }),
       // Part of what this side said couldn't be translated: the phone says so, for whose words.
@@ -322,6 +341,7 @@ export class InPersonSession {
       this.mine = mine;
       this.names = Array.isArray(msg.names) ? msg.names.filter((x) => typeof x === "string").slice(0, 4).map((x) => x.slice(0, 40)) : [];
       this.words = Array.isArray(msg.words) ? msg.words.filter((x) => typeof x === "string").slice(0, 30).map((x) => x.slice(0, 40)) : [];
+      this.learned = cleanLearned(msg.learned) ?? {};
       const lang = sanitizeLang({ speaks: mine, auto: msg.auto, known: msg.known });
       this.auto = !!lang?.auto;
       this.known = lang?.known ?? [];
@@ -350,9 +370,35 @@ export class InPersonSession {
       }
     } else if (msg.t === "speech") {
       if (!msg.on) this.speechEnded();
+    } else if (msg.t === "report") {
+      this.report(msg);
     } else if (msg.t === "end") {
       this.close("ended");
     }
+  }
+
+  /**
+   * "Not right?" on a caption: save that one line (what was said, its translation and the two
+   * languages) so translations can be improved, exactly as a call does (rooms.ts reportLine). The
+   * only words of an In person conversation ever stored, and only because someone asked.
+   */
+  private report(msg: Extract<InPersonClientMsg, { t: "report" }>) {
+    if (typeof msg.id !== "string") return;
+    let line = this.recent.get(msg.id.replace(/~s$/, ""));
+    if (!line) {
+      // From before a reconnection (this session never saw it): the phone's own copy of the line.
+      const clean = (x: unknown) => (typeof x === "string" ? x.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, REPORT_MAX_CHARS) : "");
+      const source = clean(msg.source);
+      const translation = clean(msg.translation);
+      const by = msg.by === "them" ? "them" : msg.by === "me" ? "me" : null;
+      if (!source || !translation || !by) return;
+      const from = baseLang(by === "me" ? this.mine : this.theirs) ?? "";
+      const to = baseLang(by === "me" ? this.theirs : this.mine) ?? "";
+      line = { by, source, translation, from, to };
+    }
+    this.recent.delete(msg.id.replace(/~s$/, ""));
+    append("reports", { source: line.source, translation: line.translation, from: line.from, to: line.to, readerReads: line.to, kind: "inperson" });
+    log("translation_reported", { room: "in-person", from: line.from, to: line.to });
   }
 
   /**
@@ -466,7 +512,10 @@ export class InPersonSession {
       // With detection on, the languages I was heard speaking before too.
       hints: [...new Set([source, ...(theirs ? [theirs] : []), ...(this.auto ? this.known : [])])],
       identify: true,
-      context: sonioxContext(source, [...this.names, ...this.words]),
+      // One stream hears both people: both languages' names and words (the budget shared fairly),
+      // and the words this phone learned in each. With detection on and theirs not known yet,
+      // the languages I was heard speaking before stand in.
+      context: sonioxContext([source, ...(theirs ? [theirs] : this.auto ? this.known : [])], [...this.names, ...this.words], { learned: this.learned, setting: "inperson" }),
       // The phone's backlog (up to 45 s) often arrives while this stream is still connecting.
       bufferSeconds: 60,
       // One per stretch of speech, so a quick reply is finished (and translated) straight away.

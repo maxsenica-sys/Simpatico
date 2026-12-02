@@ -72,8 +72,8 @@ export default function Privacy() {
         </p>
         <h3>Reporting a translation</h3>
         <p>
-          In the transcript, each caption you received has a &ldquo;Not right?&rdquo; button. If you tap it, our server saves that one sentence: what was said, the
-          translation you saw, and the two languages. No names, audio or other parts of the conversation are saved with it. We use these reports to teach the app slang,
+          In a call&rsquo;s transcript, each caption you received has a &ldquo;Not right?&rdquo; button; In person, tapping a caption shows the same button. If you
+          tap it, our server saves that one sentence: what was said, the translation you saw, and the two languages. No names, audio or other parts of the conversation are saved with it. We use these reports to teach the app slang,
           names and phrasing it gets wrong. Only tap it if you are happy for that sentence to be kept; you can ask us to delete reports at {BRAND.contactEmail}.
         </p>
         <h3>Your profile (&ldquo;Me&rdquo;)</h3>
@@ -84,6 +84,19 @@ export default function Privacy() {
           speech recognition spell your words and the translation understand your slang. Your words and topics are also given to our speech recognition provider (as recognition hints) and
           our AI translation provider (with the sentence being translated). Nothing of your profile is stored by us after the call. &ldquo;Clear my profile&rdquo; removes it from your
           device.
+        </p>
+        <h3>Words your phone learns from your conversations</h3>
+        <p>
+          After each call or In person conversation, your phone picks out the names and unusual words that came up (for example a friend&rsquo;s name, a
+          place or a brand) and remembers up to 150 per language, with how often and when they were last used. This list is kept only on your device; words
+          not heard for a few months are forgotten by themselves. Like the words you add yourself, the most used ones are sent with each call or In person
+          conversation and held in our server&rsquo;s memory only while it lasts, to help speech recognition spell them and the translation recognise them. You can
+          see the list on the Me page under &ldquo;Names, words and topics&rdquo;, remove any word (it won&rsquo;t be learned again) or clear it all. &ldquo;Clear my
+          profile&rdquo; removes it too.
+        </p>
+        <p>
+          Separately, our server tests its own translations every day with sentences made up for the test, and learns from its mistakes. No words from anyone&rsquo;s
+          conversations are used for this.
         </p>
         <h3>Profile photo and Recent</h3>
         <p>

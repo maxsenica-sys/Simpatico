@@ -15,6 +15,7 @@
  *  - the phone is asked to treat this storage as permanent;
  *  - in the iPhone app, each kept conversation is also written as a text file (see lib/native.ts).
  */
+import { learnFrom } from "./learned";
 import { removeTalkFile, writeTalkFile } from "./native";
 
 export type SavedLine = {
@@ -200,8 +201,12 @@ export async function saveTalk(talk: SavedTalk): Promise<boolean> {
   return ok;
 }
 
-/** The conversation as it runs: kept if they asked for that, otherwise a recovery copy. */
+/**
+ * The conversation as it runs: kept if they asked for that, otherwise a recovery copy. When it
+ * has ended, the phone also learns the names and unusual words in it (lib/learned.ts), on the phone.
+ */
 export function stashTalk(talk: SavedTalk, open: boolean): Promise<boolean> {
+  if (!open) learnFrom(talk);
   return saveTalk(keepsTalks() ? { ...talk, open: open || undefined, draft: undefined, expires: undefined } : { ...talk, open: open || undefined, draft: true, expires: Date.now() + RECOVERY_DAYS * 86_400_000 });
 }
 /** Turn a recovery copy into a kept conversation. */

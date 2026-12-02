@@ -106,36 +106,34 @@ export function phrasebookSize(): Record<string, number> {
 
 // ------------------------------------------------------------------ daily job
 
-const schema = {
+/** One phrasebook entry, as Claude writes it (also used by the daily self-test, server/selftest.ts). */
+export const ENTRY_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["entries"],
+  required: ["phrase", "match", "meaning", "eq"],
   properties: {
-    entries: {
-      type: "array",
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["phrase", "match", "meaning", "eq"],
-        properties: {
-          phrase: { type: "string" },
-          match: { type: "array", items: { type: "string" } },
-          meaning: { type: "string" },
-          eq: {
-            type: "object",
-            additionalProperties: false,
-            required: PHRASEBOOK_LANGS as readonly string[],
-            properties: Object.fromEntries(PHRASEBOOK_LANGS.map((l) => [l, { type: "string" as const }])) as Record<string, { type: "string" }>,
-          },
-        },
-      },
+    phrase: { type: "string" },
+    match: { type: "array", items: { type: "string" } },
+    meaning: { type: "string" },
+    eq: {
+      type: "object",
+      additionalProperties: false,
+      required: PHRASEBOOK_LANGS as readonly string[],
+      properties: Object.fromEntries(PHRASEBOOK_LANGS.map((l) => [l, { type: "string" as const }])) as Record<string, { type: "string" }>,
     },
   },
 } as const;
 
-type Draft = { phrase: string; match: string[]; meaning: string; eq: Record<string, string> };
+const schema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["entries"],
+  properties: { entries: { type: "array", items: ENTRY_SCHEMA } },
+} as const;
 
-const RULES = `Each entry:
+export type Draft = { phrase: string; match: string[]; meaning: string; eq: Record<string, string> };
+
+export const RULES = `Each entry:
 - phrase: as people actually say it, in its usual spelling and script.
 - match: 1 to 3 items that are ALWAYS present whenever someone says it, however it is inflected: either a single word beginning (lower case, at least 3 letters, e.g. "tick", "box" for "tick all the boxes") or a run of words that never changes, whose last word may be just its beginning (e.g. "pull through", "kafa dağıt"). Distinctive enough that ordinary sentences don't match. For Chinese, items are exact character sequences.
 - meaning: plain English, short.
@@ -202,6 +200,35 @@ function said(t: string, m: string, lang: string): boolean {
   return t.includes(` ${n}`);
 }
 
+/**
+ * Add checked drafts for one language (invalid ones and ones already there are skipped). The
+ * caller saves (savePhrasebook). Returns how many were added.
+ */
+export function addEntries(lang: string, drafts: Draft[]): number {
+  const data = load();
+  const have = byLang.get(lang) ?? [];
+  if (have.length >= MAX_PER_LANG) return 0;
+  const known = new Set(have.map((p) => norm(p.phrase, lang).trim()));
+  const today = new Date().toISOString().slice(0, 10);
+  let added = 0;
+  for (const d of drafts) {
+    if (!valid(d, lang) || known.has(norm(d.phrase, lang).trim())) continue;
+    known.add(norm(d.phrase, lang).trim());
+    const eq = Object.fromEntries(Object.entries(d.eq ?? {}).filter(([l, v]) => l !== lang && typeof v === "string" && v.trim() && v.length <= 160));
+    data.entries.push({ lang, phrase: d.phrase.trim(), match: d.match.map((m) => m.trim()), meaning: d.meaning.trim(), eq, source: "daily", added: today });
+    added++;
+  }
+  if (added) index();
+  return added;
+}
+
+export async function savePhrasebook(): Promise<void> {
+  const data = load();
+  mkdirSync(dirname(FILE()), { recursive: true });
+  await writeFile(FILE() + ".tmp", JSON.stringify(data));
+  await rename(FILE() + ".tmp", FILE());
+}
+
 let running = false;
 
 /** One day's additions for every language. Safe to call any time; one run at a time. */
@@ -217,32 +244,20 @@ export async function growPhrasebook(): Promise<number> {
       try {
         const have = byLang.get(lang) ?? [];
         if (have.length >= MAX_PER_LANG) continue;
-        const known = new Set(have.map((p) => norm(p.phrase, lang).trim()));
         const mistakes = reports
           .filter((r) => baseLang(String(r.from ?? "")) === lang)
           .slice(0, 20)
           .map((r) => `${r.source} -> ${r.translation}`);
         const drafts = await draftFor(client, lang, have.map((p) => p.phrase), mistakes);
-        const today = new Date().toISOString().slice(0, 10);
-        let added = 0;
-        for (const d of drafts) {
-          if (!valid(d, lang) || known.has(norm(d.phrase, lang).trim())) continue;
-          known.add(norm(d.phrase, lang).trim());
-          const eq = Object.fromEntries(Object.entries(d.eq).filter(([l, v]) => l !== lang && typeof v === "string" && v.trim() && v.length <= 160));
-          data.entries.push({ lang, phrase: d.phrase.trim(), match: d.match.map((m) => m.trim()), meaning: d.meaning.trim(), eq, source: "daily", added: today });
-          added++;
-        }
+        const added = addEntries(lang, drafts);
         total += added;
         log("phrasebook_added", { lang, added, drafted: drafts.length });
-        index();
       } catch (err) {
         log("phrasebook_lang_failed", { lang, error: err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : String(err) });
       }
     }
     data.lastRun = new Date().toISOString();
-    mkdirSync(dirname(FILE()), { recursive: true });
-    await writeFile(FILE() + ".tmp", JSON.stringify(data));
-    await rename(FILE() + ".tmp", FILE());
+    await savePhrasebook();
     log("phrasebook_run", { added: total, size: phrasebookSize() });
   } finally {
     running = false;
@@ -251,15 +266,26 @@ export async function growPhrasebook(): Promise<number> {
 }
 
 /**
- * Runs the daily job about once a day while the server is up (checked hourly; first check 10
- * minutes after start). Off in tests and when there's no translator key.
+ * Runs the daily jobs about once a day while the server is up (checked hourly; first check 10
+ * minutes after start): the phrasebook, then the self-test (server/selftest.ts), one after the
+ * other. Off in tests, when there's no translator key, and with PHRASEBOOK_DAILY=off.
  */
 export function startPhrasebookSchedule() {
   if (process.env.NODE_ENV !== "production" || process.env.ANTHROPIC_BASE_URL || !process.env.ANTHROPIC_API_KEY || process.env.PHRASEBOOK_DAILY === "off") return;
-  const tick = () => {
-    const last = Date.parse(load().lastRun ?? "") || 0;
-    if (Date.now() - last > 23 * 3600_000) void growPhrasebook().catch((err) => log("phrasebook_failed", { error: String(err) }));
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const last = Date.parse(load().lastRun ?? "") || 0;
+      if (Date.now() - last > 23 * 3600_000) await growPhrasebook().catch((err) => log("phrasebook_failed", { error: String(err) }));
+      // Imported here: the self-test uses the translator, which uses this file.
+      const { runSelfTest, selfTestDue } = await import("./selftest");
+      if (selfTestDue()) await runSelfTest().catch((err) => log("selftest_failed", { error: String(err) }));
+    } finally {
+      busy = false;
+    }
   };
-  setTimeout(tick, 10 * 60_000);
-  setInterval(tick, 3600_000).unref();
+  setTimeout(() => void tick(), 10 * 60_000);
+  setInterval(() => void tick(), 3600_000).unref();
 }

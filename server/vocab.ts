@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { baseLang } from "../shared/lang";
+import { baseLang, langInfo } from "../shared/lang";
 import { soundsAlike } from "../shared/soundalike";
+import { hintTerms } from "./hints";
 import { dataFile } from "./store";
 import { slangTerms } from "./slang";
 
@@ -10,7 +11,12 @@ import { slangTerms } from "./slang";
  * (slang, characters, sport). Soniox allows ~10,000 characters; we stay well under.
  * https://docs.soniox.com/stt/concepts/context
  */
-export type SonioxContext = { general: { key: string; value: string }[]; terms: string[] };
+export type SonioxContext = {
+  general: { key: string; value: string }[];
+  /** Free background text (Soniox `context.text`): a short neutral description of the setting. */
+  text?: string;
+  terms: string[];
+};
 
 const ENGLISH: string[] = [
   // Australian
@@ -97,29 +103,100 @@ export function vocabExtra(): VocabExtra {
 /** Soniox allows ~10,000 characters of context; terms beyond this budget are left out. */
 const TERMS_BUDGET = 7000;
 
-export function sonioxContext(source: string, names: string[]): SonioxContext {
+/**
+ * Names and words a person's phone learned from their own conversations (lib/learned.ts), by base
+ * language. Sent with each call or In person session and held in memory only while it lasts.
+ * Only short, plain values get through: they go into speech-recognition context and prompts.
+ */
+export const LEARNED_LANGS = 4;
+export const LEARNED_PER_LANG = 40;
+export function cleanLearned(raw: unknown): Record<string, string[]> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const out: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, LEARNED_LANGS)) {
+    const lang = baseLang(k);
+    if (!lang || !Array.isArray(v)) continue;
+    const words = [...new Set(v.filter((w): w is string => typeof w === "string").map((w) => w.replace(/[\u0000-\u001f<>"]/g, "").trim().slice(0, 40)).filter(Boolean))].slice(0, LEARNED_PER_LANG);
+    if (words.length) out[lang] = words;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+export type ContextOptions = {
+  /** Words learned on the speaker's phone, by base language (see cleanLearned). */
+  learned?: Record<string, string[]>;
+  /** A call (one stream per speaker) or In person (one phone hearing two people face to face). */
+  setting?: "call" | "inperson";
+};
+
+/**
+ * `langs`: the languages this stream will hear. A call's stream hears one speaker (their
+ * language); In person's single stream hears both people, so it gets both languages' terms,
+ * sharing the budget fairly. Names of people come first, then for each language the words its
+ * phone learned, then the built-in lists.
+ */
+export function sonioxContext(langs: string | string[], names: string[], opts: ContextOptions = {}): SonioxContext {
   const people = [...new Set(names.map((n) => n.trim()).filter((n) => n && !/^[A-Z]$/.test(n)))].slice(0, 12);
-  const lang = baseLang(source) ?? "";
+  const codes = [...new Set((Array.isArray(langs) ? langs : [langs]).map((l) => baseLang(l) ?? "").filter(Boolean))];
   // A term that sounds like someone in the call loses to their name: "Esky" (a cooler box)
   // would otherwise pull an Australian saying "Ezgi" towards the wrong word.
   const nameWords = people.flatMap((n) => n.split(/\s+/));
-  const listed = [...new Set([...(BY_LANG[lang] ?? []), ...slangTerms(lang), ...(vocabExtra().terms?.[lang] ?? [])])].filter(
-    (t) => !nameWords.some((n) => t.split(/\s+/).some((w) => soundsAlike(w, n) && w.toLowerCase() !== n.toLowerCase())),
-  );
-  const all = [...people, ...listed];
+  const clashes = (t: string) => nameWords.some((n) => t.split(/\s+/).some((w) => soundsAlike(w, n) && w.toLowerCase() !== n.toLowerCase()));
+  const extra = vocabExtra().terms ?? {};
+  const lists = codes.map((lang) => {
+    const learned = opts.learned?.[lang] ?? [];
+    const listed = [...(BY_LANG[lang] ?? []), ...slangTerms(lang), ...(extra[lang] ?? []), ...hintTerms(lang)].filter((t) => !clashes(t));
+    return [...new Set([...learned, ...listed])];
+  });
+
   const terms: string[] = [];
+  const seen = new Set<string>();
   let size = 0;
-  for (const t of new Set(all)) {
-    if (size + t.length + 3 > TERMS_BUDGET) break;
+  const add = (t: string): boolean => {
+    const k = t.toLocaleLowerCase();
+    if (seen.has(k)) return true;
+    if (size + t.length + 3 > TERMS_BUDGET) return false;
+    seen.add(k);
     terms.push(t);
     size += t.length + 3;
+    return true;
+  };
+  for (const p of people) add(p);
+  // Each language its fair share first, then whatever room is left, one term from each in turn.
+  const share = (TERMS_BUDGET - size) / Math.max(1, lists.length);
+  const rest = lists.map((list) => {
+    let used = 0;
+    let i = 0;
+    for (; i < list.length; i++) {
+      if (used + list[i].length + 3 > share) break;
+      if (add(list[i])) used += list[i].length + 3;
+    }
+    return list.slice(i);
+  });
+  for (let more = true; more; ) {
+    more = false;
+    for (const r of rest) {
+      const t = r.shift();
+      if (t === undefined) continue;
+      more = true;
+      add(t);
+    }
   }
+
+  const langNames = codes.map((c) => langInfo(c).name);
+  const inperson = opts.setting === "inperson";
+  const two = inperson && langNames.length > 1;
   return {
     general: [
-      { key: "setting", value: "casual video call between friends, family or teammates" },
+      { key: "setting", value: inperson ? "face-to-face conversation between two people sharing one phone" : "casual video call between friends, family or teammates" },
       { key: "style", value: "everyday spoken language with slang" },
-      ...(people.length ? [{ key: "people in the call", value: people.join(", ") }] : []),
+      ...(two ? [{ key: "languages", value: langNames.join(" and ") }] : []),
+      ...(people.length ? [{ key: inperson ? "people in the conversation" : "people in the call", value: people.join(", ") }] : []),
     ],
+    // Background only: a fixed, neutral description, never words of the conversation.
+    text: inperson
+      ? `Two people talking face to face${two ? `, one in ${langNames[0]} and the other in ${langNames[1]}` : ""}, taking turns with short everyday sentences. They may mention people, places and things by name.`
+      : "A casual video call between people who know each other, in everyday spoken language. They may mention people, places and things by name.",
     terms,
   };
 }

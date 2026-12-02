@@ -329,6 +329,11 @@ export interface PipelineHost {
   callNames?(): string[];
   /** Names and words the people in the call saved on their Me page (a pet, a place, a nickname). */
   callWords?(): string[];
+  /**
+   * Names and words the speaker's own phone learned from their conversations, in `lang` (lib/learned.ts):
+   * extra recognition terms, and hints to the translator when one seems misheard.
+   */
+  learned?(lang: string): string[];
   speakerName?(): string;
   /** Names of the people in the call, so speech recognition spells them right. */
   names?(): string[];
@@ -573,6 +578,7 @@ export class SpeakerPipeline {
       profile: this.host.profile?.(),
       callNames: this.host.callNames?.(),
       callWords: this.host.callWords?.(),
+      learned: this.host.learned?.(this.speaks ?? ""),
       speakerName: this.host.speakerName?.(),
       // A long pasted message takes longer to translate than a typed sentence.
       signal: AbortSignal.timeout(TYPED_TIMEOUT_MS + text.length * 12),
@@ -603,7 +609,7 @@ export class SpeakerPipeline {
       source,
       target,
       ref: this.host.ref,
-      context: sonioxContext(source, this.host.names?.() ?? []),
+      context: sonioxContext(source, this.host.names?.() ?? [], { learned: { [source]: this.host.learned?.(source) ?? [] } }),
       ...(detect ? { hints: detect.hints, identify: true, mode: "auto" as const } : { mode: "strict" as const }),
     });
     this.stream = stream;
@@ -865,6 +871,7 @@ export class SpeakerPipeline {
           profile: this.host.profile?.(),
           callNames: this.host.callNames?.(),
           callWords: this.host.callWords?.(),
+          learned: this.host.learned?.(this.sourceTag(u) ?? ""),
           speakerName: this.host.speakerName?.(),
           signal: AbortSignal.timeout(phraseTimeout(phrase)),
         });
@@ -959,6 +966,7 @@ export class SpeakerPipeline {
       profile: this.host.profile?.(),
       callNames: this.host.callNames?.(),
       callWords: this.host.callWords?.(),
+      learned: this.host.learned?.(this.sourceTag(u) ?? ""),
       speakerName: this.host.speakerName?.(),
       signal: AbortSignal.timeout(STEADY_REFINE_MS + Math.min(2000, source.length * 10)),
     }).then((refined) => {
@@ -1075,6 +1083,7 @@ export class SpeakerPipeline {
           profile: this.host.profile?.(),
           callNames: this.host.callNames?.(),
           callWords: this.host.callWords?.(),
+          learned: this.host.learned?.(this.sourceTag(u) ?? ""),
           speakerName: this.host.speakerName?.(),
           signal: AbortSignal.timeout(PREVIEW_TIMEOUT_MS),
           onPartial: show,
@@ -1209,6 +1218,7 @@ export class SpeakerPipeline {
       profile: this.host.profile?.(),
       callNames: this.host.callNames?.(),
       callWords: this.host.callWords?.(),
+      learned: this.host.learned?.(this.sourceTag(u) ?? ""),
       speakerName: this.host.speakerName?.(),
       signal: abort.signal,
     }).then((refined) => {

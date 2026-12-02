@@ -9,6 +9,7 @@ import { getMicTrack } from "@/lib/media";
 import { onAppResume } from "@/lib/native";
 import { askMotion, watchHeld, type Held } from "@/lib/orientation";
 import { loadLang, noteSpoken } from "@/lib/prefs";
+import { learnedFor, learnedLanguages } from "@/lib/learned";
 import { loadProfile } from "@/lib/profile";
 import { loadRecent } from "@/lib/recent";
 import { RECOVERY_DAYS, closeTalk, keepsTalks, setKeepTalks, stashTalk, talkText, unfinishedInPerson, type SavedTalk } from "@/lib/saved";
@@ -395,7 +396,10 @@ class Session {
     ws.onopen = () => {
       const p = loadProfile();
       const { auto, known } = loadLang();
-      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], auto, known, resumed: this.resumed || undefined });
+      // Words this phone learned in each language (lib/learned.ts). Theirs not known yet: the
+      // languages I was heard speaking before, then the ones it learned most in, stand in.
+      const learned = learnedFor([this.mine, ...(this.theirs ? [this.theirs] : []), ...(known ?? []), ...learnedLanguages()]);
+      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], learned, auto, known, resumed: this.resumed || undefined });
     };
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
@@ -725,6 +729,21 @@ class Session {
     this.changed();
   }
 
+  /** Lines reported with "Not right?" (each once). */
+  reported = new Set<string>();
+  /**
+   * "Not right?" on a caption: the server saves that one line (what was said and its translation),
+   * as in calls. Its own copy if it still has the line; else the copy on this phone.
+   */
+  report(id: string): boolean {
+    const key = id.replace(/~s$/, "");
+    const line = this.log.get(key);
+    if (this.reported.has(key) || !line || !this.ws || this.ws !== this.readyWs) return false;
+    this.reported.add(key);
+    this.send({ t: "report", id: key, by: line.by, source: line.said.trim(), translation: line.read.trim() });
+    return true;
+  }
+
   end() {
     if (this.ended) return;
     this.ended = true;
@@ -948,6 +967,27 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   const theyTalk = !!s.ownThem && !s.ownThem.final;
   const iTalk = !!s.ownMe && !s.ownMe.final;
 
+  // "Not right?": a tap on a finished caption offers it, on that half, for a few seconds (as the
+  // transcript does in calls). A caption on my half is their words translated, and the other way round.
+  const [reporting, setReporting] = useState<ReportState | null>(null);
+  useEffect(() => {
+    if (!reporting) return;
+    const timer = setTimeout(() => setReporting(null), reporting.sent ? 1600 : 5000);
+    return () => clearTimeout(timer);
+  }, [reporting]);
+  const pick = (e: React.MouseEvent, half: "me" | "them") => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>(".cap.done[data-id]");
+    const id = el?.dataset.id;
+    if (!id) return;
+    const key = id.replace(/~s$/, "");
+    if (!s.log.get(key)?.said.trim()) return;
+    setReporting({ half, id: key, sent: s.reported.has(key) });
+  };
+  const sendReport = () => {
+    if (!reporting || reporting.sent) return;
+    if (s.report(reporting.id)) setReporting({ ...reporting, sent: true });
+  };
+
   return (
     <main
       className={`ip-live ${lay.side ? "side" : ""} ${flipped ? "flipped" : ""} ${lay.turn ? `turned turn${lay.turn}` : ""}`}
@@ -995,13 +1035,14 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
           </button>
           {iTalk ? <span className="ip-talking">{tt("ipTalking")}</span> : null}
         </div>
-        <div className="ip-caps">
+        <div className="ip-caps" onClick={(e) => pick(e, "them")}>
           {note && <p className="ip-note" role="status">{tt(note)}</p>}
           {s.forThem.length ? (
             <CaptionBox captions={s.forThem} names={null} lang={s.theirs ?? undefined} speaking={iTalk} tr={tt} />
           ) : (
             <p className="ip-empty">{tt("ipThemHint")}</p>
           )}
+          {reporting?.half === "them" && <ReportPill state={reporting} tr={tt} onReport={sendReport} />}
         </div>
         <OwnHistory session={s} who="them" label={tt("ipYouSaid")} latest={tt("ownLatest")} />
         {picking === "them" && (
@@ -1050,13 +1091,14 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
           </button>
           {theyTalk ? <span className="ip-talking">{t("ipTalking")}</span> : s.status !== "ok" ? <span className="ip-status">{t(s.status === "paused" ? "captionsPaused" : "captionsUnavailable")}</span> : null}
         </div>
-        <div className="ip-caps">
+        <div className="ip-caps" onClick={(e) => pick(e, "me")}>
           {note && <p className="ip-note" role="status">{t(note)}</p>}
           {s.forMe.length ? (
             <CaptionBox captions={s.forMe} names={null} lang={s.mine} speaking={theyTalk} />
           ) : (
             <p className="ip-empty">{s.theirs ? t("ipStartTalking") : t("ipListening")}</p>
           )}
+          {reporting?.half === "me" && <ReportPill state={reporting} tr={t} onReport={sendReport} />}
         </div>
         <OwnHistory session={s} who="me" label={t("ipYouSaid")} latest={t("ownLatest")} />
         {picking === "me" && (
@@ -1073,6 +1115,24 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
         )}
       </section>
     </main>
+  );
+}
+
+type ReportState = { half: "me" | "them"; id: string; sent: boolean };
+
+/** "Not right?" for the caption just tapped, in that half's language; "Thanks, sent" once sent. */
+function ReportPill({ state, tr, onReport }: { state: ReportState; tr: (key: StringKey) => string; onReport: () => void }) {
+  return (
+    <button
+      className={`ip-report ${state.sent ? "done" : ""}`}
+      disabled={state.sent}
+      onClick={(e) => {
+        e.stopPropagation();
+        onReport();
+      }}
+    >
+      {state.sent ? tr("reportThanks") : tr("reportWrong")}
+    </button>
   );
 }
 

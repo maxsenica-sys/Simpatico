@@ -12,6 +12,7 @@ import { forgetPush, notifyEnabled, pushPermission, setNotify as setNotifyPush }
 import { detectEnv } from "@/lib/env";
 import { loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
+import { clearLearned, loadLearned, removeWord, saveLearned, score, type LearnedStore } from "@/lib/learned";
 import { MAX_WORDS, TOPICS, clearProfile, countries, loadProfile, readTransfer, saveProfile, transferLink, type Profile, type Transfer } from "@/lib/profile";
 import { autoDetect, langFromChoice, setAutoDetect, withDetect } from "@/lib/prefs";
 import { baseLang } from "@/shared/lang";
@@ -21,6 +22,40 @@ import { useLang } from "./LangRoot";
 import { ShareLink } from "./ShareLink";
 
 const SORTED = [...LANGUAGES].sort((a, b) => a.native.localeCompare(b.native));
+
+/**
+ * "Learned from your conversations" (lib/learned.ts): names and unusual words this phone picked up,
+ * most used first, each removable; Clear forgets them all. Nothing shows until there are some.
+ */
+function LearnedWords({ store, onChange, onClear }: { store: LearnedStore; onChange: (s: LearnedStore) => void; onClear: () => void }) {
+  const t = useT();
+  const now = Date.now();
+  const langs = Object.keys(store.langs);
+  const all = Object.entries(store.langs)
+    .flatMap(([lang, list]) => list.map((x) => ({ lang, w: x.w, s: score(x, now) })))
+    .sort((a, b) => b.s - a.s);
+  if (!all.length) return null;
+  return (
+    <div className="learned">
+      <h3>{t("learnedTitle")}</h3>
+      <p className="muted small">{t("learnedHint")}</p>
+      <ul className="chips">
+        {all.map((x) => (
+          <li key={`${x.lang}:${x.w}`} className="chip" lang={x.lang}>
+            {x.w}
+            {langs.length > 1 && <small className="chip-lang">{x.lang}</small>}
+            <button aria-label={`${t("remove")} ${x.w}`} onClick={() => onChange(removeWord(store, x.lang, x.w))}>
+              ×
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button className="btn small" onClick={onClear}>
+        {t("learnedClear")}
+      </button>
+    </div>
+  );
+}
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -45,6 +80,8 @@ export function ProfileScreen() {
     }
   }, []);
   const [p, setP] = useState<Profile | null>(null);
+  const [learned, setLearned] = useState<LearnedStore | null>(null);
+  useEffect(() => setLearned(loadLearned()), []);
   const [prefs, setPrefs] = useState<CaptionPrefs | null>(null);
   const [word, setWord] = useState("");
   const [saved, setSaved] = useState(false);
@@ -354,6 +391,7 @@ export function ProfileScreen() {
             {t("add")}
           </button>
         </div>
+        {learned && <LearnedWords store={learned} onChange={(next) => (setLearned(next), saveLearned(next))} onClear={() => (clearLearned(), setLearned(loadLearned()))} />}
       </section>
 
       <section className="pcard">

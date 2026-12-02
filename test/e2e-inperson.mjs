@@ -4,6 +4,7 @@
 // by side, each turned to face its end, controls along the top). Flip and End.
 // Usage: BASE=http://localhost:3000 node test/e2e-inperson.mjs (server wired to test/mock-soniox.ts,
 // whose second, fourth… sentences are "Spanish" when language identification is on)
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -97,6 +98,35 @@ try {
   step("Text keeps well clear of the screen edges (28 px), in a panel on each half");
   const edges = await page.evaluate(() => [...document.querySelectorAll(".ip-caps")].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(innerWidth - r.right)]; }));
   if (edges.some(([l, r]) => l < 28 || r < 28)) throw new Error("caption panels too close to the edges: " + JSON.stringify(edges));
+
+  step("Not right?: tapping a finished caption offers it on that half (in that half's language); tapping it sends the line");
+  // The server's reports (a local server keeps them in ./data, unless DATA_DIR says otherwise).
+  const reportsFile = process.env.REPORTS_FILE ?? fileURLToPath(new URL("../data/reports.jsonl", import.meta.url));
+  const reportCount = () => (existsSync(reportsFile) ? readFileSync(reportsFile, "utf8").trim().split("\n").filter(Boolean).length : 0);
+  const reportsBefore = reportCount();
+  await page.locator(".ip-half.me .cap.done").first().waitFor({ timeout: 20000 });
+  await page.locator(".ip-half.me .cap.done").last().click();
+  const pill = page.locator(".ip-half.me .ip-report");
+  await pill.waitFor({ timeout: 3000 });
+  if ((await pill.textContent()) !== "Not right?") throw new Error("my half should offer 'Not right?', got " + (await pill.textContent()));
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: out("inperson-2b-not-right.png") });
+  await pill.click();
+  await page.waitForFunction(() => document.querySelector(".ip-half.me .ip-report")?.textContent === "Thanks, sent", null, { timeout: 3000 });
+  for (let i = 0; i < 20 && reportCount() === reportsBefore; i++) await page.waitForTimeout(150);
+  if (existsSync(reportsFile) || reportsBefore) {
+    const last = JSON.parse(readFileSync(reportsFile, "utf8").trim().split("\n").at(-1));
+    console.log("  reported:", JSON.stringify({ from: last.from, to: last.to, kind: last.kind }));
+    if (reportCount() !== reportsBefore + 1 || last.kind !== "inperson" || !last.source || !last.translation) throw new Error("the reported line should be saved once, with both languages");
+  } else console.log("  (reports file not found here: checked on screen only)");
+  await page.locator(".ip-half.me .ip-report").waitFor({ state: "detached", timeout: 4000 });
+  await page.locator(".ip-half.them .cap.done").last().click();
+  await page.locator(".ip-half.them .ip-report").waitFor({ timeout: 3000 });
+  const theirPill = await page.locator(".ip-half.them .ip-report").textContent();
+  if (theirPill === "Not right?") throw new Error("their half should offer it in their language (Spanish), got " + theirPill);
+  console.log("  their half offers:", theirPill);
+  await page.waitForTimeout(5300);
+  if (await page.locator(".ip-report").count()) throw new Error("an unused 'Not right?' should go away by itself");
 
   step("Their language button: the list opens on their half, in their language; pick Türkçe");
   await page.locator(".ip-half.them .ip-lang").click();
@@ -296,6 +326,33 @@ try {
   if (!both) throw new Error("a saved line should carry both languages");
   await sheet.getByRole("button", { name: "Delete", exact: true }).click();
   await page.locator(".talk-row").waitFor({ state: "detached", timeout: 5000 });
+
+  step("Learned from your conversations: the phone learned from the one that ended (on the phone); the Me page lists the words, × removes one, Clear forgets them");
+  const learnedRaw = await page.evaluate(() => JSON.parse(localStorage.getItem("talk.learned.v1") ?? "null"));
+  if (!learnedRaw?.talks?.some((t) => /^ip-/.test(t.id))) throw new Error("the ended conversation should have been learned from, on the phone");
+  // The mock's lines are ordinary words echoed back (nothing to learn): give it some, as if learned.
+  await page.evaluate(() => {
+    const now = Date.now();
+    const s = JSON.parse(localStorage.getItem("talk.learned.v1"));
+    s.langs = { en: [{ w: "Bondi", n: 3, last: now }, { w: "Ezgi", n: 1, last: now }], tr: [{ w: "Kadıköy", n: 2, last: now }] };
+    localStorage.setItem("talk.learned.v1", JSON.stringify(s));
+  });
+  await page.reload();
+  await page.locator("details.pgroup summary", { hasText: "Names, words and topics" }).click();
+  const learnedBox = page.locator(".learned");
+  await learnedBox.getByText("Learned from your conversations").waitFor({ timeout: 5000 });
+  const chips = async () => (await learnedBox.locator(".chip").allTextContents()).map((c) => c.replace(/×$/, ""));
+  console.log("  learned:", (await chips()).join(", "));
+  if ((await learnedBox.locator(".chip").count()) !== 3) throw new Error("all three learned words should be listed");
+  if (!/^Bondi/.test((await chips())[0])) throw new Error("the most used word should come first");
+  await page.screenshot({ path: out("inperson-learned.png") });
+  await learnedBox.getByRole("button", { name: "Remove Ezgi" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".learned .chip").length === 2);
+  const afterRemove = await page.evaluate(() => JSON.parse(localStorage.getItem("talk.learned.v1")));
+  if (afterRemove.langs.en.some((x) => x.w === "Ezgi") || !afterRemove.ignored.en.includes("ezgi")) throw new Error("a removed word should be gone and not learned again");
+  await learnedBox.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.locator(".learned").waitFor({ state: "detached", timeout: 3000 });
+  if (await page.evaluate(() => localStorage.getItem("talk.learned.v1"))) throw new Error("Clear should forget everything learned");
 
   step("Rotation locked (the screen never turns): the motion sensor leads, six times round; lying flat keeps the layout; the button works both ways");
   {

@@ -80,7 +80,13 @@ export type Topic = "sport" | "family" | "work" | "school" | "travel" | "food" |
  * Optional "Me" profile sent with a call (kept on the phone; the server holds it in memory for
  * the call only): where you're from (accent, slang), names and words you use, usual topics.
  */
-export type SpeakerProfile = { from?: string; words?: string[]; topics?: Topic[] };
+export type SpeakerProfile = {
+  from?: string;
+  words?: string[];
+  topics?: Topic[];
+  /** Names and words this phone learned from its own conversations (lib/learned.ts), by base language. */
+  learned?: Record<string, string[]>;
+};
 
 /** Stages of a caption line, in the order they can occur. */
 export type CaptionStage =
@@ -117,9 +123,15 @@ export type ServerMsg =
 export type InPersonClientMsg =
   /** `auto`, `known`: "Detect my language automatically" and the languages I was heard speaking before (see ParticipantLang).
    *  `resumed`: the same conversation carrying on (after the app was away, or the page was lost). */
-  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[]; auto?: boolean; known?: string[]; resumed?: boolean }
+  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[]; learned?: Record<string, string[]>; auto?: boolean; known?: string[]; resumed?: boolean }
   /** Is this connection still alive? (iOS can leave a dead one looking open after the app was away.) */
   | { t: "ping" }
+  /**
+   * "Not right?" on a caption: `id` is the line (the server still has it in memory, as in calls).
+   * A line from before a reconnection is gone from the server: then the phone's copy of what was
+   * said (`source`) and what was shown (`translation`) is used, and `by` says whose words they were.
+   */
+  | { t: "report"; id: string; by?: "me" | "them"; source?: string; translation?: string }
   /** Their language, picked after starting (or corrected). */
   | { t: "theirs"; lang: string }
   /** My language, changed during the conversation. */

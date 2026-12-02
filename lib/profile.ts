@@ -1,6 +1,7 @@
 "use client";
 import type { Gender, SpeakerProfile, Topic } from "@/shared/protocol";
 import { baseLang, type ParticipantLang } from "@/shared/lang";
+import { learnedFor } from "./learned";
 
 /**
  * "Me": who you are, kept only on this phone (no account). It fills the join screen and is
@@ -60,13 +61,16 @@ export function saveProfile(p: Profile) {
 
 /** Wipe what this phone knows about you. Your call link is kept unless you ask for a new one. */
 export function clearProfile(newLink = false) {
-  for (const k of [NAME_KEY, GENDER_KEY, KEY, "talk.captions.v1", "talk.selfCorner", "talk.recent.v1", "talk.photo", "talk.autolang.v1", "talk.knownlangs.v1"]) set(k, null);
+  for (const k of [NAME_KEY, GENDER_KEY, KEY, "talk.captions.v1", "talk.selfCorner", "talk.recent.v1", "talk.photo", "talk.autolang.v1", "talk.knownlangs.v1", "talk.learned.v1"]) set(k, null);
   if (newLink) set(MY_LINK_KEY, null);
 }
 
-/** What goes to the server with a call (no name or gender: those are sent separately). */
-export function speakerProfile(p: Profile): SpeakerProfile {
-  return { from: p.from ?? undefined, words: p.words.length ? p.words : undefined, topics: p.topics.length ? p.topics : undefined };
+/**
+ * What goes to the server with a call (no name or gender: those are sent separately). `langs`:
+ * the languages you may speak in it, for the words this phone learned in them (lib/learned.ts).
+ */
+export function speakerProfile(p: Profile, langs: string[] = []): SpeakerProfile {
+  return { from: p.from ?? undefined, words: p.words.length ? p.words : undefined, topics: p.topics.length ? p.topics : undefined, learned: learnedFor(langs) };
 }
 
 /** Your language with your region: English + from Australia = "en-AU" (slang and accent). */

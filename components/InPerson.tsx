@@ -753,8 +753,10 @@ const session = { current: null as Session | null };
  *   and the layout is drawn turned a quarter round to match. "Locked" is known once the phone has
  *   been held sideways for a while without the screen turning (and dropped as soon as the screen
  *   turns by itself).
- * - The button switches to the other layout whichever way the phone is held; it holds until the
- *   phone is next turned, then the phone leads again.
+ * - The button switches to the other layout whichever way the phone is held, and it STAYS there,
+ *   however the phone is turned or tilted, until the button is pressed again. Choosing what the
+ *   phone would show anyway hands the layout back to the phone. (The sensor used to cancel the
+ *   choice on its next reading, so Side by side sometimes snapped back.)
  * `turn`: the quarter turns (0, 90, 270) the layout is drawn at, to fit the screen as it is.
  */
 function useLayout() {
@@ -779,7 +781,6 @@ function useLayout() {
         // The screen turned by itself: rotation is free, and the phone leads again.
         screenTurned.current = true;
         setLocked(false);
-        setOverride(null);
         if (land && (a === 90 || a === 270)) calibrate.current?.(a);
       }
       lastLand = land;
@@ -797,11 +798,7 @@ function useLayout() {
   }, []);
   // How the phone is held (motion sensor), where the browser gives it.
   useEffect(() => {
-    const w = watchHeld((h, dir) => {
-      setHeld({ held: h, dir });
-      // Turned by hand: the phone leads again.
-      setOverride(null);
-    });
+    const w = watchHeld((h, dir) => setHeld({ held: h, dir }));
     calibrate.current = w.calibrate;
     return w.stop;
   }, []);
@@ -830,7 +827,9 @@ function useLayout() {
     vp,
     toggle: () => {
       askMotion();
-      setOverride(!side);
+      const next = !side;
+      // What the phone would show anyway: the phone leads again. Otherwise the choice stays.
+      setOverride(next === auto ? null : next);
     },
   };
 }

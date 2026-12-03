@@ -45,7 +45,8 @@ export type SignalData =
   | ({ kind: "status" } & PeerStatus);
 
 export type ClientMsg =
-  | { t: "join"; room: string; peerId: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile }
+  /** `device`: the id this phone made up for itself (free minutes are counted per phone, for whoever starts the call). */
+  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile }
   /** Ask one peer (or every peer) to send a fresh offer: our connection to them is gone. */
   | { t: "need-offer"; to?: string }
   | { t: "signal"; to: string; data: SignalData }
@@ -117,13 +118,16 @@ export type ServerMsg =
   | { t: "captions"; state: CaptionState; side: "theirs" | "mine"; from?: string }
   /** Someone's speech is being captioned right now (sent to everyone, the speaker included). */
   | { t: "speaking"; peer: string; on: boolean }
-  | { t: "error"; code: "room-not-found" | "room-full" | "bad-request" | "unavailable" };
+  /** Free minutes: "out" — used up, this conversation may finish; "stop" — it has ended. */
+  | { t: "usage"; state: "out" | "stop" }
+  /** "limit": the free minutes of the one starting the call are used up (see server/usage.ts). */
+  | { t: "error"; code: "room-not-found" | "room-full" | "bad-request" | "unavailable" | "limit" };
 
 /** In person (one phone, two people): the phone to the server. Audio goes as binary frames. */
 export type InPersonClientMsg =
   /** `auto`, `known`: "Detect my language automatically" and the languages I was heard speaking before (see ParticipantLang).
    *  `resumed`: the same conversation carrying on (after the app was away, or the page was lost). */
-  | { t: "start"; mine: string; theirs: string | null; names?: string[]; words?: string[]; learned?: Record<string, string[]>; auto?: boolean; known?: string[]; resumed?: boolean }
+  | { t: "start"; device?: string; mine: string; theirs: string | null; names?: string[]; words?: string[]; learned?: Record<string, string[]>; auto?: boolean; known?: string[]; resumed?: boolean }
   /** Is this connection still alive? (iOS can leave a dead one looking open after the app was away.) */
   | { t: "ping" }
   /**
@@ -155,7 +159,8 @@ export type InPersonServerMsg =
    * note (say it again, a little slower).
    */
   | { t: "missed"; why: "heard" | "untranslated"; by?: "me" | "them" }
-  | { t: "error"; code: "bad-request" | "unavailable" };
+  | { t: "usage"; state: "out" | "stop" }
+  | { t: "error"; code: "bad-request" | "unavailable" | "limit" };
 
 /** The longest message you can type or paste into a call's chat (about what Instagram allows in a direct message). */
 export const TYPED_MAX = 1000;

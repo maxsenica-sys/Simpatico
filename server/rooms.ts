@@ -1,4 +1,5 @@
 import { randomInt } from "node:crypto";
+import { mayStart, useSeconds } from "./usage";
 import type { WebSocket } from "ws";
 import { baseLang, sameLanguage, type ParticipantLang } from "../shared/lang";
 import type { CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfile, Topic } from "../shared/protocol";
@@ -84,9 +85,44 @@ export type Room = {
   lastFloor: { level: number; at: number } | null;
   /** For the development dashboard: one summary line per call, written when the room closes. */
   stats: { startedAt: number | null; peak: number; people: Set<string>; langs: Set<string>; captionSeconds: number; devices: Set<string> };
+  /** Free minutes: the phone of whoever started the call (they use the minutes; guests are free). */
+  host?: { device?: string; peerId: string; outAt: { at: number | null }; state: "ok" | "out" | "stop" };
 };
 
 const rooms = new Map<string, Room>();
+
+/**
+ * Free minutes for calls: every 15 s, a call with two or more people connected uses 15 s of the
+ * starter's minutes. Out of minutes, the starter is told the call may finish; GRACE_MINUTES later
+ * the call ends for everyone with a plain message (see server/usage.ts).
+ */
+const USAGE_TICK_MS = 15_000;
+setInterval(() => {
+  for (const room of rooms.values()) {
+    const h = room.host;
+    if (!h?.device || h.state === "stop") continue;
+    const connected = [...room.peers.values()].filter((p) => p.ws).length;
+    if (connected < 2) continue;
+    const state = useSeconds(h.device, USAGE_TICK_MS / 1000, h.outAt);
+    if (state === h.state) continue;
+    h.state = state;
+    log("usage_" + state, { room: room.code });
+    if (state === "out") send(room.peers.get(h.peerId)?.ws, { t: "usage", state: "out" });
+    else if (state === "stop") {
+      broadcast(room, { t: "usage", state: "stop" });
+      destroyRoom(room, "limit");
+    }
+  }
+}, USAGE_TICK_MS).unref();
+
+/** Whoever joins an empty call first started it: their phone's free minutes are used (null: out of minutes). */
+export function claimHost(room: Room, peerId: string, device: string | undefined): boolean {
+  if (room.host && room.peers.size > 0) return true;
+  if (room.host?.peerId === peerId) return true;
+  if (device && !mayStart(device)) return false;
+  room.host = { device, peerId, outAt: { at: null }, state: "ok" };
+  return true;
+}
 const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 export function send(ws: WebSocket | null | undefined, msg: ServerMsg) {

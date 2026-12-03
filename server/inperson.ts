@@ -1,4 +1,7 @@
 import type { WebSocket } from "ws";
+import { mayStart, useSeconds, validDevice } from "./usage";
+/** How often a running conversation uses its free minutes. */
+const USAGE_TICK_MS = 15_000;
 import { baseLang, langInfo, sanitizeLang } from "../shared/lang";
 import type { InPersonClientMsg, InPersonServerMsg } from "../shared/protocol";
 import { log } from "./log";
@@ -338,6 +341,11 @@ export class InPersonSession {
       const mine = typeof msg.mine === "string" && baseLang(msg.mine) ? msg.mine : null;
       if (!mine) return this.send({ t: "error", code: "bad-request" });
       if (!sonioxConfigured()) return this.send({ t: "error", code: "unavailable" });
+      // Free minutes: the phone's owner uses them (a carried-on conversation isn't stopped at the door).
+      const dev = validDevice(msg.device) ? msg.device : undefined;
+      if (!this.device_ && !msg.resumed && !mayStart(dev)) return this.send({ t: "error", code: "limit" });
+      this.device_ ??= dev;
+      this.meter ??= setInterval(() => this.useMinutes(), USAGE_TICK_MS);
       this.mine = mine;
       this.names = Array.isArray(msg.names) ? msg.names.filter((x) => typeof x === "string").slice(0, 4).map((x) => x.slice(0, 40)) : [];
       this.words = Array.isArray(msg.words) ? msg.words.filter((x) => typeof x === "string").slice(0, 30).map((x) => x.slice(0, 40)) : [];
@@ -431,7 +439,7 @@ export class InPersonSession {
 
   /** `db`: the frame's level in dBFS (the phone's byte 0, less 120), when known. */
   audio(chunk: Buffer, db?: number) {
-    if (!this.mine || !sonioxConfigured()) return;
+    if (!this.mine || !sonioxConfigured() || this.usage === "stop") return;
     if (!this.stream) this.open();
     if (!this.stream) return; // Soniox refused us (key, credit): not again for every chunk of audio
     this.stream.sendAudio(chunk);
@@ -660,8 +668,27 @@ export class InPersonSession {
     this.them.flush();
   }
 
+  /** The phone whose free minutes this uses; the meter; out of minutes (see server/usage.ts). */
+  private device_: string | undefined;
+  private meter: NodeJS.Timeout | null = null;
+  private outAt = { at: null as number | null };
+  private usage: "ok" | "out" | "stop" = "ok";
+  private useMinutes() {
+    // Only while the speech recognition is running (what costs): a phone left quiet uses nothing.
+    if (!this.stream || this.usage === "stop") return;
+    const state = useSeconds(this.device_, USAGE_TICK_MS / 1000, this.outAt);
+    if (state === this.usage) return;
+    this.usage = state;
+    if (state === "ok") return;
+    log("usage_" + state, { ref: "inperson" });
+    this.send({ t: "usage", state });
+    if (state === "stop") this.stop("limit");
+  }
+
   close(why: string) {
     this.closed = true;
+    if (this.meter) clearInterval(this.meter);
+    this.meter = null;
     for (const s of [...this.ending]) this.forget(s);
     this.stop(why);
     this.me.stop();

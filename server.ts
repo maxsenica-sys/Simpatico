@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { allowance, unlock, validDevice } from "./server/usage";
 import { parse } from "node:url";
 import next from "next";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -19,7 +20,7 @@ import { append, device } from "./server/store";
 const CONN_EVENTS = new Set(["ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
 import { log } from "./server/log";
 import { refineConfigured } from "./server/refine";
-import { broadcast, catchUp, createRoom, disconnect, ensureRoom, info, others, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
+import { broadcast, catchUp, claimHost, createRoom, disconnect, ensureRoom, info, others, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
 import { sonioxConfigured } from "./server/soniox";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -66,6 +67,12 @@ const server = createServer((req, res) => {
   if (path === "/api/waiting" && req.method === "GET") return presence(typeof url.query.codes === "string" ? url.query.codes : "", res);
   if (path === "/api/push/subscribe" && req.method === "POST") return void pushSubscribe(req, res);
   if (path === "/api/push/unsubscribe" && req.method === "POST") return void pushUnsubscribe(req, res);
+  if (path === "/api/usage" && req.method === "GET") {
+    const id = url.query.device;
+    if (!validDevice(id)) return json(res, 400, { error: "bad-request" });
+    return json(res, 200, allowance(id));
+  }
+  if (path === "/api/unlock" && req.method === "POST") return void unlockRoute(req, res);
   if (path === "/api/rooms" && req.method === "POST") {
     const kind = url.query.kind === "group" ? "group" : "pair";
     const room = createRoom(kind);
@@ -196,6 +203,8 @@ wss.on("connection", (ws, req) => {
       if (!room) return send(ws, { t: "error", code: "room-not-found" });
       // Blocked from this call card or private room: told only that the person isn't available.
       if (isBlocked(room.code, msg.peerId)) return send(ws, { t: "error", code: "unavailable" });
+      // Starting the call (first in): it uses this phone's free minutes, if it has any left.
+      if (!claimHost(room, msg.peerId, validDevice(msg.device) ? msg.device : undefined)) return send(ws, { t: "error", code: "limit" });
       const result = seat(room, msg.peerId, lang, ws, { name: msg.name, inRoom: msg.inRoom, device: devName, captionStyle: msg.captionStyle, gender: msg.gender, profile: msg.profile });
       if (result === "room-full") return send(ws, { t: "error", code: "room-full" });
       peer = result.peer;
@@ -350,4 +359,19 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
     if (on.length) here[code] = on;
   }
   return json(res, 200, { waiting, active: here });
+}
+
+/** The owner's code (or later a promo code): this phone has no free-minute limit. */
+async function unlockRoute(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  let body = "";
+  for await (const c of req) {
+    body += c;
+    if (body.length > 2000) return json(res, 413, { error: "too-large" });
+  }
+  let b: { device?: unknown; code?: unknown } = {};
+  try {
+    b = JSON.parse(body || "{}");
+  } catch {}
+  if (!validDevice(b.device) || typeof b.code !== "string" || b.code.length > 100) return json(res, 400, { error: "bad-request" });
+  return json(res, unlock(b.device, b.code.trim()) ? 200 : 403, { ok: true });
 }

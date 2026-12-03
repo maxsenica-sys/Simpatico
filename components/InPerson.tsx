@@ -21,6 +21,8 @@ import { LANGUAGES } from "@/shared/languages";
 import type { CaptionState, InPersonClientMsg, InPersonServerMsg } from "@/shared/protocol";
 import { CaptionBox } from "./CaptionBox";
 import { KeepSign } from "./KeepSign";
+import { FreeLine, LimitNotice } from "./FreeMinutes";
+import { deviceId } from "@/lib/usage";
 import { LanguageLine } from "./LanguageLine";
 import { Logo } from "./Logo";
 import { AudioOutbox } from "@/lib/outbox";
@@ -59,7 +61,7 @@ export function InPerson() {
   const [theirs, setTheirs] = useState<string | null>(null);
   const [detect, setDetect] = useState(true);
   const [phase, setPhase] = useState<"setup" | "starting" | "live">("setup");
-  const [error, setError] = useState<"mic" | "unavailable" | null>(null);
+  const [error, setError] = useState<"mic" | "unavailable" | "limit" | null>(null);
 
   // The languages of people you talk to (Recent) come first, then the most common ones.
   const [known, setKnown] = useState<string[]>([]);
@@ -178,7 +180,7 @@ export function InPerson() {
         </div>
         {error && (
           <p className="field-error" role="alert">
-            {t(error === "mic" ? "ipMicBlocked" : "ipUnavailable")}
+            {error === "limit" ? t("limitTitle") : t(error === "mic" ? "ipMicBlocked" : "ipUnavailable")}
           </p>
         )}
         <button
@@ -189,6 +191,7 @@ export function InPerson() {
           {phase === "starting" ? t("starting") : t("ipStart")}
         </button>
         <KeepSign />
+        <FreeLine />
         <LanguageLine />
       </main>
     );
@@ -259,6 +262,8 @@ class Session {
   ownMe: Own = null;
   ownThem: Own = null;
   status: CaptionState = "ok";
+  /** Free minutes: "out" — used up, this conversation may finish; "stop" — it has ended. */
+  usage: "out" | "stop" | null = null;
   /** Something said wasn't caught or translated (the server says so): a short note on screen. */
   notice: { why: "heard" | "untranslated"; at: number } | null = null;
   /** Everything said, in order, in both languages: so it can be saved when the conversation ends. */
@@ -349,15 +354,15 @@ class Session {
   private lastSpeechAt = 0;
 
   /** The first connection, while Start waits for it. */
-  private first: ((r: "unavailable" | null) => void) | null = null;
-  private settleFirst(r: "unavailable" | null) {
+  private first: ((r: "unavailable" | "limit" | null) => void) | null = null;
+  private settleFirst(r: "unavailable" | "limit" | null) {
     const f = this.first;
     this.first = null;
     f?.(r);
   }
 
   /** Inside the Start tap (iOS only lets audio start from a tap). Null when it's running. */
-  async start(): Promise<"mic" | "unavailable" | null> {
+  async start(): Promise<"mic" | "unavailable" | "limit" | null> {
     try {
       this.track = await getTableMicTrack();
     } catch {
@@ -371,7 +376,7 @@ class Session {
       return "mic";
     }
     this.awake.on();
-    const r = await new Promise<"unavailable" | null>((resolve) => {
+    const r = await new Promise<"unavailable" | "limit" | null>((resolve) => {
       this.first = resolve;
       this.connect();
     });
@@ -410,7 +415,7 @@ class Session {
       // Words this phone learned in each language (lib/learned.ts). Theirs not known yet: the
       // languages I was heard speaking before, then the ones it learned most in, stand in.
       const learned = learnedFor([this.mine, ...(this.theirs ? [this.theirs] : []), ...(known ?? []), ...learnedLanguages()]);
-      this.send({ t: "start", mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], learned, auto, known, resumed: this.resumed || undefined });
+      this.send({ t: "start", device: deviceId(), mine: this.mine, theirs: this.theirs, names: p.name ? [p.name] : [], words: p.words ?? [], learned, auto, known, resumed: this.resumed || undefined });
     };
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
@@ -445,7 +450,9 @@ class Session {
         // Learn straight away whether this server answers pings.
         if (!this.pongs) this.ping();
       } else if (m.t === "error") {
-        this.settleFirst("unavailable");
+        this.settleFirst(m.code === "limit" ? "limit" : "unavailable");
+      } else if (m.t === "usage") {
+        this.usage = m.state;
       } else if (m.t === "lang") this.theirs = m.theirs;
       else if (m.t === "status") this.status = m.state;
       else if (m.t === "cap") {
@@ -1007,6 +1014,13 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
       style={{ ["--cap-size" as string]: SIZES[size], ...turnedStyle(flipped && !lay.side && lay.turn ? ((lay.turn === 90 ? 270 : 90) as 90 | 270) : lay.turn, lay.side, lay.vp) }}
     >
       {!done && <Recovery session={s} onEnd={finish} />}
+      {/* Free minutes used up: this conversation may finish (a quiet note), then it ends. */}
+      {s.usage === "out" && !done && <p className="ip-free-out" role="status">{t("freeOut")}</p>}
+      {s.usage === "stop" && !done && (
+        <div className="ip-end">
+          <LimitNotice onBack={finish} />
+        </div>
+      )}
       {done && (
         <div className="ip-end" role="dialog" aria-modal="true" aria-label={t("talkEnded")}>
           <div className="ip-end-card">

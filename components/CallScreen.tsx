@@ -1,5 +1,6 @@
 "use client";
 import { RECOVERY_DAYS, callTalkId, getTalk, keepsTalks, mergeLines, setKeepTalks, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
+import { LimitNotice } from "./FreeMinutes";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { worst, type CallController, type CallState, type Participant } from "@/lib/call";
@@ -287,6 +288,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
     });
 
   if (s.phase === "ended") return <EndScreen call={call} s={s} onSave={save} onRejoin={onRejoin}  onKeep={() => stash(false)} storeFailed={storeFailed} />;
+  if (s.phase === "limit")
+    return <LimitNotice />;
   if (s.phase === "unavailable")
     return (
       <Notice title={t("personUnavailable")}>
@@ -375,6 +378,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
   const banners: { key: string; text: string; tone: "warn" | "info"; actions?: ReactNode }[] = [];
   if (connected) {
     for (const p of s.problems) {
+      if (p === "free-out") banners.push({ key: p, tone: "info", text: t("freeOut") });
       if (p === "weak-network")
         banners.push({
           key: p,

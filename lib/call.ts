@@ -1,5 +1,6 @@
 "use client";
 import { AudioOutbox } from "./outbox";
+import { deviceId } from "./usage";
 import type { ParticipantLang } from "@/shared/lang";
 import { validPhoto } from "./photo";
 import { validKey } from "./pair";
@@ -21,7 +22,8 @@ export type Phase =
   | "gone" // room expired / not found
   | "full"
   | "replaced"
-  | "unavailable"; // blocked by the person whose call card / room this is
+  | "unavailable" // blocked by the person whose call card / room this is
+  | "limit"; // the free minutes of the one who started the call are used up
 
 export type Caption = { id: string; from: string; text: string; tail?: string; stage: CaptionStage; updatedAt: number; doneAt: number | null };
 /** A photo or video in the messages. `progress` (0–1) while it's still being sent. */
@@ -38,7 +40,8 @@ export type Problem =
   | "camera-failed" // couldn't (re)start my camera
   | "camera-blocked" // the phone won't let us use the camera (permission refused)
   | "mic-blocked" // the phone won't let us use the microphone (permission refused)
-  | "weak-network"; // suggest audio only
+  | "weak-network" // suggest audio only
+  | "free-out"; // I started this call and my free minutes are used up: it may finish
 
 export type Participant = PeerInfo & {
   stream: MediaStream | null;
@@ -814,6 +817,7 @@ export class CallController {
           t: "join",
           room: this.room,
           peerId: this.peerId,
+          device: deviceId(),
           lang: this.lang,
           name: this.opts.name,
           captionStyle: this.opts.captionStyle,
@@ -1053,7 +1057,15 @@ export class CallController {
       case "error":
         this.shutdown();
         this.releaseDevices();
-        this.set({ phase: msg.code === "room-full" ? "full" : msg.code === "unavailable" ? "unavailable" : "gone", participants: [] });
+        this.set({ phase: msg.code === "room-full" ? "full" : msg.code === "unavailable" ? "unavailable" : msg.code === "limit" ? "limit" : "gone", participants: [] });
+        break;
+      case "usage":
+        if (msg.state === "out") this.setProblem("free-out", true);
+        else {
+          this.shutdown();
+          this.releaseDevices();
+          this.set({ phase: "limit", participants: [] });
+        }
         break;
     }
   }

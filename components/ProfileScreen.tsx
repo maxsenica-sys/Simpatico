@@ -1,5 +1,6 @@
 "use client";
 import { SavedTalks } from "./SavedTalks";
+import { FreeMinutesCard } from "./FreeMinutes";
 import { clearTalks, forgetKeepChoice } from "@/lib/saved";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -478,6 +479,7 @@ export function ProfileScreen() {
 
         </div>
       </details>
+      <FreeMinutesCard />
       <SavedTalks />
 
       <BlockedList />

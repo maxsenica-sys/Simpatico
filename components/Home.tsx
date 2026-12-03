@@ -1,5 +1,6 @@
 "use client";
 import { UnsavedTalk } from "./UnsavedTalk";
+import { FreeLine } from "./FreeMinutes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -98,6 +99,7 @@ export function Home() {
       )}
 
       <UnsavedTalk />
+      <FreeLine className="home-free" />
 
       <nav className="home-actions">
         <div className="htile-row">

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
-import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { baseLang, langInfo } from "../shared/lang";
+import { askAll, type Ask } from "./batch";
 import { log } from "./log";
 import { SEED } from "./phrasebook-seed";
 import { dataFile, recent } from "./store";
@@ -140,39 +140,30 @@ export const RULES = `Each entry:
 - eq: for EVERY language code listed, what a native speaker would naturally say in that situation: a matching idiom or common expression where one exists, otherwise short natural wording. For the phrase's own language, repeat the phrase.
 Only real, current, widely used expressions; never invent one; nothing you are unsure of. No slurs. Skip anything already in <existing>.`;
 
-async function draftFor(client: Anthropic, lang: string, existing: string[], mistakes: string[]): Promise<Draft[]> {
+/** Today's two requests for one language: Sonnet drafts, then Opus checks the drafts. */
+function draftAsk(lang: string, existing: string[], mistakes: string[]): { draft: Omit<Ask, "id">; check: (drafts: Draft[]) => Omit<Ask, "id"> } {
   const name = langInfo(lang).name;
   const langs = PHRASEBOOK_LANGS.map((l) => `${l} = ${langInfo(l).name}`).join(", ");
   // Drafting with Sonnet, checking with Opus: about half the cost of Opus for both, and the
   // check (where quality is decided) stays with the strongest model.
-  const ask = async (model: "claude-sonnet-5-5" | "claude-opus-5-5", effort: "high" | "medium", system: string, user: string): Promise<Draft[]> => {
-    const res = await client.beta.messages.parse({
-      model,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort, format: betaJSONSchemaOutputFormat(schema) },
-      system,
-      messages: [{ role: "user", content: user }],
-    });
-    if (res.stop_reason === "refusal") return [];
-    return (res.parsed_output?.entries ?? []) as Draft[];
-  };
   const context = `<language>${lang} = ${name}</language>\n<languages_for_eq>${langs}</languages_for_eq>\n<existing>${existing.slice(-600).join(" | ")}</existing>${mistakes.length ? `\n<recent_mistakes>\n${mistakes.join("\n")}\n</recent_mistakes>` : ""}`;
-  const drafts = await ask(
-    "claude-sonnet-5-5",
-    "high",
-    `You add to the phrasebook of a live video-call translator. People on calls talk casually: friends, couples, families. Write ${PER_DAY} new entries for ${name}: everyday spoken phrases, idioms, set expressions, and current expressions people really use in conversation, where a word-for-word translation goes wrong. Mix well-known staples with expressions in fashion now. If <recent_mistakes> shows phrases the translator got wrong, cover those first.\n\n${RULES}`,
-    context,
-  );
-  if (!drafts.length) return [];
-  // Second pass: a fresh check of every entry. Wrong entries are worse than missing ones.
-  return ask(
-    "claude-opus-5-5",
-    "medium",
-    `You check entries for the phrasebook of a live video-call translator before they go live. Keep an entry only if the phrase is real, current and widely used in ${name}, the meaning is right, and every equivalent is what a native speaker would naturally say. Fix small mistakes in equivalents and match items (match items must always be present when the phrase is said, and must not match ordinary sentences). Drop any entry you are not sure of. Return the kept entries.\n\n${RULES}`,
-    `${context}\n<entries_to_check>${JSON.stringify(drafts)}</entries_to_check>`,
-  );
+  return {
+    draft: {
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      schema,
+      system: `You add to the phrasebook of a live video-call translator. People on calls talk casually: friends, couples, families. Write ${PER_DAY} new entries for ${name}: everyday spoken phrases, idioms, set expressions, and current expressions people really use in conversation, where a word-for-word translation goes wrong. Mix well-known staples with expressions in fashion now. If <recent_mistakes> shows phrases the translator got wrong, cover those first.\n\n${RULES}`,
+      user: context,
+    },
+    // Second pass: a fresh check of every entry. Wrong entries are worse than missing ones.
+    check: (drafts) => ({
+      model: "claude-opus-5-5",
+      effort: "medium",
+      schema,
+      system: `You check entries for the phrasebook of a live video-call translator before they go live. Keep an entry only if the phrase is real, current and widely used in ${name}, the meaning is right, and every equivalent is what a native speaker would naturally say. Fix small mistakes in equivalents and match items (match items must always be present when the phrase is said, and must not match ordinary sentences). Drop any entry you are not sure of. Return the kept entries.\n\n${RULES}`,
+      user: `${context}\n<entries_to_check>${JSON.stringify(drafts)}</entries_to_check>`,
+    }),
+  };
 }
 
 function valid(d: Draft, lang: string): boolean {
@@ -231,30 +222,49 @@ export async function savePhrasebook(): Promise<void> {
 
 let running = false;
 
-/** One day's additions for every language. Safe to call any time; one run at a time. */
+/**
+ * One day's additions for every language. Safe to call any time; one run at a time. The requests
+ * of each step go together in one batch, at half price (server/batch.ts): every language's
+ * drafts, then every language's check.
+ */
 export async function growPhrasebook(): Promise<number> {
   if (running) return 0;
   running = true;
   const data = load();
   const client = new Anthropic();
+  // This run (until it finishes, lastRun stays what it was): its batches, if a restart interrupts it.
+  const run = data.lastRun ?? "first";
   let total = 0;
   try {
     const reports = recent("reports", 300);
+    const asks = new Map<string, ReturnType<typeof draftAsk>>();
     for (const lang of PHRASEBOOK_LANGS) {
-      try {
-        const have = byLang.get(lang) ?? [];
-        if (have.length >= MAX_PER_LANG) continue;
-        const mistakes = reports
-          .filter((r) => baseLang(String(r.from ?? "")) === lang)
-          .slice(0, 20)
-          .map((r) => `${r.source} -> ${r.translation}`);
-        const drafts = await draftFor(client, lang, have.map((p) => p.phrase), mistakes);
-        const added = addEntries(lang, drafts);
-        total += added;
-        log("phrasebook_added", { lang, added, drafted: drafts.length });
-      } catch (err) {
-        log("phrasebook_lang_failed", { lang, error: err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : String(err) });
+      const have = byLang.get(lang) ?? [];
+      if (have.length >= MAX_PER_LANG) continue;
+      const mistakes = reports
+        .filter((r) => baseLang(String(r.from ?? "")) === lang)
+        .slice(0, 20)
+        .map((r) => `${r.source} -> ${r.translation}`);
+      asks.set(lang, draftAsk(lang, have.map((p) => p.phrase), mistakes));
+    }
+    const drafted = await askAll<{ entries: Draft[] }>(client, `phrasebook-draft:${run}`, [...asks].map(([lang, a]) => ({ id: lang, ...a.draft })));
+    const drafts = new Map<string, Draft[]>();
+    for (const [lang, d] of drafted) {
+      if (!d.ok) {
+        log("phrasebook_lang_failed", { lang, error: d.error });
+        asks.delete(lang);
+      } else if (d.value?.entries?.length) drafts.set(lang, d.value.entries);
+    }
+    const checked = await askAll<{ entries: Draft[] }>(client, `phrasebook-check:${run}`, [...drafts].map(([lang, d]) => ({ id: lang, ...asks.get(lang)!.check(d) })));
+    for (const lang of asks.keys()) {
+      const c = checked.get(lang);
+      if (c && !c.ok) {
+        log("phrasebook_lang_failed", { lang, error: c.error });
+        continue;
       }
+      const added = addEntries(lang, c?.value?.entries ?? []);
+      total += added;
+      log("phrasebook_added", { lang, added, drafted: c?.ok ? (c.value?.entries?.length ?? 0) : 0 });
     }
     data.lastRun = new Date().toISOString();
     await savePhrasebook();

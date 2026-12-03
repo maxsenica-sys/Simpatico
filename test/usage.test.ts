@@ -1,3 +1,4 @@
+export {};
 // Free minutes (server/usage.ts): trial, monthly allowance, grace, reset, owner's code.
 process.env.DATA_DIR = process.env.DATA_DIR ?? "/tmp/simpatico-usage-test";
 process.env.UNLOCK_CODE = "owner-code-123";

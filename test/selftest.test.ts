@@ -7,12 +7,13 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reply } from "./sse";
+import { batchApi, reply } from "./sse";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "selftest-"));
 process.env.ANTHROPIC_API_KEY = "x";
 process.env.ANTHROPIC_BASE_URL = "http://localhost:3989";
 process.env.ECHO_CHECK = "off";
+process.env.BATCH_POLL_MS = "20";
 
 const ALL = ["en", "tr", "es", "pt", "fr", "ru", "ar", "hi", "ur", "bn", "zh", "id"];
 const eq = (tr: string) => Object.fromEntries(ALL.map((l) => [l, l === "tr" ? tr : `${l}: waited ages`]));
@@ -20,46 +21,55 @@ const eq = (tr: string) => Object.fromEntries(ALL.map((l) => [l, l === "tr" ? tr
 /** Prompts our translator was given (Haiku), and what each kind of request was. */
 const translatorPrompts: string[] = [];
 const kinds: string[] = [];
+/** Sonnet and Opus (the writer and the grader): their answer to one request. */
+function answer(j: { model?: string; messages: { content: unknown }[] }): string | null {
+  const user = String(typeof j.messages[0].content === "string" ? j.messages[0].content : JSON.stringify(j.messages[0].content));
+  if (/sonnet/.test(j.model ?? "")) {
+    kinds.push("write");
+    const lang = user.match(/\((\w+)\)\.$/)?.[1];
+    const lines =
+      lang === "tr"
+        ? [
+            { meant: "Akşam geliyorum tamam mı", heard: "akşam geliyom tamam mı", errors: [{ heard: "geliyom", meant: "geliyorum" }] },
+            { meant: "Gözüm yollarda kaldı valla", heard: "gözüm yollarda kaldı valla", errors: [] },
+          ]
+        : [{ meant: "I'll grab the esky", heard: "ill grab the esky", errors: [{ heard: "ill", meant: "I'll" }] }];
+    return JSON.stringify({ lines });
+  }
+  if (/opus/.test(j.model ?? "")) {
+    kinds.push("grade");
+    const lang = user.match(/<language>(\w+)/)?.[1];
+    const items = JSON.parse(user.match(/<items>([\s\S]*)<\/items>/)![1]) as { n: number; heard: string; translation: string }[];
+    assert.ok(items.every((it) => it.translation.startsWith("[")), "the grader sees our translator's output");
+    if (lang === "tr")
+      return JSON.stringify({
+        results: items.map((it) => ({ n: it.n, pass: !/geliyom/.test(it.heard), problem: /geliyom/.test(it.heard) ? "mishearing" : "none" })),
+        misheard: [
+          { heard: "geliyom", meant: "geliyorum" },
+          { heard: "hiç söylenmedi", meant: "x" }, // not in any failed line: dropped
+        ],
+        terms: ["Kadıköy", "Beşiktaş"],
+        entries: [{ phrase: "gözüm yollarda kaldı", match: ["gözüm yollarda"], meaning: "I waited a long time for you", eq: eq("gözüm yollarda kaldı") }],
+      });
+    return JSON.stringify({ results: items.map((it) => ({ n: it.n, pass: true, problem: "none" })), misheard: [{ heard: "ill", meant: "I'll" }], terms: ["Nope"], entries: [] });
+  }
+  return null;
+}
+/** Requests Sonnet and Opus got directly rather than in a batch. */
+let directJobs = 0;
+const batches = batchApi((params) => answer(params as Parameters<typeof answer>[0]) ?? { error: "not a job" });
 const llm = createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
+    if (batches.handle(req, body, res)) return;
     const j = JSON.parse(body);
+    const job = answer(j);
+    if (job !== null) {
+      directJobs++;
+      return reply(res, j, "j", job);
+    }
     const user = String(typeof j.messages[0].content === "string" ? j.messages[0].content : JSON.stringify(j.messages[0].content));
-    if (/sonnet/.test(j.model)) {
-      kinds.push("write");
-      const lang = user.match(/\((\w+)\)\.$/)?.[1];
-      const lines =
-        lang === "tr"
-          ? [
-              { meant: "Akşam geliyorum tamam mı", heard: "akşam geliyom tamam mı", errors: [{ heard: "geliyom", meant: "geliyorum" }] },
-              { meant: "Gözüm yollarda kaldı valla", heard: "gözüm yollarda kaldı valla", errors: [] },
-            ]
-          : [{ meant: "I'll grab the esky", heard: "ill grab the esky", errors: [{ heard: "ill", meant: "I'll" }] }];
-      return reply(res, j, "w", JSON.stringify({ lines }));
-    }
-    if (/opus/.test(j.model)) {
-      kinds.push("grade");
-      const lang = user.match(/<language>(\w+)/)?.[1];
-      const items = JSON.parse(user.match(/<items>([\s\S]*)<\/items>/)![1]) as { n: number; heard: string; translation: string }[];
-      assert.ok(items.every((it) => it.translation.startsWith("[")), "the grader sees our translator's output");
-      if (lang === "tr")
-        return reply(
-          res,
-          j,
-          "g",
-          JSON.stringify({
-            results: items.map((it) => ({ n: it.n, pass: !/geliyom/.test(it.heard), problem: /geliyom/.test(it.heard) ? "mishearing" : "none" })),
-            misheard: [
-              { heard: "geliyom", meant: "geliyorum" },
-              { heard: "hiç söylenmedi", meant: "x" }, // not in any failed line: dropped
-            ],
-            terms: ["Kadıköy", "Beşiktaş"],
-            entries: [{ phrase: "gözüm yollarda kaldı", match: ["gözüm yollarda"], meaning: "I waited a long time for you", eq: eq("gözüm yollarda kaldı") }],
-          }),
-        );
-      return reply(res, j, "g", JSON.stringify({ results: items.map((it) => ({ n: it.n, pass: true, problem: "none" })), misheard: [{ heard: "ill", meant: "I'll" }], terms: ["Nope"], entries: [] }));
-    }
     // Our translator (refine / phraseTranslate).
     kinds.push("translate");
     translatorPrompts.push(user);
@@ -97,6 +107,9 @@ assert.equal(summary.entries, 1);
 assert.equal(kinds.filter((k) => k === "write").length, 2);
 assert.equal(kinds.filter((k) => k === "grade").length, 2);
 assert.equal(kinds.filter((k) => k === "translate").length, 4, "tr: 2 lines into English; en: 1 line into Turkish and one other");
+assert.equal(batches.created.length, 2, "one batch for every language's lines, one for every language's grades");
+assert.deepEqual(batches.created.map((b) => b.map((r) => r.custom_id)), [["tr", "en"], ["tr", "en"]]);
+assert.equal(directJobs, 0, "nothing asked twice");
 assert.ok(!selfTestDue(now + 3600_000), "not due again the same day");
 console.log("✓ self-test: lines written, translated by our translator, graded; failures counted per pair");
 

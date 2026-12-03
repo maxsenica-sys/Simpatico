@@ -67,6 +67,8 @@ const PREVIEW_STEP_WORDS = tuned("PREVIEW_STEP_WORDS", 2);
 const PREVIEW_EVERY_MS = tuned("PREVIEW_EVERY_MS", 500);
 const PREVIEW_PARALLEL = tuned("PREVIEW_PARALLEL", 2);
 const PREVIEW_SEND_MS = 90;
+/** No new preview while a phrase is being translated, unless it has taken longer than this. */
+const PREVIEW_BUSY_MS = tuned("PREVIEW_BUSY_MS", 1500);
 const PREVIEW_TIMEOUT_MS = 2500;
 const VERB_FINAL = new Set(["tr", "hi", "ur", "bn", "ja", "ko", "fa", "ta", "te", "mr", "kn", "ml", "gu", "pa", "az", "kk", "uz", "mn", "my", "ne", "si"]);
 /** Short joining words a phrase shouldn't end on (the main Latin-script app languages). */
@@ -394,6 +396,8 @@ type Utterance = {
   /** Steady captions: the subtitle shown so far for this utterance (only ever appended to). */
   steadyText: string;
   steadyBusy: boolean;
+  /** When the phrase being translated was sent. */
+  steadyAt: number;
   steadyDone: boolean;
   /** Closing phrases that came back empty or failed. */
   closeFails: number;
@@ -699,6 +703,7 @@ export class SpeakerPipeline {
       steadySource: "",
       steadyText: "",
       steadyBusy: false,
+      steadyAt: 0,
       steadyDone: false,
       closeFails: 0,
       rescue: "",
@@ -848,6 +853,7 @@ export class SpeakerPipeline {
     const phrase = units.slice(u.steadyWords, u.steadyWords + Math.max(0, n)).join(sep).trim();
     if (!phrase) return final ? this.steadyEmit(u, true) : undefined;
     u.steadyBusy = true;
+    u.steadyAt = Date.now();
     const upTo = u.steadyWords + n;
     const source = units.slice(0, upTo).join(sep);
     // Already in the reader's language: their words as said.
@@ -897,8 +903,14 @@ export class SpeakerPipeline {
         if (text) u.steadyText = joinText(u.steadyText, text);
         this.steadyEmit(u, false);
       }
-      if (u.state === "open") this.maybeSteady(u);
-      else this.steadyClose(u);
+      if (u.state === "open") {
+        this.maybeSteady(u);
+        // Words after the phrase: previewed now (unless the next phrase is already on its way).
+        // A preview held back for this phrase was waiting on a timer: it no longer needs to.
+        if (u.previewTimer) clearTimeout(u.previewTimer);
+        u.previewTimer = undefined;
+        this.maybePreview(u);
+      } else this.steadyClose(u);
     });
   }
 
@@ -989,7 +1001,6 @@ export class SpeakerPipeline {
       this.host.toReader({ t: "caption", id: `${u.id}~s`, stage: final ? "final" : "steady", text: u.steadyText, style: "steady" });
     }
     if (wants.instant) this.sendLive(u, final);
-    if (!final && u.state === "open") this.maybePreview(u);
   }
 
   /** Count Claude's misses in a row; after a few, Soniox translates again for a while. */
@@ -1021,6 +1032,22 @@ export class SpeakerPipeline {
   private maybePreview(u: Utterance) {
     if (!this.steadyOn || !this.wants.instant || u.state !== "open" || u.steadyDone) return;
     if (u.previewInFlight >= PREVIEW_PARALLEL) return; // picked up again when one lands
+    // A phrase is being translated: a preview asked for now covers those same words and comes back
+    // about when the phrase does, which replaces it (measured: 6 in 10 never showed, the rest for a
+    // blink). The faint text already on screen stays meanwhile; the next preview starts the moment
+    // the phrase lands (see steadyPhrase), for the words after it. Each preview is a paid request.
+    // Only a phrase that is taking unusually long (a follow-up check, a slow reply) lets previews
+    // carry on, so the faint text never stands still for long.
+    if (u.steadyBusy) {
+      const hold = u.steadyAt + PREVIEW_BUSY_MS - Date.now();
+      if (hold > 0) {
+        u.previewTimer ??= setTimeout(() => {
+          u.previewTimer = undefined;
+          this.maybePreview(u);
+        }, hold);
+        return;
+      }
+    }
     const now = Date.now();
     const wait = u.previewAt + PREVIEW_EVERY_MS - now;
     if (wait > 0) {

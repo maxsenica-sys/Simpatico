@@ -111,6 +111,9 @@ let interimCalls = 0;
 /** "rewrite": whole-utterance rewrites fail; "all": every request fails (Claude down); "closing": closing phrases come back empty. */
 let llmFail: "" | "rewrite" | "all" | "closing" = "";
 const phraseCalls: { text: string; final: boolean }[] = [];
+/** When each Live preview was asked for; settled phrases answer after `phraseDelay` ms. */
+const previewCalls: number[] = [];
+let phraseDelay = 0;
 const llm = createServer((req, res) => {
   let body = "";
   req.on("data", (c) => (body += c));
@@ -127,7 +130,10 @@ const llm = createServer((req, res) => {
     if (phrase) phraseCalls.push({ text: phrase[2], final: phrase[1] === "true" });
     const empty = llmFail === "closing" && phrase?.[1] === "true";
     const text = empty ? "[nothing]" : phrase ? `[${phrase[2].trim()}]` : interim ? "ARA-CEVIRI" : "TAM-CEVIRI";
-    reply(res, j, "m", text);
+    const preview = /<new_phrase[^>]*preview="true"/.test(String(j.messages[0].content));
+    if (preview) previewCalls.push(Date.now());
+    if (phrase && !preview && phraseDelay) setTimeout(() => reply(res, j, "m", text), phraseDelay);
+    else reply(res, j, "m", text);
   });
 }).listen(3996);
 process.env.ANTHROPIC_API_KEY = "x";
@@ -292,6 +298,39 @@ follower.audio(audio);
 await until(() => configs === before + 2);
 follower.stop();
 console.log("✓ group call: one Soniox stream per speaker, subtitles in each language");
+
+// 6f. Live readers: no preview is paid for while a settled phrase is being translated (it would
+//     cover the same words and be replaced as the phrase lands); the next one starts as it lands.
+{
+  const lv: any[] = [];
+  let landed = 0;
+  const toReader = (m: any) => {
+    if (!landed && m.t === "caption" && m.text === "[so yesterday I went to the market,]") landed = Date.now();
+    lv.push(m);
+  };
+  const pl = new SpeakerPipeline({ ref: "test-L", label: "A", toReader, toSpeaker: () => {}, context: () => [], record: () => {}, glossary: () => ({}), styles: () => ({ steady: false, instant: true }) });
+  phraseDelay = 1000;
+  const n = configs;
+  pl.setLanguages("en-AU", "tr-TR");
+  pl.audio(audio);
+  await until(() => configs === n + 1);
+  const wsL = sockets.at(-1)!;
+  const asked = previewCalls.length;
+  push(wsL, [tok("so yesterday I went to the market,", true)]);
+  await until(() => phraseCalls.some((c) => c.text === "so yesterday I went to the market,"));
+  push(wsL, [tok(" and I bought", false)]);
+  await sleep(300);
+  push(wsL, [tok(" and I bought some fresh", false)]);
+  await sleep(300);
+  push(wsL, [tok(" and I bought some fresh fish for", false)]);
+  await until(() => landed > 0, 3000);
+  assert.equal(previewCalls.filter((t) => t < landed).length, asked, "no preview while the phrase was being translated");
+  await until(() => lv.some((m) => m.t === "caption" && /and I bought/.test(m.tail ?? "")), 1000);
+  assert.ok(previewCalls[asked] - landed < 200, "the next preview starts as the phrase lands");
+  phraseDelay = 0;
+  pl.stop();
+  console.log("✓ live: no paid preview for words a phrase in flight is about to settle");
+}
 llm.close();
 console.log("✓ type to talk: translated once for the reader, shown to the speaker");
 

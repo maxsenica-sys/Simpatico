@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { log } from "./log";
 import { dataFile } from "./store";
 
@@ -20,8 +20,29 @@ export const TRIAL_DAYS = Number(process.env.TRIAL_DAYS ?? 14);
 export const GRACE_MINUTES = 15;
 const DAY = 86_400_000;
 
-type Rec = { first: number; month: string; used: number; unlimited?: boolean };
+/**
+ * `owner`: unlocked with the owner's code (may make codes for others). `until`: unlimited until then
+ * (a month's code). `bonus`: extra minutes (seconds) from a code, used after the month's free ones.
+ */
+type Rec = { first: number; month: string; used: number; unlimited?: boolean; owner?: boolean; until?: number; bonus?: number };
 type Saved = Record<string, Rec>;
+
+/** Codes the owner makes for other people: what they give, how many phones may use each. */
+export type CodeKind = "unlimited" | "month" | "minutes60";
+type Code = { kind: CodeKind; max: number; used: string[]; created: number };
+const CODES = () => dataFile("codes.json");
+let codes: Record<string, Code> | null = null;
+let codesDirty = false;
+function loadCodes(): Record<string, Code> {
+  if (codes) return codes;
+  codes = {};
+  try {
+    if (existsSync(CODES())) codes = JSON.parse(readFileSync(CODES(), "utf8")) as Record<string, Code>;
+  } catch (err) {
+    log("codes_load_failed", { error: String(err) });
+  }
+  return codes;
+}
 
 const FILE = () => dataFile("usage.json");
 let saved: Saved | null = null;
@@ -39,6 +60,16 @@ function load(): Saved {
 }
 
 async function flush() {
+  if (codesDirty && codes) {
+    codesDirty = false;
+    try {
+      await writeFile(CODES() + ".tmp", JSON.stringify(codes));
+      await rename(CODES() + ".tmp", CODES());
+    } catch (err) {
+      codesDirty = true;
+      log("codes_save_failed", { error: String(err) });
+    }
+  }
   if (!dirty || !saved) return;
   dirty = false;
   try {
@@ -82,6 +113,10 @@ function rec(id: string, now = Date.now()): Rec {
 
 export type Allowance = {
   unlimited: boolean;
+  /** This phone may make codes for other people. */
+  owner: boolean;
+  /** Unlimited until then (a month's code), or 0. */
+  until: number;
   /** Days of the free trial left (0 once it's over). */
   trialDaysLeft: number;
   freeMinutes: number;
@@ -93,11 +128,14 @@ export type Allowance = {
 export function allowance(id: string, now = Date.now()): Allowance {
   const r = rec(id, now);
   const trialLeft = r.first + TRIAL_DAYS * DAY - now;
+  const until = r.until && r.until > now ? r.until : 0;
   return {
-    unlimited: !!r.unlimited,
+    unlimited: !!r.unlimited || until > 0,
+    owner: !!r.owner,
+    until,
     trialDaysLeft: trialLeft > 0 ? Math.ceil(trialLeft / DAY) : 0,
     freeMinutes: FREE_MINUTES,
-    minutesLeft: Math.max(0, Math.floor(FREE_MINUTES - r.used / 60)),
+    minutesLeft: Math.max(0, Math.floor(FREE_MINUTES + (r.bonus ?? 0) / 60 - r.used / 60)),
     resetAt: resetAt(now),
   };
 }
@@ -120,22 +158,76 @@ export function useSeconds(id: string | undefined, seconds: number, startedOutAt
   if (a.unlimited || a.trialDaysLeft > 0) return "ok";
   r.used += seconds;
   dirty = true;
-  if (r.used / 60 < FREE_MINUTES) return "ok";
+  // Past this month's free minutes, extra minutes from a code are used up as they go.
+  if (r.used / 60 > FREE_MINUTES && (r.bonus ?? 0) > 0) {
+    const over = Math.min(r.bonus!, r.used - FREE_MINUTES * 60);
+    r.bonus! -= over;
+    r.used -= over;
+  }
+  if (r.used / 60 < FREE_MINUTES || (r.bonus ?? 0) > 0) return "ok";
   startedOutAt.at ??= now;
   return now - startedOutAt.at > GRACE_MINUTES * 60_000 ? "stop" : "out";
 }
 
-/** The owner's code: this phone has no limit. */
-export function unlock(id: string, code: string): boolean {
+/**
+ * A code on this phone: the owner's code (unlimited, and may make codes), or one the owner made
+ * (unlimited, a month unlimited, or 60 extra minutes), each usable by a set number of phones, once
+ * per phone. Returns what it gave, or null.
+ */
+export function unlock(id: string, code: string, now = Date.now()): "owner" | CodeKind | null {
   const want = process.env.UNLOCK_CODE ?? "";
-  if (!want || code.length !== want.length || !timingSafeEqual(Buffer.from(code), Buffer.from(want))) return false;
-  rec(id).unlimited = true;
-  dirty = true;
-  log("usage_unlocked", {});
-  return true;
+  if (want && code.length === want.length && timingSafeEqual(Buffer.from(code), Buffer.from(want))) {
+    const r = rec(id, now);
+    r.unlimited = true;
+    r.owner = true;
+    dirty = true;
+    log("usage_unlocked", { kind: "owner" });
+    return "owner";
+  }
+  const key = code.trim().toUpperCase();
+  const c = loadCodes()[key];
+  if (!c) return null;
+  if (!c.used.includes(id)) {
+    if (c.used.length >= c.max) return null;
+    c.used.push(id);
+    codesDirty = true;
+    const r = rec(id, now);
+    if (c.kind === "unlimited") r.unlimited = true;
+    else if (c.kind === "month") r.until = Math.max(r.until ?? 0, now) + 30 * DAY;
+    else r.bonus = (r.bonus ?? 0) + 60 * 60;
+    dirty = true;
+    log("usage_code_used", { kind: c.kind });
+  }
+  return c.kind;
+}
+
+/** The owner makes a code for other people. Null unless this phone is the owner's. */
+export function makeCode(ownerId: string, kind: CodeKind, max: number, now = Date.now()): string | null {
+  if (!load()[ownerId]?.owner) return null;
+  const all = loadCodes();
+  const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = "";
+  do {
+    const b = randomBytes(8);
+    code = "SIMP-" + Array.from(b.subarray(0, 4), (x) => A[x % A.length]).join("") + "-" + Array.from(b.subarray(4), (x) => A[x % A.length]).join("");
+  } while (all[code]);
+  all[code] = { kind, max: Math.max(1, Math.min(1000, Math.floor(max))), used: [], created: now };
+  codesDirty = true;
+  log("usage_code_made", { kind, max });
+  return code;
+}
+
+/** The owner's codes, newest first, with how many phones used each. */
+export function listCodes(ownerId: string): { code: string; kind: CodeKind; max: number; used: number; created: number }[] | null {
+  if (!load()[ownerId]?.owner) return null;
+  return Object.entries(loadCodes())
+    .map(([code, c]) => ({ code, kind: c.kind, max: c.max, used: c.used.length, created: c.created }))
+    .sort((a, b) => b.created - a.created)
+    .slice(0, 50);
 }
 
 /** Tests only. */
 export function resetUsageForTests() {
   saved = {};
+  codes = {};
 }

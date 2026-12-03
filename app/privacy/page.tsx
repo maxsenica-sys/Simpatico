@@ -49,7 +49,8 @@ export default function Privacy() {
         <h3>Your speech, for captions</h3>
         <p>
           While you are speaking and the other person is on the call, your browser also sends your microphone audio to our server, which streams it to our speech recognition provider to be
-          transcribed. Silence and audio picked up while you are muted are not sent. Each finished sentence (as text), with the last few sentences of the
+          transcribed. Silence and audio picked up while you are muted are not sent. In person, while a conversation is going, everything the microphone hears is
+          sent (so short, quick words aren&rsquo;t missed), until it has been quiet for 45 seconds. Each finished sentence (as text), with the last few sentences of the
           conversation for context, is sent to our AI translation provider to produce a natural translation. The result is shown to the other person as captions.
         </p>
         <h3>Captions and transcript</h3>
@@ -137,14 +138,20 @@ export default function Privacy() {
           random seat IDs that have been in each call card&rsquo;s room (no names). Phones that haven&rsquo;t opened Simpatico for 120 days are forgotten. Turn it off any time on the Me page (&ldquo;Tell me when someone&rsquo;s waiting&rdquo;), which deletes the address from our
           server; it is also deleted automatically if your device stops accepting notifications.
         </p>
+        <h3>Free minutes</h3>
+        <p>
+          To give each phone its free trial and free minutes, your phone makes up a random ID for itself (it says nothing about you) and sends it when you start a
+          conversation. Our server keeps, for that ID only: when it was first used, the minutes used this month, and whether it has unlimited use. Nothing about who
+          you are or what was said. The people you call use no minutes, and nothing is kept about them for this.
+        </p>
         <h3>Technical logs</h3>
         <p>
           Our server logs events such as the call room code, the languages chosen, whether the connection was direct, timings and errors. Logs contain no audio, video or
-          words of your conversation. They are kept by our hosting provider for a short period for troubleshooting.
+          words of your conversation. They are kept for troubleshooting for a few weeks at most (older entries are overwritten).
         </p>
         <h3>On your device</h3>
         <p>
-          Your browser stores your language, name, gender and caption settings, and a random ID for each call link, so a reload rejoins the same call. If you turn on
+          Your browser stores your language, name, gender and caption settings, and a random ID for each call link (so a reload rejoins the same call), and the random ID for your free minutes. If you turn on
           &ldquo;Detect my language automatically&rdquo;, it also remembers which languages you were heard speaking (the language names only), and sends them with
           your language when you join, so recognition expects them. Nothing else is
           stored, and nothing is shared with advertisers.

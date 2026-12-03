@@ -257,12 +257,8 @@ export function JoinScreen({
           </button>
         )}
         <KeepSign />
-        <p className="muted consent">
-          {t("consent")}{" "}
-          <Link href="/privacy" target="_blank">
-            {t("privacy")}
-          </Link>
-        </p>
+        {/* The reassurance only: the policy itself is on the Me page, Support and Terms. */}
+        <p className="muted consent">{t("consent")}</p>
       </section>
     </main>
   );

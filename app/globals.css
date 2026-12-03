@@ -1326,3 +1326,12 @@ button, input, select, textarea { font-family: inherit; }
 .link-btn { border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; padding: 2px; }
 .link-btn.small { font-size: 0.8rem; }
 .ip-free-out { position: absolute; z-index: 16; left: 50%; top: calc(var(--safe-t) + 54px); transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 12px; background: rgba(255, 194, 75, 0.16); border: 1px solid rgba(255, 194, 75, 0.45); color: #ffd98a; font-size: 0.8rem; font-weight: 600; width: max-content; max-width: 90%; text-align: center; }
+.give-codes { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 6px; padding: 10px; border-radius: 14px; border: 1px solid var(--line); }
+.give-title { margin: 0; font-weight: 700; font-size: 0.9rem; }
+.give-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; align-items: center; }
+.give-codes .chip { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.82rem; cursor: pointer; }
+.give-codes .chip.on { background: rgba(91, 140, 255, 0.25); border-color: var(--accent); }
+.give-made { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.give-made code, .give-list code { font-weight: 700; letter-spacing: 0.04em; }
+.give-list { list-style: none; margin: 0; padding: 0; font-size: 0.78rem; color: rgba(244, 245, 247, 0.65); text-align: center; }
+.code-added { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 600; color: #3ddc84; }

@@ -43,6 +43,25 @@ try {
   await host.getByRole("button", { name: "Use" }).click();
   await host.getByText("Unlimited on this phone").waitFor({ timeout: 5000 });
 
+  step("The owner's phone makes a code (a month, one person) and another phone opens the link");
+  await host.getByText("Give someone free minutes").waitFor();
+  await host.getByRole("radio", { name: "Unlimited for a month" }).click();
+  await host.getByRole("button", { name: "Make a code" }).click();
+  const code = (await host.locator(".give-made code").textContent()).trim();
+  console.log("  made", code);
+  const friend = await (await ctx()).newPage();
+  await friend.goto(BASE + "/?code=" + code);
+  await friend.getByText("Code added: unlimited for a month.").waitFor({ timeout: 8000 });
+  if (/code=/.test(friend.url())) throw new Error("the code should be taken out of the address");
+  await friend.goto(BASE + "/profile");
+  await friend.getByText(/Unlimited until/).waitFor({ timeout: 8000 });
+  const late = await (await ctx()).newPage();
+  await late.goto(BASE + "/?code=" + code);
+  await late.getByText(/That code didn't work/).waitFor({ timeout: 8000 });
+  await host.reload();
+  await host.getByText(/used 1 of 1/).waitFor({ timeout: 8000 });
+  await host.screenshot({ path: out("free-3-give.png"), fullPage: true });
+
   step("Unlocked: a call starts, and a guest with no minutes of their own joins free");
   await host.goto(BASE);
   await host.getByRole("button", { name: "Start a call" }).click();

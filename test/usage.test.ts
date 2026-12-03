@@ -2,7 +2,7 @@ export {};
 // Free minutes (server/usage.ts): trial, monthly allowance, grace, reset, owner's code.
 process.env.DATA_DIR = process.env.DATA_DIR ?? "/tmp/simpatico-usage-test";
 process.env.UNLOCK_CODE = "owner-code-123";
-const { allowance, mayStart, useSeconds, unlock, resetUsageForTests, FREE_MINUTES, TRIAL_DAYS, GRACE_MINUTES } = await import("../server/usage");
+const { allowance, mayStart, useSeconds, unlock, makeCode, listCodes, resetUsageForTests, FREE_MINUTES, TRIAL_DAYS, GRACE_MINUTES } = await import("../server/usage");
 const ok = (c: unknown, m: string) => {
   if (!c) {
     console.error("✗ " + m);
@@ -28,4 +28,19 @@ ok(mayStart(dev, jan) && allowance(dev, jan).minutesLeft === FREE_MINUTES, "a ne
 ok(!unlock(dev, "wrong") && unlock(dev, "owner-code-123") && allowance(dev, jan).unlimited, "the owner's code lifts the limit, a wrong one doesn't");
 ok(useSeconds(dev, 99 * 3600, { at: null }, jan) === "ok" && mayStart(dev, jan), "unlimited phones are never stopped");
 ok(mayStart(undefined), "an older app without an id isn't blocked");
+// Codes the owner makes for other people.
+const other = "test-device-0000000002", third = "test-device-0000000003";
+ok(makeCode(other, "month", 1) === null, "only the owner's phone can make codes");
+const month = makeCode(dev, "month", 1)!;
+ok(/^SIMP-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(month), "the owner makes a code");
+ok(unlock(other, month.toLowerCase(), jan) === "month" && allowance(other, jan).unlimited && allowance(other, jan).until > jan, "a month's code: unlimited for a month (any letter case)");
+ok(unlock(third, month, jan) === null, "a one-person code works once");
+ok(!allowance(other, jan + 31 * 86_400_000).unlimited, "after the month it's back to free minutes");
+const extra = makeCode(dev, "minutes60", 5)!;
+const p4 = "test-device-0000000004";
+const feb = Date.UTC(2027, 1, 20);
+useSeconds(p4, 1, { at: null }, feb - TRIAL_DAYS * 86_400_000 - 2 * 86_400_000);
+ok(unlock(p4, extra, feb) === "minutes60" && allowance(p4, feb).minutesLeft === FREE_MINUTES + 60, "60 extra minutes on top of the month's free ones");
+ok(useSeconds(p4, (FREE_MINUTES + 30) * 60, { at: null }, feb) === "ok" && allowance(p4, feb).minutesLeft === 30, "extra minutes are used after the free ones");
+ok(listCodes(dev)!.length === 2 && listCodes(other) === null, "the owner sees their codes; others can't");
 console.log("free minutes: all passed");

@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { allowance, unlock, validDevice } from "./server/usage";
+import { allowance, listCodes, makeCode, unlock, validDevice } from "./server/usage";
 import { parse } from "node:url";
 import next from "next";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -73,6 +73,11 @@ const server = createServer((req, res) => {
     return json(res, 200, allowance(id));
   }
   if (path === "/api/unlock" && req.method === "POST") return void unlockRoute(req, res);
+  if (path === "/api/codes" && req.method === "POST") return void makeCodeRoute(req, res);
+  if (path === "/api/codes" && req.method === "GET") {
+    const list = validDevice(url.query.device) ? listCodes(url.query.device as string) : null;
+    return list ? json(res, 200, { codes: list }) : json(res, 403, { error: "not-owner" });
+  }
   if (path === "/api/rooms" && req.method === "POST") {
     const kind = url.query.kind === "group" ? "group" : "pair";
     const room = createRoom(kind);
@@ -373,5 +378,23 @@ async function unlockRoute(req: import("node:http").IncomingMessage, res: import
     b = JSON.parse(body || "{}");
   } catch {}
   if (!validDevice(b.device) || typeof b.code !== "string" || b.code.length > 100) return json(res, 400, { error: "bad-request" });
-  return json(res, unlock(b.device, b.code.trim()) ? 200 : 403, { ok: true });
+  const kind = unlock(b.device, b.code.trim());
+  return json(res, kind ? 200 : 403, { ok: !!kind, kind });
+}
+
+/** The owner's phone makes a code to give someone: unlimited, a month unlimited, or 60 extra minutes. */
+async function makeCodeRoute(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  let body = "";
+  for await (const c of req) {
+    body += c;
+    if (body.length > 2000) return json(res, 413, { error: "too-large" });
+  }
+  let b: { device?: unknown; kind?: unknown; uses?: unknown } = {};
+  try {
+    b = JSON.parse(body || "{}");
+  } catch {}
+  const kind = b.kind === "unlimited" || b.kind === "month" || b.kind === "minutes60" ? b.kind : null;
+  if (!validDevice(b.device) || !kind) return json(res, 400, { error: "bad-request" });
+  const code = makeCode(b.device, kind, typeof b.uses === "number" ? b.uses : 1);
+  return code ? json(res, 201, { code }) : json(res, 403, { error: "not-owner" });
 }

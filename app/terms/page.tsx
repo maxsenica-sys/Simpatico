@@ -50,7 +50,7 @@ export default function Terms() {
 
         <h2>Plans and payments</h2>
         <ul>
-          <li>{BRAND.appName} includes a free amount of caption time each month. Paid plans add more, as described in the app before you buy.</li>
+          <li>{BRAND.appName} starts with a free trial, then includes a free amount of conversation time each month for the person who starts the conversation (the people they talk to use none). Paid plans add more, as described in the app before you buy.</li>
           <li>In the iPhone app, purchases are made through your Apple account and billed by Apple. Subscriptions renew automatically until you cancel them in your Apple
             account settings, at least 24 hours before the renewal date. A free trial, where offered, becomes a paid subscription when it ends unless you cancel before.</li>
           <li>Refunds for purchases made through Apple are handled by Apple (reportaproblem.apple.com).</li>

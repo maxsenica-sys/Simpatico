@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { betaJSONSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import { langInfo } from "../shared/lang";
+import { askAll, type Ask } from "./batch";
 import { addHints, hasWords, loadHints, saveHints } from "./hints";
 import { log } from "./log";
 import { ENTRY_SCHEMA, PHRASEBOOK_LANGS, RULES, addEntries, savePhrasebook, type Draft } from "./phrasebook";
@@ -116,35 +116,26 @@ export function targetsFor(source: string, i: number, day: number): string[] {
   return ["tr", others[(i + day) % others.length]];
 }
 
-async function ask<T>(client: Anthropic, model: "claude-sonnet-5-5" | "claude-opus-5-5", effort: "low" | "medium", schema: Parameters<typeof betaJSONSchemaOutputFormat>[0], system: string, user: string): Promise<T | null> {
-  const res = await client.beta.messages.parse({
-    model,
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort, format: betaJSONSchemaOutputFormat(schema) },
-    system,
-    messages: [{ role: "user", content: user }],
-  });
-  if (res.stop_reason === "refusal") return null;
-  return (res.parsed_output ?? null) as T | null;
-}
-
-async function writeLines(client: Anthropic, lang: string, count: number, day: number): Promise<TestLine[]> {
+/** Sonnet writes the day's test lines for one language. */
+function linesAsk(lang: string, count: number, day: number): Ask {
   const name = langInfo(lang).name;
   const topics = [0, 1, 2].map((k) => TOPICS[(day * 3 + k) % TOPICS.length]).join(", ");
-  const out = await ask<{ lines: TestLine[] }>(
-    client,
-    "claude-sonnet-5-5",
-    "low",
-    linesSchema,
-    `You write test material for a live speech translator used in casual calls and face-to-face conversations (friends, couples, families, travellers). Each line is something a person really says in ${name}, and what real-time speech-to-text would write for it.
+  return {
+    id: lang,
+    model: "claude-sonnet-5-5",
+    effort: "low",
+    schema: linesSchema,
+    system: `You write test material for a live speech translator used in casual calls and face-to-face conversations (friends, couples, families, travellers). Each line is something a person really says in ${name}, and what real-time speech-to-text would write for it.
 - meant: what they really said, written correctly (one or two short spoken sentences, everyday and casual, sometimes with slang or a set expression).
 - heard: the same as speech-to-text writes it while they talk fast: no punctuation, lower case where speech-to-text writes it so, fillers kept. In most lines put one or two mistakes real recognition makes in ${name}: ${MISTAKES[lang] ?? "words split or merged, similar-sounding words, names heard as ordinary words"}. Leave about one line in four without mistakes. The mistakes must be ones a recogniser really makes (sounds alike), not random typos.
 - errors: each mistake in heard, as {heard: the wrong words exactly as they appear in heard, meant: the right words}. Empty when there is none.
 Use names of people and places now and then. Topics today: ${topics}.`,
-    `Write ${count} lines in ${name} (${lang}).`,
-  );
+    user: `Write ${count} lines in ${name} (${lang}).`,
+  };
+}
+
+/** The lines Sonnet wrote, as far as they are usable. */
+function usableLines(out: { lines: TestLine[] } | null, count: number): TestLine[] {
   return (out?.lines ?? []).filter((l) => typeof l.heard === "string" && l.heard.trim() && typeof l.meant === "string" && l.meant.trim() && l.heard.length <= 400).slice(0, count);
 }
 
@@ -156,7 +147,8 @@ async function translate(line: TestLine, source: string, target: string, n: numb
   return out || null;
 }
 
-async function grade(client: Anthropic, lang: string, items: Item[]): Promise<Graded | null> {
+/** Opus grades one language's translations. */
+function gradeAsk(lang: string, items: Item[]): Ask {
   const name = langInfo(lang).name;
   const langs = PHRASEBOOK_LANGS.map((l) => `${l} = ${langInfo(l).name}`).join(", ");
   const list = items.map((it) => ({
@@ -167,12 +159,12 @@ async function grade(client: Anthropic, lang: string, items: Item[]): Promise<Gr
     known_mistakes: it.line.errors,
     translation: it.translation ?? "(no translation came back)",
   }));
-  return ask<Graded>(
-    client,
-    "claude-opus-5-5",
-    "medium",
-    gradeSchema,
-    `You check a live speech translator. Each item is something said in ${name}: what the person meant, what speech-to-text heard (with its mistakes), and the subtitle our translator wrote from what was heard.
+  return {
+    id: lang,
+    model: "claude-opus-5-5",
+    effort: "medium",
+    schema: gradeSchema,
+    system: `You check a live speech translator. Each item is something said in ${name}: what the person meant, what speech-to-text heard (with its mistakes), and the subtitle our translator wrote from what was heard.
 
 results: one per item. pass is true when a native reader of the target language would understand from the subtitle what the person MEANT, in natural wording, with nothing important lost or added. A subtitle that keeps a recognition mistake which the sentence made clear (the meant word was obvious from the rest) fails with problem "mishearing"; one that keeps a mistake nobody could have repaired still passes if the rest is right. problem: "none" when it passes; else "mishearing", "expression" (an idiom, slang or set phrase translated word for word or wrongly), "meaning", "grammar" or "other".
 
@@ -182,8 +174,8 @@ From the FAILED items only (leave the lists empty when everything passed):
 - entries: up to ${MAX_ENTRIES_PER_DAY} phrasebook entries for ${name} expressions that came out wrong (an idiom, slang or set phrase), so the translator gets them right next time. Only real, current, widely used expressions.
 
 ${RULES}`,
-    `<language>${lang} = ${name}</language>\n<languages_for_eq>${langs}</languages_for_eq>\n<items>${JSON.stringify(list)}</items>`,
-  );
+    user: `<language>${lang} = ${name}</language>\n<languages_for_eq>${langs}</languages_for_eq>\n<items>${JSON.stringify(list)}</items>`,
+  };
 }
 
 /** Do at most `limit` at once. */
@@ -215,14 +207,36 @@ export async function runSelfTest(opts: { langs?: string[]; now?: number } = {})
   const h = loadHints();
   const summary: SelfTestSummary = { pairs: {}, misheard: 0, terms: 0, entries: 0 };
   try {
-    for (const lang of opts.langs ?? PHRASEBOOK_LANGS) {
+    const langs = opts.langs ?? PHRASEBOOK_LANGS;
+    // Sonnet's lines and Opus's grades go in one batch each, for every language at once, at half
+    // price (server/batch.ts). `run` names this run, so a restart mid-run reuses its batches.
+    const run = h.lastRun ?? "first";
+    const langFailed = (lang: string, error: string) => log("selftest_lang_failed", { lang, error });
+    const written = await askAll<{ lines: TestLine[] }>(client, `selftest-lines:${run}`, langs.map((lang) => linesAsk(lang, LINES[lang] ?? LINES_OTHER, day)));
+    // Our real translators, live (as captions get them), a language at a time.
+    const itemsBy = new Map<string, Item[]>();
+    for (const lang of langs) {
+      const w = written.get(lang);
+      if (!w) continue;
+      if (!w.ok) {
+        langFailed(lang, w.error);
+        continue;
+      }
+      const lines = usableLines(w.value, LINES[lang] ?? LINES_OTHER);
+      const jobs: Omit<Item, "translation">[] = [];
+      lines.forEach((line, i) => targetsFor(lang, i, day).forEach((target) => jobs.push({ n: jobs.length, line, target })));
+      const items: Item[] = await pool(jobs, 4, async (j) => ({ ...j, translation: await translate(j.line, lang, j.target, j.n).catch(() => null) }));
+      if (items.length) itemsBy.set(lang, items);
+    }
+    const graded = await askAll<Graded>(client, `selftest-grade:${run}`, [...itemsBy].map(([lang, items]) => gradeAsk(lang, items)));
+    for (const [lang, items] of itemsBy) {
       try {
-        const lines = await writeLines(client, lang, LINES[lang] ?? LINES_OTHER, day);
-        const jobs: Omit<Item, "translation">[] = [];
-        lines.forEach((line, i) => targetsFor(lang, i, day).forEach((target) => jobs.push({ n: jobs.length, line, target })));
-        const items: Item[] = await pool(jobs, 4, async (j) => ({ ...j, translation: await translate(j.line, lang, j.target, j.n).catch(() => null) }));
-        if (!items.length) continue;
-        const g = await grade(client, lang, items);
+        const answer = graded.get(lang);
+        if (answer && !answer.ok) {
+          langFailed(lang, answer.error);
+          continue;
+        }
+        const g = answer?.value;
         if (!g) continue;
         const failed = new Set<number>();
         for (const r of g.results ?? []) {
@@ -246,7 +260,7 @@ export async function runSelfTest(opts: { langs?: string[]; now?: number } = {})
         summary.terms += added.terms;
         summary.entries += addEntries(lang, (g.entries ?? []).slice(0, MAX_ENTRIES_PER_DAY));
       } catch (err) {
-        log("selftest_lang_failed", { lang, error: err instanceof Anthropic.APIError ? `${err.status} ${err.message}` : String(err) });
+        langFailed(lang, String(err));
       }
     }
     h.lastRun = new Date(now).toISOString();

@@ -2,6 +2,9 @@
 // Soniox mock: ws://localhost:3999 — emits fake word tokens proportional to audio received,
 // translation tokens trailing each finalized segment, and <end>/<fin> markers.
 // LLM mock: http://localhost:3998/v1/messages — echoes "✨ <utterance>" after a delay.
+// Counting: every request is counted by kind (test/llm-count.ts); GET /stats returns the counts so
+// far (POST /stats/reset starts again), and they are printed when the mock is stopped.
+import { LlmCounter } from "./llm-count";
 import { reply } from "./sse";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
@@ -80,7 +83,20 @@ wss.on("connection", (ws, req) => {
 });
 
 let calls = 0;
+const counter = new LlmCounter();
+const printStats = () => console.log(JSON.stringify({ mock: "llm_stats", ...counter.summary() }));
+for (const sig of ["SIGTERM", "SIGINT"] as const)
+  process.on(sig, () => {
+    printStats();
+    process.exit(0);
+  });
 createServer((req, res) => {
+  if (req.url?.startsWith("/stats")) {
+    if (req.method === "POST") counter.reset();
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(counter.summary()));
+    return;
+  }
   let body = "";
   req.on("data", (c) => (body += c));
   req.on("end", () => {
@@ -97,9 +113,11 @@ createServer((req, res) => {
     // Every 4th call is deliberately late, to exercise the 1500 ms deadline.
     const delay = phrase !== undefined || fragment !== undefined ? 250 : n % 4 === 0 ? 2200 : 350;
     console.log(JSON.stringify({ mock: "llm_call", n, target, hasContext, delay, model: parsed.model, thinking: parsed.thinking }));
+    const out = phrase !== undefined ? `◆ (${target}) ${phrase}` : fragment !== undefined ? `~ (${target}) ${fragment}` : `✨ (${target}) ${utterance}`;
+    counter.add(parsed, out);
     setTimeout(() => {
       if (res.destroyed) return;
-      reply(res, parsed, `msg_${n}`, phrase !== undefined ? `◆ (${target}) ${phrase}` : fragment !== undefined ? `~ (${target}) ${fragment}` : `✨ (${target}) ${utterance}`);
+      reply(res, parsed, `msg_${n}`, out);
     }, delay);
   });
 }).listen(Number(process.env.MOCK_LLM_PORT ?? 3998));

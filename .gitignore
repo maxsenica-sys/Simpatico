@@ -13,3 +13,4 @@ content/out/
 
 # Temporary copies used by parallel agents
 .claude/worktrees/
+server/.bench-pipeline-*

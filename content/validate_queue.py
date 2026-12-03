@@ -3,7 +3,9 @@
 import csv, re, sys
 COLS = "post_id,feature_id,angle_name,audience,format,hook,old_way,cost,mechanic,change,ask,caption,hashtags,voiceover_script,pose_1,pose_2,pose_3,pose_4,pose_5,ui_card,tiktok_hook,tiktok_caption,tiktok_sound".split(",")
 LIMITS = {"hook": 9, "old_way": 9, "cost": 14, "mechanic": 14, "change": 14, "ask": 7, "tiktok_hook": 7}
-ASKS = {"Try Simpatico free on iPhone.", "Send someone your call card.", "Link in bio. Talk to anyone."}
+ASKS = {"Free for 14 days. Link in bio.", "Send someone your call card.", "Link in bio. Talk to anyone."}
+# What the app costs may only be said the true way (see RULES.md, "What it costs").
+FREE = r"\b(unlimited|free forever|forever free|always free|completely free|totally free|100% free|free on iphone|app store|no cost|costs nothing)\b"
 AUD = {"couples", "families", "travellers", "newcomers", "friends", "everyone"}
 FMT = {"carousel", "still", "reel"}
 UI = {"ui-call-captions", "ui-inperson-split", "ui-home-callbutton", "ui-call-card-share", "ui-group-captions", "ui-language-picker", "ui-transcript"}
@@ -52,6 +54,7 @@ def check(path):
         allt = " ".join(r[c] for c in COLS)
         if re.search("[–—]", allt): e("has an en or em dash")
         if re.search(US, allt, re.I): e(f"US spelling: {re.search(US, allt, re.I).group(0)}")
+        if re.search(FREE, allt, re.I): e(f"promises more than is true about the price: {re.search(FREE, allt, re.I).group(0)}")
         if re.search("[\U0001F300-\U0001FAFF☀-➿]", allt): e("has an emoji")
         # Plain words: regional slang, borrowed family words and local place names, outside quoted slang examples.
         plain = re.sub(r"'[^']*'", "", " ".join(r[c] for c in ["hook", "old_way", "cost", "mechanic", "change", "caption", "voiceover_script", "tiktok_hook", "tiktok_caption"]).replace("\u2019", "'"))

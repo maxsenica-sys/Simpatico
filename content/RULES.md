@@ -15,7 +15,15 @@ post_id, feature_id, angle_name, audience, format, hook, old_way, cost, mechanic
 | ask | One action | 7 |
 
 Rules: one feature per post; pain opens, never the app; the mechanic shows the phone doing it; if it needs a sixth beat, split it.
-The ask rotates across exactly three variants: "Try Simpatico free on iPhone." / "Send someone your call card." / "Link in bio. Talk to anyone."
+The ask rotates across exactly three variants: "Free for 14 days. Link in bio." / "Send someone your call card." / "Link in bio. Talk to anyone."
+The link in the bio is the website. Never send people to the App Store until the iPhone app is listed there.
+
+## What it costs (the only true things to say)
+- Free for 14 days. After that, 20 free minutes a month for the person who starts the conversation.
+- The people they call, or talk to in person, never pay.
+- Paid plans are coming. Do not name a price or a plan in a post.
+- Never say unlimited, free forever, always free or "free on iPhone" (checked by validate_queue.py).
+- On the ask slide, the free-trial ask carries one small line under it: "The person you call never pays." (In person posts: "The person you talk to never pays." Group posts: "The people you call never pay."). The studio adds it.
 
 ## Fields
 - post_id: S + three digits (your assigned range).
@@ -34,7 +42,7 @@ The ask rotates across exactly three variants: "Try Simpatico free on iPhone." /
 ## Everywhere
 - No em dashes or en dashes. No emojis.
 - Australian spelling (colour, favourite, mum, organise, realise, travelling, centre). Never: color, favorite, mom, organize, realize, traveling, center.
-- Only what the app really does today (features.csv, shipped). Never promise read-aloud, QR joining, prices or plans.
+- Only what the app really does today (features.csv, shipped). Never promise read-aloud, QR joining, prices or plans (see "What it costs" for the only exception).
 - Never name competitors.
 - Real details make it believable: name the languages (Turkish, Vietnamese, Arabic, Hindi, Mandarin, Spanish, Tagalog, Korean, Greek, Italian...). Places only when everyone knows them.
 

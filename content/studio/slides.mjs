@@ -36,6 +36,7 @@ export const CSS = `${LOCKUP_CSS}${SCREEN_CSS}
 .steps{display:flex;flex-direction:column;gap:22px}
 .step{display:flex;align-items:center;gap:26px;font-size:42px;font-weight:700;color:${C.ink};line-height:1.15;letter-spacing:-.01em}
 .step b{flex:none;width:76px;height:76px;border-radius:50%;background:${C.mint};color:${C.dark};display:grid;place-items:center;font-size:40px;font-weight:800}
+.asknote{font-size:36px;font-weight:700;color:${C.mint};text-align:center;line-height:1.2}
 .slogan{font-size:32px;font-weight:700;color:rgba(244,245,247,.6);text-align:center;line-height:1.25}
 `;
 const FIT = `<script>for(const el of document.querySelectorAll('[data-fit]')){let[max,min]=el.dataset.fit.split(',').map(Number),s=max;el.style.fontSize=s+'px';while(s>min&&(el.scrollHeight>el.clientHeight+1||el.scrollWidth>el.clientWidth+1)){s-=2;el.style.fontSize=s+'px'}}</script>`;
@@ -99,9 +100,14 @@ export function frame(post, beat, opts = {}) {
       : post.ui_card === "ui-group-captions" ? ["Send one link.", "Everyone taps it. No app needed.", "Each person reads in their own language."]
       : ["Send a link.", "They tap it. No app, no account.", "Talk in your language. Read theirs."];
     const cy = tt ? 250 : 96;
+    // The free-trial ask says who never pays, in one small line under it (RULES.md, "What it costs").
+    const note = /^Free for 14 days/.test(post.ask)
+      ? post.ui_card === "ui-inperson-split" ? "The person you talk to never pays." : post.ui_card === "ui-group-captions" ? "The people you call never pay." : "The person you call never pays."
+      : "";
     inner += art(W, H, motif(tone, -260, H - 760, 30) + motif(tone, W - 700, -420, 26, true));
     inner += `<div data-a="card" style="left:0;right:0;top:${cy}px;display:flex;justify-content:center"><div class="askcard small">${mark(150, "big")}<span>Simpatico</span></div></div>`;
-    inner += `<div class="head" data-fit="80,48" style="left:${pad + 40}px;top:${cy + 330}px;width:${W - 2 * pad - 80}px;height:190px;color:${C.ink};text-align:center;align-items:center;justify-content:center"><span class="t">${words(text)}</span></div>`;
+    inner += `<div class="head" data-fit="80,48" style="left:${pad + 40}px;top:${cy + (note ? 300 : 330)}px;width:${W - 2 * pad - 80}px;height:${note ? 170 : 190}px;color:${C.ink};text-align:center;align-items:center;justify-content:center"><span class="t">${note ? text.split(/(?<=\.) /).map(words).join("<br>") : words(text)}</span></div>`;
+    if (note) inner += `<div class="asknote" data-a="note" style="left:0;right:0;top:${cy + 490}px">${esc(note)}</div>`;
     inner += `<div class="steps" style="left:${tt ? 110 : 150}px;top:${cy + 560}px;width:${tt ? 760 : 780}px">${steps.map((t, i) => `<div class="step" data-a="step"><b>${i + 1}</b><span>${esc(t)}</span></div>`).join("")}</div>`;
     inner += `<div class="slogan" data-a="slogan" style="left:0;right:0;top:${cy + (tt ? 1010 : 985)}px">Different languages. Same conversation.</div>`;
     if (chrome && !tt) inner += `<div style="left:0;right:0;top:${footY + 26}px;display:flex;justify-content:center">${dots(5, tone)}</div>`;

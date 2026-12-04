@@ -1024,7 +1024,7 @@ p { margin: 0; line-height: 1.5; }
 .ip-langs-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
 .ip-langs-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: flex; flex-direction: column; }
 .ip-langs-list hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
-.ip-lang-item { display: flex; align-items: baseline; gap: 8px; padding: 11px 12px; border-radius: 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.ip-lang-item { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; font-size: 0.9rem; border-radius: 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .ip-lang-item b { font-weight: 650; }
 .ip-lang-item small { color: var(--muted); }
 .ip-lang-item.on { background: rgba(91, 140, 255, 0.18); }
@@ -1063,7 +1063,13 @@ p { margin: 0; line-height: 1.5; }
 .ip-end-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: stretch; }
 .ip-end-actions .btn { padding-inline: 10px; line-height: 1.2; }
 .ip-again-lang { justify-self: center; font-size: 0.8rem; padding: 5px 12px; }
-.ip-end .ip-langs { inset: 16px; text-align: start; }
+.ip-end-main, .ip-end-more { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+/* The language list for Talk again: over everything, clear of the notch and home bar, with a
+   plain × that is always in view. */
+.ip-pick-over { position: absolute; inset: 0; z-index: 30; background: rgba(11, 13, 16, 0.6); }
+.ip-pick-over .ip-langs { inset: calc(var(--safe-t) + 12px) 14px calc(var(--safe-b) + 12px); text-align: start; }
+.ip-langs-x { flex: none; width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; }
+.ip-lang-detect { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; margin-bottom: 4px; }
 .ip-end-card .check { text-align: start; }
 .end-keep { margin-top: 14px; text-align: start; }
 /* Before a call or In person: the small green "this will be kept" line, and a tiny switch under it. */
@@ -1120,7 +1126,14 @@ p { margin: 0; line-height: 1.5; }
 .ip-live.side .ip-head { min-height: 32px; }
 .ip-live.side .ip-own { height: calc(0.95rem * 1.35 * 3 + 0.68rem * 1.4 + 16px); padding: 6px 12px; }
 .ip-live.side .ip-end { overflow-y: auto; display: flex; padding: 12px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px); }
-.ip-live.side .ip-end-card { margin: auto; gap: 10px; padding: 18px 20px; }
+.ip-live.side .ip-end-card { margin: auto; flex-direction: row; align-items: center; gap: 22px; width: min(720px, 100%); padding: 18px 22px; }
+.ip-live.side .ip-end-main, .ip-live.side .ip-end-more { flex: 1; gap: 10px; }
+.ip-live.side .ip-end-more .check small { font-size: 0.74rem; }
+/* On its side the list is short and wide: three columns of languages, the header with its × fixed above. */
+.ip-live.side .ip-pick-over .ip-langs { inset: calc(var(--st) + 10px) calc(var(--sr) + 14px) calc(var(--sb) + 10px) calc(var(--sl) + 14px); }
+.ip-live.side .ip-pick-over .ip-langs-head { padding-block: 6px; }
+.ip-live.side .ip-pick-over .ip-langs-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0 6px; }
+.ip-live.side .ip-pick-over .ip-langs-list hr, .ip-live.side .ip-pick-over .ip-lang-detect { grid-column: 1 / -1; }
 
 /* Caption box: the faint preview's own strip (two lines, fixed), under the settled text. */
 .cap-frame.with-preview .captions.cap-box-scroll { height: calc(var(--cap-size) * var(--cap-lh) * (var(--cap-lines) - 1)); }

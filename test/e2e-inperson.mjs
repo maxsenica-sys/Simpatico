@@ -448,9 +448,9 @@ try {
     await ap.getByRole("button", { name: "End" }).click();
     await card.waitFor({ timeout: 5000 });
     await card.locator(".ip-again-lang").click();
-    await ap.locator(".ip-end .ip-langs").waitFor();
+    await ap.locator(".ip-pick-over .ip-langs").waitFor();
     await ap.screenshot({ path: out("inperson-again-2-languages.png") });
-    await ap.locator(".ip-end .ip-lang-item", { hasText: "Türkçe" }).first().click();
+    await ap.locator(".ip-pick-over .ip-lang-item", { hasText: "Türkçe" }).first().click();
     if (!/Türkçe/.test(await card.locator(".ip-again-lang").textContent())) throw new Error("the small button should show the language picked");
     await card.getByRole("button", { name: "Talk again" }).click();
     await card.waitFor({ state: "detached", timeout: 10000 });
@@ -467,6 +467,106 @@ try {
     const kept = await ap.locator(".talk-row").count();
     if (kept !== 2) throw new Error("two saved conversations expected (the carried-on one, and the new one), got " + kept);
     await ap.close();
+  }
+
+  step("Talk again on its side: the end card and the language list fit the sideways screen; ×, a tap outside and Escape close the list; the layout comes back as it was");
+  {
+    const lp = await (await browser.newContext({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-AU", permissions: ["microphone"] })).newPage();
+    const inView = async (loc, what, W, H) => {
+      const b = await loc.boundingBox();
+      if (!b || b.x < -1 || b.y < -1 || b.x + b.width > W + 1 || b.y + b.height > H + 1) throw new Error(`${what} should be fully on screen: ${JSON.stringify(b)}`);
+    };
+    const talk = async () => lp.waitForFunction(() => document.querySelectorAll(".ip-half.me .ip-own-list p").length >= 1, null, { timeout: 25000 });
+    await lp.goto(BASE + "/talk");
+    await lp.getByRole("button", { name: "Start" }).click();
+    await lp.locator(".ip-live.side").waitFor({ timeout: 10000 });
+    await talk();
+    await lp.getByRole("button", { name: "End" }).click();
+    const card = lp.getByRole("dialog", { name: "Conversation ended" });
+    await card.waitFor({ timeout: 5000 });
+    for (const [name, loc] of [["the card", lp.locator(".ip-end-card")], ["Talk again", card.getByRole("button", { name: "Talk again" })], ["Save", card.getByRole("button", { name: "Save conversation" })], ["the language button", card.locator(".ip-again-lang")], ["Done", card.getByRole("button", { name: "Done" })]]) await inView(loc, name, 844, 390);
+    await lp.screenshot({ path: out("inperson-again-3-side-card.png") });
+    const before = await card.locator(".ip-again-lang").textContent();
+    // Open the list: ×, the languages and "Let them talk first" on screen, three columns.
+    await card.locator(".ip-again-lang").click();
+    const list = lp.locator(".ip-pick-over .ip-langs");
+    await list.waitFor();
+    await inView(list, "the language list", 844, 390);
+    await inView(lp.locator(".ip-pick-over .ip-langs-x"), "the × of the language list", 844, 390);
+    await inView(lp.locator(".ip-pick-over .ip-lang-item", { hasText: "Türkçe" }).first(), "Türkçe", 844, 390);
+    await lp.locator(".ip-pick-over .ip-lang-detect").waitFor();
+    const cols = await lp.evaluate(() => new Set([...document.querySelectorAll(".ip-pick-over .ip-lang-item:not(.ip-lang-detect)")].slice(0, 9).map((e) => Math.round(e.getBoundingClientRect().left))).size);
+    if (cols !== 3) throw new Error("on its side the languages should be in three columns, got " + cols);
+    await lp.screenshot({ path: out("inperson-again-4-side-languages.png") });
+    // Three ways out without choosing: ×, a tap outside, Escape. Nothing changes.
+    await lp.locator(".ip-pick-over .ip-langs-x").click();
+    await list.waitFor({ state: "detached" });
+    await card.locator(".ip-again-lang").click();
+    await list.waitFor();
+    await lp.mouse.click(4, 200);
+    await list.waitFor({ state: "detached" });
+    await card.locator(".ip-again-lang").click();
+    await list.waitFor();
+    await lp.keyboard.press("Escape");
+    await list.waitFor({ state: "detached" });
+    if ((await card.locator(".ip-again-lang").textContent()) !== before) throw new Error("closing the list should change nothing");
+    // A wrong pick can be put right: pick one, then another.
+    await card.locator(".ip-again-lang").click();
+    await lp.locator(".ip-pick-over .ip-lang-item", { hasText: "Français" }).first().click();
+    await card.locator(".ip-again-lang").click();
+    await lp.locator(".ip-pick-over .ip-lang-item", { hasText: "Türkçe" }).first().click();
+    await card.getByRole("button", { name: "Talk again" }).click();
+    await card.waitFor({ state: "detached", timeout: 10000 });
+    let k = await layout(lp);
+    if (!k.side || k.live !== 0 || !fills(k)) throw new Error("Talk again on its side should come back side by side: " + JSON.stringify(k));
+    if (!/Türkçe/.test(await lp.locator(".ip-half.them .ip-lang").textContent())) throw new Error("the last language picked should be used");
+
+    // Rotation locked (the screen stays upright), phone held sideways: the same, drawn turned; and it
+    // comes back turned straight away after Talk again, before any new sensor reading.
+    await lp.setViewportSize({ width: 390, height: 844 });
+    await lp.goto(BASE + "/talk");
+    await lp.getByRole("button", { name: "Start" }).click();
+    await lp.locator(".ip-live").waitFor({ timeout: 10000 });
+    await held(lp, ...UPRIGHT);
+    await lp.waitForTimeout(700);
+    await held(lp, ...LEFT);
+    await lp.waitForTimeout(1900);
+    k = await layout(lp);
+    if (!k.side || k.live !== 90) throw new Error("locked and held sideways should be side by side, turned: " + JSON.stringify(k));
+    await talk();
+    await lp.getByRole("button", { name: "End" }).click();
+    await card.waitFor({ timeout: 5000 });
+    for (const [name, loc] of [["the card", lp.locator(".ip-end-card")], ["Talk again", card.getByRole("button", { name: "Talk again" })], ["Done", card.getByRole("button", { name: "Done" })]]) await inView(loc, name + " (turned)", 390, 844);
+    await card.locator(".ip-again-lang").click();
+    await inView(lp.locator(".ip-pick-over .ip-langs"), "the language list (turned)", 390, 844);
+    await inView(lp.locator(".ip-pick-over .ip-langs-x"), "the × (turned)", 390, 844);
+    await lp.screenshot({ path: out("inperson-again-5-locked-languages.png") });
+    await lp.locator(".ip-pick-over .ip-langs-x").click();
+    await card.getByRole("button", { name: "Talk again" }).click();
+    await card.waitFor({ state: "detached", timeout: 10000 });
+    k = await layout(lp);
+    if (!k.side || k.live !== 90 || !fills(k)) throw new Error("Talk again with rotation locked should come back turned side by side at once: " + JSON.stringify(k));
+
+    // Chosen with the button (phone upright), and flipped: both come back after Talk again.
+    await lp.goto(BASE + "/talk");
+    await lp.getByRole("button", { name: "Start" }).click();
+    await lp.locator(".ip-live").waitFor({ timeout: 10000 });
+    await lp.getByRole("button", { name: "Side by side" }).click();
+    await lp.getByRole("button", { name: "Flip" }).click();
+    await talk();
+    await lp.getByRole("button", { name: "End" }).click();
+    await card.waitFor({ timeout: 5000 });
+    await card.getByRole("button", { name: "Talk again" }).click();
+    await card.waitFor({ state: "detached", timeout: 10000 });
+    k = await layout(lp);
+    if (!k.side || !(await lp.locator(".ip-live.flipped").count())) throw new Error("the Side by side choice and Flip should come back after Talk again: " + JSON.stringify(k));
+    // A conversation started from the setup screen starts plain again.
+    await lp.goto(BASE + "/talk");
+    await lp.getByRole("button", { name: "Start" }).click();
+    await lp.locator(".ip-live").waitFor({ timeout: 10000 });
+    k = await layout(lp);
+    if (k.side || (await lp.locator(".ip-live.flipped").count())) throw new Error("a new conversation from the setup screen should start plain: " + JSON.stringify(k));
+    await lp.close();
   }
 
   // ---------------------------------------------------------------- nothing gets lost

@@ -81,6 +81,7 @@ export function InPerson() {
   const begin = async (prev?: SavedTalk) => {
     // Inside the tap: the motion sensor (so the layout can follow the phone with rotation locked).
     askMotion();
+    forgetLayout();
     setError(null);
     setPhase("starting");
     // Whatever "change" below last set, not what it was when this screen opened; a continued
@@ -829,11 +830,29 @@ const session = { current: null as Session | null };
  *   choice on its next reading, so Side by side sometimes snapped back.)
  * `turn`: the quarter turns (0, 90, 270) the layout is drawn at, to fit the screen as it is.
  */
+/**
+ * How the screen was laid out when a conversation ended, so Talk again comes back the same way
+ * (side by side stays side by side, a Flip stays flipped) instead of starting upright and
+ * working it out again. Forgotten when a conversation is started from the setup screen.
+ */
+const layoutMemo: { held: { held: Held; dir: 90 | 270 } | null; locked: boolean; override: boolean | null; flipped: boolean } = { held: null, locked: false, override: null, flipped: false };
+function forgetLayout() {
+  layoutMemo.held = null;
+  layoutMemo.locked = false;
+  layoutMemo.override = null;
+  layoutMemo.flipped = false;
+}
+
 function useLayout() {
-  const [vp, setVp] = useState({ w: 390, h: 844, angle: 0 });
-  const [held, setHeld] = useState<{ held: Held; dir: 90 | 270 } | null>(null);
-  const [locked, setLocked] = useState(false);
-  const [override, setOverride] = useState<boolean | null>(null);
+  const [vp, setVp] = useState(() => (typeof window === "undefined" ? { w: 390, h: 844, angle: 0 } : { w: window.innerWidth, h: window.innerHeight, angle: 0 }));
+  const [held, setHeld] = useState<{ held: Held; dir: 90 | 270 } | null>(layoutMemo.held);
+  const [locked, setLocked] = useState(layoutMemo.locked);
+  const [override, setOverride] = useState<boolean | null>(layoutMemo.override);
+  useEffect(() => {
+    layoutMemo.held = held;
+    layoutMemo.locked = locked;
+    layoutMemo.override = override;
+  }, [held, locked, override]);
   const screenTurned = useRef(false);
   const calibrate = useRef<((d: 90 | 270) => void) | null>(null);
   const vpLand = vp.w > vp.h;
@@ -927,7 +946,10 @@ function turnedStyle(turn: 0 | 90 | 270, side: boolean, vp: { w: number; h: numb
 function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => void; onAgain: (old: Session, their: string | null) => Promise<void> }) {
   const t = useT();
   const [, setTick] = useState(0);
-  const [flipped, setFlipped] = useState(false);
+  const [flipped, setFlipped] = useState(layoutMemo.flipped);
+  useEffect(() => {
+    layoutMemo.flipped = flipped;
+  }, [flipped]);
   const [size, setSize] = useState(1);
   const lay = useLayout();
   // "Didn't catch that": shown on both halves (each in its own language) for a few seconds.
@@ -944,10 +966,23 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
   /** Whose language list is open (each opens inside that person's half, the right way up). */
   const [picking, setPicking] = useState<"me" | "them" | "again" | null>(null);
   // A turn of the phone starts the new layout plain: Flip is undone, any open list closes.
+  // (Not when the screen first appears: Talk again comes back as the last conversation was.)
+  const firstLayout = useRef(true);
   useEffect(() => {
+    if (firstLayout.current) {
+      firstLayout.current = false;
+      return;
+    }
     setFlipped(false);
     setPicking(null);
   }, [lay.turns]);
+  // Escape closes an open language list.
+  useEffect(() => {
+    if (!picking) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setPicking(null);
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [picking]);
   const [them, setThem] = useState<Strings>(en);
   useEffect(() => {
     const f = () => setTick((n) => n + 1);
@@ -1058,6 +1093,8 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
       {done && (
         <div className="ip-end" role="dialog" aria-modal="true" aria-label={t("talkEnded")}>
           <div className="ip-end-card">
+            {/* Two parts: upright they stack; on its side they sit next to each other, so it all fits. */}
+            <div className="ip-end-main">
             <h2>{t("talkEnded")}</h2>
             <p className="muted small">
               {t("talkLines", { n: String(s.talk().lines.length) })} · {t("minutesShort", { n: String(Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))) })}
@@ -1082,6 +1119,8 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
                 {againLang ? langInfo(againLang).native : t("ipDetect")} ▾
               </button>
             </div>
+            </div>
+            <div className="ip-end-more">
             <label className="check">
               <input
                 type="checkbox"
@@ -1102,19 +1141,25 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
             <button className="btn" onClick={onEnd}>
               {t("talkDone")}
             </button>
+            </div>
           </div>
-          {picking === "again" && (
-            <LangList
-              title={t("ipTheirLang")}
-              current={againLang}
-              exclude={s.mine}
-              onPick={(code) => {
-                setNextTheirs(code);
-                setPicking(null);
-              }}
-              onClose={() => setPicking(null)}
-            />
-          )}
+        </div>
+      )}
+      {/* Their language for Talk again: over the whole screen, whichever way it is held. The ×,
+          a tap outside the list, or Escape closes it without changing anything. */}
+      {done && picking === "again" && (
+        <div className="ip-pick-over" onClick={(e) => e.target === e.currentTarget && setPicking(null)}>
+          <LangList
+            title={t("ipTheirLang")}
+            current={againLang}
+            exclude={s.mine}
+            detect={{ label: t("ipDetect"), on: againLang === null }}
+            onPick={(code) => {
+              setNextTheirs(code);
+              setPicking(null);
+            }}
+            onClose={() => setPicking(null)}
+          />
         </div>
       )}
       <section className="ip-half them" lang={s.theirs ?? undefined} dir={s.theirs && isRtl(s.theirs) ? "rtl" : "ltr"}>
@@ -1141,7 +1186,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
             current={s.theirs}
             exclude={s.mine}
             onPick={(code) => {
-              s.setTheirs(code);
+              if (code) s.setTheirs(code);
               setPicking(null);
             }}
             onClose={() => setPicking(null)}
@@ -1197,7 +1242,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
             current={s.mine}
             exclude={s.theirs}
             onPick={(code) => {
-              s.setMine(code);
+              if (code) s.setMine(code);
               setPicking(null);
             }}
             onClose={() => setPicking(null)}
@@ -1303,7 +1348,7 @@ function OwnHistory({ session: s, who, label, latest }: { session: Session; who:
   );
 }
 
-function LangList({ title, current, exclude, onPick, onClose }: { title: string; current: string | null; exclude: string | null; onPick: (code: string) => void; onClose: () => void }) {
+function LangList({ title, current, exclude, onPick, onClose, detect }: { title: string; current: string | null; exclude: string | null; onPick: (code: string | null) => void; onClose: () => void; detect?: { label: string; on: boolean } }) {
   const cur = baseLang(current);
   const not = baseLang(exclude);
   const first = [...new Set([...loadRecent().flatMap((r) => (baseLang(r.lang) ? [baseLang(r.lang)!] : [])), ...COMMON])].filter((c) => c !== not);
@@ -1318,11 +1363,16 @@ function LangList({ title, current, exclude, onPick, onClose }: { title: string;
     <div className="ip-langs" role="dialog" aria-label={title}>
       <div className="ip-langs-head">
         <b>{title}</b>
-        <button className="round-btn" onClick={onClose} aria-label="×">
+        <button className="round-btn ip-langs-x" onClick={onClose} aria-label="Close">
           ×
         </button>
       </div>
       <div className="ip-langs-list">
+        {detect && (
+          <button className={`ip-lang-item ip-lang-detect ${detect.on ? "on" : ""}`} onClick={() => onPick(null)}>
+            <b>{detect.label}</b>
+          </button>
+        )}
         {first.map((c) => item(c, langInfo(c).native, langInfo(c).name))}
         <hr />
         {rest.map((l) => item(l.code, l.native, l.name))}

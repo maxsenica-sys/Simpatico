@@ -216,7 +216,8 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
 - <people_in_call> lists who is on this call. Speech recognition often turns a name said in another accent into a similar-sounding word (an English speaker saying the Turkish name "Ezgi" can come out as "esky"); <name_hints> points these out. If the word works as a name in the sentence (someone is spoken to, or something is said about them), write the person's name. If it clearly has its ordinary meaning ("grab the esky from the car"), keep that. Never add a name that wasn't said.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
 - <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
-- <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Never mention it.
+- <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Choose one reading: never put both the heard word and the intended word in the subtitle. Never mention it.
+- People who share a little of each other's language often say a sentence, or part of one, in the reader's language instead of their own. The subtitle is always in the target language. When what was said is already in the target language, the subtitle is those same words, tidied; never translate them into the speaker's language or any other.
 - Some words mean different things by region or context (Australian "footy" is AFL in most states but rugby league in New South Wales and Queensland; "football" differs by country). Decide from the conversation, the speaker's region and topics; if it is still unclear, keep the neutral meaning ("football", "the game") rather than guessing.
 - Gender: <people> gives the speaker's and listener's gender. Use the speaker's only where the speaker refers to themselves (I, me, my: Russian "я устала", Portuguese "obrigada", Hindi "मैं गई"), and the listener's only where they are addressed as one person (you: Arabic "أنتِ", Spanish "¿estás cansada?"). Everyone else follows the conversation: people mentioned get the gender the context gives them, groups stay plural ("Are they coming?" about several people), "we" is the group, and where nothing says otherwise use neutral wording or the grammatical default. Never put the speaker's or listener's gender on anyone else: a woman saying "My friend is tired" in French is "Mon ami est fatigué" (the friend's gender is unknown), not "Mon amie est fatiguée". The source can show gender too (Russian past tenses, Hindi and Urdu verb endings, Thai "ครับ"/"ค่ะ", Arabic and Hebrew verb forms): use those clues. Never add a gender the source doesn't have: Turkish "o", Persian "u", Indonesian "dia", spoken Chinese "tā" become "they" (or the person's name) in English, never "he/she" or a slash. Example: "O da geliyor mu?" is "Are they coming too?", not "Is he coming too?".
 - Words of address (mate, bro, dude and their equivalents: டா, மச்சான், రా, బావ, maga, yaar, bhai, ya habibi) follow the listener's gender and your relationship: to a woman use the feminine or a neutral one.
@@ -287,23 +288,43 @@ export function looksUntranslated(source: string, out: string): boolean {
  * who share a little of each other's language switch into it all the time (a Turkish speaker
  * saying a sentence in English to an English reader), and names or borrowed words are the same in
  * both. Treated as a failure, such a line was retried, failed the same way and was never shown at
- * all. So ask once which it is: "same" (the first subtitle stands), a real translation, or null.
+ * all. So one small yes/no question settles it: is this text in the reader's language? Yes: the
+ * subtitle stands. No: a failed translation (retried, and in the end its words are shown as said).
  */
-async function resolveEcho(again: (extra: Anthropic.MessageParam[]) => Promise<Anthropic.Message>, raw: string, source: string, tgt: string): Promise<"same" | string | null> {
+/** The share of a text's letters that are in a language's own script (1 for Latin-script languages). */
+const SCRIPT: Record<string, RegExp> = { ru: /\p{Script=Cyrillic}/u, ar: /\p{Script=Arabic}/u, ur: /\p{Script=Arabic}/u, hi: /\p{Script=Devanagari}/u, bn: /\p{Script=Bengali}/u, zh: /\p{Script=Han}/u, ja: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, ko: /\p{Script=Hangul}/u, el: /\p{Script=Greek}/u, th: /\p{Script=Thai}/u, he: /\p{Script=Hebrew}/u };
+function inScript(text: string, lang: string): number | null {
+  const re = SCRIPT[baseLang(lang) ?? ""];
+  if (!re) return null;
+  const letters = Array.from(text).filter((c) => /\p{L}/u.test(c));
+  return letters.length ? letters.filter((c) => re.test(c)).length / letters.length : null;
+}
+/**
+ * The speaker said it in the reader's language and the "translation" came back in another script
+ * (an English-set speaker's Russian turned into English for a Russian reader): the words as said
+ * are the subtitle. Only decidable when the reader's language has its own script.
+ */
+export function saidInTargetScript(source: string, out: string, targetLang: string): boolean {
+  const s = inScript(source, targetLang);
+  const o = inScript(out, targetLang);
+  return s !== null && o !== null && s >= 0.7 && o < 0.5;
+}
+
+async function inLanguage(text: string, targetLang: string, signal: AbortSignal): Promise<boolean> {
   try {
-    const res = await again([
-      { role: "assistant", content: raw.trim() || source },
+    const res = await client!.messages.create(
       {
-        role: "user",
-        content: `Your subtitle uses the speaker's own words. If that is right, because the speaker said this in ${tgt} already (all or most of it), or because the words are the same in both languages, reply exactly [same]. If it is not, reply with the translation into ${tgt} only.`,
+        model: MODEL,
+        max_tokens: 5,
+        thinking: { type: "disabled" },
+        system: "You identify languages. Answer with one word: yes or no.",
+        messages: [{ role: "user", content: `Is this text written entirely or mostly in ${langInfo(targetLang).name}?\n\n<text>${text}</text>` }],
       },
-    ]);
-    const out = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
-    if (/^\[?same\]?\.?$/i.test(out)) return "same";
-    const text = subtitleOnly(out);
-    return text && !looksUntranslated(source, text) ? text : null;
+      { signal, maxRetries: 0 },
+    );
+    return /^\s*yes\b/i.test(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -436,27 +457,18 @@ export async function refine(input: RefineInput): Promise<string | null> {
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
       .join("");
     let text = subtitleOnly(raw);
+    if (text && saidInTargetScript(input.source, text, input.targetLang)) {
+      log("refine_same_language", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, by: "script" });
+      return input.source.trim();
+    }
     if (text && looksUntranslated(input.source, text)) {
-      const echo = await resolveEcho(
-        (extra) =>
-          client!.messages.create(
-            { model: MODEL, max_tokens: maxTokens, thinking: { type: "disabled" }, output_config: { effort: "medium" }, system: [{ type: "text", text: SYSTEM }, { type: "text", text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }, ...extra] },
-            { signal: input.signal, maxRetries: 0 },
-          ),
-        raw,
-        input.source,
-        tgt,
-      );
-      if (echo === "same") {
-        // Said in the reader's language: their words as said are the subtitle.
+      // Said in the reader's language: their words as said are the subtitle.
+      if (await inLanguage(text, input.targetLang, input.signal)) {
         log("refine_same_language", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
         return text;
       }
-      if (!echo) {
-        log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
-        return null;
-      }
-      text = echo;
+      log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
+      return null;
     }
     text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.source)], (extra) =>
       client!.messages.create(
@@ -482,7 +494,8 @@ const PHRASE_SYSTEM = `You write the subtitles for a live video call between peo
 - <people_in_call> and <name_hints>: a word that sounds like someone in the call (an English speaker's "esky" for the Turkish name "Ezgi") is that person's name when it works as a name in the sentence; otherwise keep its ordinary meaning.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
 - <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
-- <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Never mention it.
+- <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Choose one reading: never put both the heard word and the intended word in the subtitle. Never mention it.
+- People who share a little of each other's language often say a sentence, or part of one, in the reader's language instead of their own. The subtitle is always in the target language. When what was said is already in the target language, the subtitle is those same words, tidied; never translate them into the speaker's language or any other.
 - Words that differ by region or context (Australian "footy": AFL or rugby league) follow the conversation and <speaker_profile>; if still unclear, keep the neutral meaning rather than guessing.
 - Gender: <people> gives the speaker's and listener's gender. Apply the speaker's only where they refer to themselves (I, me, my) and the listener's only where they are addressed as one person (you). Everyone else follows the conversation: groups stay plural, people mentioned get the gender the context gives them, otherwise neutral wording. Never put the speaker's gender on a friend, colleague or anyone else they mention. Clues in the source (verb endings, Thai "ครับ"/"ค่ะ") count too. Never add a gender the source doesn't have: Turkish "o", Indonesian "dia" and similar become just "they" (or the person's name) in English, never "he/she".
 - The transcript comes from speech recognition and can contain mistakes, especially names, characters and slang in accents or soft speech ("pin okio" for Pinocchio). Use what was said before and the recent conversation to work out what was meant, but translate only the new phrase.
@@ -592,20 +605,17 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     // Test harness only: never set in production, where no words of a conversation are logged.
     if (process.env.DEBUG_PHRASES === "1") console.log(JSON.stringify({ phrase: input.phrase, final: input.final, out: raw }));
     let text = subtitleOnly(raw);
+    if (text && saidInTargetScript(input.phrase, text, input.targetLang)) return input.phrase.trim();
     if (text && looksUntranslated(input.phrase, text)) {
       // A preview is replaced within a second: shown as it came (the speaker's words, when they
       // are speaking the reader's language).
       if (input.onPartial) return text;
-      const echo = await resolveEcho((extra) => client!.messages.create({ ...params, messages: [...params.messages, ...extra] }, { signal: input.signal, maxRetries: 0 }), raw, input.phrase, langName(input.targetLang));
-      if (echo === "same") {
+      if (await inLanguage(text, input.targetLang, input.signal)) {
         log("phrase_same_language", { ms: Date.now() - started });
         return text;
       }
-      if (!echo) {
-        log("phrase_untranslated", { ms: Date.now() - started });
-        return null;
-      }
-      text = echo;
+      log("phrase_untranslated", { ms: Date.now() - started });
+      return null;
     }
     // A phrase of several words that comes back empty is usually lost meaning, not a repeat: ask once more.
     const size = /\s/.test(input.phrase.trim()) ? input.phrase.trim().split(/\s+/).length : Array.from(input.phrase.replace(/\s+/g, "")).length / 2;

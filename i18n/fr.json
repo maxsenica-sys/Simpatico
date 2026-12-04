@@ -373,6 +373,8 @@
   "ipThemHint": "Parlez dans votre langue. Ce que l'autre dit s'affiche ici.",
   "ipTheySpeak": "Parle {lang}",
   "ipFlip": "Retourner",
+  "ipTheirLang": "Leur langue",
+  "ipAgain": "Reparler",
   "freeUnlimitedUntil": "Illimité jusqu'au {date}",
   "codeAddedUnlimited": "Code ajouté : minutes illimitées sur ce téléphone.",
   "codeAddedMonth": "Code ajouté : illimité pendant un mois.",

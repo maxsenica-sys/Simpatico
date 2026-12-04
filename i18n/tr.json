@@ -373,6 +373,8 @@
   "ipThemHint": "Kendi dilinde konuş. Söyledikleri burada görünür.",
   "ipTheySpeak": "{lang} konuşuyor",
   "ipFlip": "Çevir",
+  "ipTheirLang": "Onların dili",
+  "ipAgain": "Tekrar konuş",
   "freeUnlimitedUntil": "{date} tarihine kadar sınırsız",
   "codeAddedUnlimited": "Kod eklendi: bu telefonda sınırsız dakika.",
   "codeAddedMonth": "Kod eklendi: bir ay boyunca sınırsız.",

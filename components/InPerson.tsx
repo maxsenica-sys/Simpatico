@@ -101,6 +101,30 @@ export function InPerson() {
     }
   };
 
+  /**
+   * "Talk again" on the end card: straight back into listening, from that tap. The same language
+   * carries the conversation on (its lines stay, it stays one saved conversation); another
+   * language starts a new one. The end card stays up until the new one is listening.
+   */
+  const [, setRound] = useState(0);
+  const again = async (old: Session, their: string | null) => {
+    askMotion();
+    setError(null);
+    const same = baseLang(their) === baseLang(old.theirs);
+    const s = new Session(old.mine, their, () => {}, same ? old.talk() : undefined);
+    // A new start, even when it carries the lines on: it needs free minutes like any other.
+    s.startsAfresh();
+    const r = await s.start();
+    if (r) {
+      session.current = null;
+      setError(r);
+      setPhase("setup");
+      return;
+    }
+    session.current = s;
+    setRound((n) => n + 1);
+  };
+
   useEffect(() => {
     let live = true;
     const want = new URLSearchParams(location.search).get("continue");
@@ -196,7 +220,7 @@ export function InPerson() {
       </main>
     );
 
-  return <Live session={session.current} onEnd={() => router.push("/")} />;
+  return <Live key={session.current.startedKey} session={session.current} onEnd={() => router.push("/")} onAgain={again} />;
 }
 
 /**
@@ -274,6 +298,12 @@ class Session {
   readonly id: string;
   /** Carrying on a conversation that stopped (the server is told, for its logs). */
   private resumed = false;
+  /** Started by a tap (Talk again), not picked up after an interruption: the server checks free minutes. */
+  startsAfresh() {
+    this.resumed = false;
+  }
+  /** Different for every session object (a carried-on conversation keeps its id): the screen starts fresh with each. */
+  readonly startedKey = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   /** Counts changes to the log, so saving only happens when there is something new. */
   rev = 0;
   private note(id: string, by: "me" | "them", part: { said?: string; read?: string }) {
@@ -894,7 +924,7 @@ function turnedStyle(turn: 0 | 90 | 270, side: boolean, vp: { w: number; h: numb
   return { ...box, transform, ...insets };
 }
 
-function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
+function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => void; onAgain: (old: Session, their: string | null) => Promise<void> }) {
   const t = useT();
   const [, setTick] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -912,7 +942,7 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
     return () => clearTimeout(timer);
   }, [noteAt]);
   /** Whose language list is open (each opens inside that person's half, the right way up). */
-  const [picking, setPicking] = useState<"me" | "them" | null>(null);
+  const [picking, setPicking] = useState<"me" | "them" | "again" | null>(null);
   // A turn of the phone starts the new layout plain: Flip is undone, any open list closes.
   useEffect(() => {
     setFlipped(false);
@@ -963,6 +993,10 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
   }, [s]);
   /** Ended with something said: a last chance to save it before leaving. */
   const [done, setDone] = useState(false);
+  // Talk again: their language for the next round (the same one unless changed here), and the tap in flight.
+  const [nextTheirs, setNextTheirs] = useState<string | null | undefined>(undefined);
+  const [againBusy, setAgainBusy] = useState(false);
+  const againLang = nextTheirs === undefined ? s.theirs : nextTheirs;
   const [keep, setKeep] = useState(false);
   useEffect(() => setKeep(keepsTalks()), []);
   const finish = () => {
@@ -1028,9 +1062,26 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
             <p className="muted small">
               {t("talkLines", { n: String(s.talk().lines.length) })} · {t("minutesShort", { n: String(Math.max(1, Math.round((s.endedAt - s.startedAt) / 60000))) })}
             </p>
-            <button className="btn primary" onClick={() => void saveTranscript(talkText(s.talk(), { you: t("you"), them: t("talkThem"), title: t("talkInPerson") }), `simpatico-${new Date(s.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`)}>
-              {t("talkSave")}
-            </button>
+            {/* Side by side: talk again (straight back in, same language) and save. Under Talk again,
+                a small button for their language, to change it first. */}
+            <div className="ip-end-actions">
+              <button
+                className="btn primary"
+                disabled={againBusy}
+                onClick={() => {
+                  setAgainBusy(true);
+                  void onAgain(s, againLang).finally(() => setAgainBusy(false));
+                }}
+              >
+                {againBusy ? t("starting") : t("ipAgain")}
+              </button>
+              <button className="btn" onClick={() => void saveTranscript(talkText(s.talk(), { you: t("you"), them: t("talkThem"), title: t("talkInPerson") }), `simpatico-${new Date(s.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`)}>
+                {t("talkSave")}
+              </button>
+              <button className="ip-lang ip-again-lang" disabled={againBusy} onClick={() => setPicking("again")} aria-label={t("ipTheirLang")}>
+                {againLang ? langInfo(againLang).native : t("ipDetect")} ▾
+              </button>
+            </div>
             <label className="check">
               <input
                 type="checkbox"
@@ -1052,6 +1103,18 @@ function Live({ session: s, onEnd }: { session: Session; onEnd: () => void }) {
               {t("talkDone")}
             </button>
           </div>
+          {picking === "again" && (
+            <LangList
+              title={t("ipTheirLang")}
+              current={againLang}
+              exclude={s.mine}
+              onPick={(code) => {
+                setNextTheirs(code);
+                setPicking(null);
+              }}
+              onClose={() => setPicking(null)}
+            />
+          )}
         </div>
       )}
       <section className="ip-half them" lang={s.theirs ?? undefined} dir={s.theirs && isRtl(s.theirs) ? "rtl" : "ltr"}>

@@ -1059,6 +1059,11 @@ p { margin: 0; line-height: 1.5; }
 .ip-end { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.92); }
 .ip-end-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 14px; padding: 22px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
 .ip-end-card h2 { margin: 0; }
+/* Talk again and Save, side by side; their language for the next round, small, under Talk again. */
+.ip-end-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: stretch; }
+.ip-end-actions .btn { padding-inline: 10px; line-height: 1.2; }
+.ip-again-lang { justify-self: center; font-size: 0.8rem; padding: 5px 12px; }
+.ip-end .ip-langs { inset: 16px; text-align: start; }
 .ip-end-card .check { text-align: start; }
 .end-keep { margin-top: 14px; text-align: start; }
 /* Before a call or In person: the small green "this will be kept" line, and a tiny switch under it. */

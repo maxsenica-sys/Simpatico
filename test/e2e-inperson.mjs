@@ -422,6 +422,53 @@ try {
     await lp.close();
   }
 
+  step("Talk again on the end card: straight back in with the same language and the earlier lines; a small button changes the language, which starts a new conversation");
+  {
+    const ap = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-AU", permissions: ["microphone"] })).newPage();
+    await ap.goto(BASE + "/talk");
+    await ap.getByRole("button", { name: "Start" }).click();
+    await ap.locator(".ip-live").waitFor({ timeout: 10000 });
+    await ap.waitForFunction(() => /Español/.test(document.querySelector(".ip-half.them .ip-lang")?.textContent ?? ""), null, { timeout: 25000 });
+    await ap.waitForFunction(() => document.querySelectorAll(".ip-half.me .ip-own-list p").length >= 1, null, { timeout: 20000 });
+    const linesBefore = await ap.locator(".ip-half.me .ip-own-list p").count();
+    await ap.getByRole("button", { name: "End" }).click();
+    const card = ap.getByRole("dialog", { name: "Conversation ended" });
+    await card.waitFor({ timeout: 5000 });
+    const again = card.getByRole("button", { name: "Talk again" }), save = card.getByRole("button", { name: "Save conversation" });
+    const [ab, sb] = [await again.boundingBox(), await save.boundingBox()];
+    if (Math.abs(ab.y - sb.y) > 2 || Math.abs(ab.width - sb.width) > 2 || ab.x >= sb.x) throw new Error("Talk again and Save should sit side by side, the same size: " + JSON.stringify([ab, sb]));
+    if (!/Español/.test(await card.locator(".ip-again-lang").textContent())) throw new Error("the small language button should show the language just used");
+    await ap.screenshot({ path: out("inperson-again-1-card.png") });
+    await again.click();
+    await card.waitFor({ state: "detached", timeout: 10000 });
+    if (!/Español/.test(await ap.locator(".ip-half.them .ip-lang").textContent())) throw new Error("Talk again should keep their language");
+    if ((await ap.locator(".ip-half.me .ip-own-list p").count()) < linesBefore) throw new Error("Talk again with the same language should keep the earlier lines");
+    await ap.waitForFunction((n) => document.querySelectorAll(".ip-half.me .ip-own-list p").length > n, linesBefore, { timeout: 25000 });
+    console.log("  carried on:", linesBefore, "lines before, more after");
+    await ap.getByRole("button", { name: "End" }).click();
+    await card.waitFor({ timeout: 5000 });
+    await card.locator(".ip-again-lang").click();
+    await ap.locator(".ip-end .ip-langs").waitFor();
+    await ap.screenshot({ path: out("inperson-again-2-languages.png") });
+    await ap.locator(".ip-end .ip-lang-item", { hasText: "Türkçe" }).first().click();
+    if (!/Türkçe/.test(await card.locator(".ip-again-lang").textContent())) throw new Error("the small button should show the language picked");
+    await card.getByRole("button", { name: "Talk again" }).click();
+    await card.waitFor({ state: "detached", timeout: 10000 });
+    if (!/Türkçe/.test(await ap.locator(".ip-half.them .ip-lang").textContent())) throw new Error("the new conversation should use the language picked");
+    if (await ap.locator(".ip-half.me .ip-own-list p").count()) throw new Error("another language starts a new conversation, with no earlier lines");
+    await ap.waitForFunction(() => document.querySelectorAll(".ip-half.me .ip-own-list p").length >= 1, null, { timeout: 25000 });
+    await ap.getByRole("button", { name: "End" }).click();
+    await card.waitFor({ timeout: 5000 });
+    await card.getByRole("button", { name: "Done" }).click();
+    await ap.waitForURL((u) => new URL(u).pathname === "/", { timeout: 5000 });
+    await ap.goto(BASE + "/profile");
+    await ap.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
+    await ap.locator(".talk-row").first().waitFor({ timeout: 5000 });
+    const kept = await ap.locator(".talk-row").count();
+    if (kept !== 2) throw new Error("two saved conversations expected (the carried-on one, and the new one), got " + kept);
+    await ap.close();
+  }
+
   // ---------------------------------------------------------------- nothing gets lost
   const fresh = async (init) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "en-AU", permissions: ["microphone"] });

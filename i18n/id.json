@@ -373,6 +373,8 @@
   "ipThemHint": "Bicaralah dalam bahasamu. Ucapan lawan bicaramu muncul di sini.",
   "ipTheySpeak": "Dia berbahasa {lang}",
   "ipFlip": "Balik",
+  "ipTheirLang": "Bahasa mereka",
+  "ipAgain": "Bicara lagi",
   "freeUnlimitedUntil": "Tanpa batas sampai {date}",
   "codeAddedUnlimited": "Kode ditambahkan: menit tanpa batas di ponsel ini.",
   "codeAddedMonth": "Kode ditambahkan: tanpa batas selama sebulan.",

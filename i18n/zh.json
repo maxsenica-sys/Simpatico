@@ -373,6 +373,8 @@
   "ipThemHint": "用你的语言说话。对方说的话会显示在这里。",
   "ipTheySpeak": "对方说{lang}",
   "ipFlip": "翻转",
+  "ipTheirLang": "对方的语言",
+  "ipAgain": "再聊一次",
   "freeUnlimitedUntil": "{date} 前无限制",
   "codeAddedUnlimited": "代码已添加：此手机无限分钟。",
   "codeAddedMonth": "代码已添加：一个月无限制。",

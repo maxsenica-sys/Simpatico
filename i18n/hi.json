@@ -373,6 +373,8 @@
   "ipThemHint": "अपनी भाषा में बोलें। दूसरे व्यक्ति की बात यहाँ दिखेगी।",
   "ipTheySpeak": "वे {lang} बोलते हैं",
   "ipFlip": "पलटें",
+  "ipTheirLang": "उनकी भाषा",
+  "ipAgain": "फिर से बात करें",
   "freeUnlimitedUntil": "{date} तक असीमित",
   "codeAddedUnlimited": "कोड जुड़ गया: इस फ़ोन पर असीमित मिनट।",
   "codeAddedMonth": "कोड जुड़ गया: एक महीने तक असीमित।",

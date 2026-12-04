@@ -310,6 +310,31 @@ export function saidInTargetScript(source: string, out: string, targetLang: stri
   return s !== null && o !== null && s >= 0.7 && o < 0.5;
 }
 
+/**
+ * The same for languages that share the Latin script, by their everyday little words: the source
+ * reads as the reader's language and the "translation" as the speaker's (an English-set speaker's
+ * Spanish sentence turned into English for a Spanish reader).
+ */
+const LITTLE: Record<string, Set<string>> = Object.fromEntries(
+  Object.entries({
+    en: "the and you i to is it that of in will for on with this was are have be at not we my your do what so but can me don",
+    es: "el la los las de que y en un una es no por con para te me se lo mi tu como pero más está muy qué mañana yo si del al",
+    pt: "o os as de que e em um uma é não por com para te me se eu você mas mais está muito do da no na amanhã às meu",
+    fr: "le la les de des que et en un une est pas pour avec je tu il elle nous vous ce mais plus très à au du ne mon demain",
+    tr: "bir ve bu ben sen için çok değil ne da de mi mı var yok ama şey gibi daha evet hayır tamam yarın seni beni bana sana",
+    id: "yang dan di ke dari ini itu aku kamu saya anda tidak akan untuk dengan ada sudah bisa juga atau tapi besok pagi jam",
+    de: "der die das und ich du nicht ist ein eine zu mit für auf wir sie es aber auch morgen",
+    it: "il la che e di un una è non per con mi ti si io tu ma più sono domani",
+  }).map(([l, w]) => [l, new Set(w.split(" "))]),
+);
+const little = (text: string, lang: string) => text.toLocaleLowerCase().split(/[^\p{L}]+/u).filter((w) => LITTLE[lang].has(w)).length;
+export function saidInTargetWords(source: string, out: string, sourceLang: string, targetLang: string): boolean {
+  const sl = baseLang(sourceLang) ?? "";
+  const tl = baseLang(targetLang) ?? "";
+  if (sl === tl || !LITTLE[sl] || !LITTLE[tl]) return false;
+  return little(source, tl) - little(source, sl) >= 2 && little(out, sl) - little(out, tl) >= 2;
+}
+
 async function inLanguage(text: string, targetLang: string, signal: AbortSignal): Promise<boolean> {
   try {
     const res = await client!.messages.create(
@@ -457,7 +482,7 @@ export async function refine(input: RefineInput): Promise<string | null> {
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
       .join("");
     let text = subtitleOnly(raw);
-    if (text && saidInTargetScript(input.source, text, input.targetLang)) {
+    if (text && (saidInTargetScript(input.source, text, input.targetLang) || saidInTargetWords(input.source, text, input.sourceLang, input.targetLang))) {
       log("refine_same_language", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, by: "script" });
       return input.source.trim();
     }
@@ -605,7 +630,7 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     // Test harness only: never set in production, where no words of a conversation are logged.
     if (process.env.DEBUG_PHRASES === "1") console.log(JSON.stringify({ phrase: input.phrase, final: input.final, out: raw }));
     let text = subtitleOnly(raw);
-    if (text && saidInTargetScript(input.phrase, text, input.targetLang)) return input.phrase.trim();
+    if (text && (saidInTargetScript(input.phrase, text, input.targetLang) || saidInTargetWords(input.phrase, text, input.sourceLang, input.targetLang))) return input.phrase.trim();
     if (text && looksUntranslated(input.phrase, text)) {
       // A preview is replaced within a second: shown as it came (the speaker's words, when they
       // are speaking the reader's language).

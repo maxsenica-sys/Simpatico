@@ -27,7 +27,7 @@ const llm = createServer((req, res) => {
   });
 }).listen(3986);
 
-const { refine, phraseTranslate, looksUntranslated, saidInTargetScript } = await import("../server/refine");
+const { refine, phraseTranslate, looksUntranslated, saidInTargetScript, saidInTargetWords } = await import("../server/refine");
 const { misheardTag } = await import("../server/hints");
 const sig = () => AbortSignal.timeout(5000);
 const EN = "I think we should go to the shops tomorrow morning";
@@ -51,6 +51,13 @@ try {
   assert.ok(saidInTargetScript("Я позвоню тебе завтра утром", "I'll call you tomorrow morning", "ru"), "Russian said to a Russian reader, turned into English: caught by its script");
   assert.ok(!saidInTargetScript("I will call you tomorrow", "Я позвоню тебе завтра", "ru"), "a normal translation into Russian is left alone");
   assert.ok(!saidInTargetScript("Te llamo mañana", "I'll call you tomorrow", "es"), "Latin-script languages are left to the translator's own rule");
+  const EN9 = "I'll call you tomorrow morning at nine";
+  assert.ok(saidInTargetWords("Te llamo mañana por la mañana a las nueve", EN9, "en-AU", "es"), "Spanish said to a Spanish reader, turned into English");
+  assert.ok(saidInTargetWords("Je t'appelle demain matin à neuf heures", EN9, "en", "fr"), "French");
+  assert.ok(saidInTargetWords("Eu te ligo amanhã de manhã às nove", EN9, "en", "pt-BR"), "Portuguese");
+  assert.ok(saidInTargetWords("Yarın sabah seni ararım ama çok geç değil", "I'll call you tomorrow morning but not too late", "en", "tr"), "Turkish");
+  assert.ok(!saidInTargetWords("I will call you tomorrow morning at nine", "Te llamo mañana por la mañana a las nueve", "en", "es"), "a normal translation is left alone");
+  assert.ok(!saidInTargetWords("Te llamo mañana por la mañana a las nueve", EN9, "es", "en"), "and so is the normal direction");
   console.log("✓ said in the reader's language but translated away from it: caught by the script");
   assert.match(misheardTag("Bunu iğne söyler misin", "tr-TR"), /"iğne" is often speech recognition's mistake for "yine"/);
   assert.equal(misheardTag("Bugün hava çok güzel", "tr-TR"), "", "no hint when none of the words was heard");

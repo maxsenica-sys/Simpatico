@@ -5,6 +5,16 @@ import { VAD, VoiceGate } from "./vad";
 /** Caption audio: soft sentences are lifted towards this peak level, by at most this much. */
 const CAPTION_TARGET_DB = -24;
 const CAPTION_BOOST_MAX_DB = 12;
+/**
+ * While everything is sent (In person), a quiet voice (soft, or across the table) is lifted towards
+ * the level speech recognition hears best: by the loudest sound of the last 1.5 s, up to +18 dB.
+ * Without the phone's own voice processing (off In person, so it doesn't drop the far voice) a
+ * quiet sentence reached recognition 20 dB or more under a normal one and came back with no words.
+ */
+const ALL_BOOST_MAX_DB = 18;
+const ALL_BOOST_WINDOW = 15;
+/** Below this the last 1.5 s held nothing but a silent room: nothing to lift. */
+const ALL_BOOST_FLOOR_DB = -68;
 
 function boost(pcm: ArrayBuffer, gainDb: number): ArrayBuffer {
   const g = Math.pow(10, gainDb / 20);
@@ -53,6 +63,21 @@ export class MicCapture {
   /** Ignore voices much quieter than the person at this phone (people further away). */
   get focus() {
     return this.gate.focus;
+  }
+  /** Open the gate on quieter voices (In person). */
+  set soft(on: boolean) {
+    this.gate.soft = on;
+  }
+  private levels: number[] = [];
+  private allGain = 0;
+  /** The lift for this chunk while everything is sent: down at once (never clips), up 3 dB a chunk. */
+  private allBoost(db: number): number {
+    this.levels.push(db);
+    if (this.levels.length > ALL_BOOST_WINDOW) this.levels.shift();
+    const peak = Math.max(...this.levels);
+    const want = peak < ALL_BOOST_FLOOR_DB ? 0 : Math.min(ALL_BOOST_MAX_DB, Math.max(0, CAPTION_TARGET_DB - peak));
+    this.allGain = want < this.allGain ? want : Math.min(want, this.allGain + 3);
+    return this.allGain;
   }
   set focus(on: boolean) {
     this.gate.focus = on;
@@ -153,7 +178,8 @@ export class MicCapture {
         this.onSpeech(true);
       }
       if (ev !== null) this.sentencePeak = Math.max(this.sentencePeak, db);
-      this.send(pcm, db);
+      const gain = this.allBoost(db);
+      this.onChunk(gain > 0.5 ? boost(pcm, gain) : pcm, db);
       if (ev === "stop") this.onSpeech(false);
       return;
     }

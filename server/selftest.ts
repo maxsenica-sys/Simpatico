@@ -1,8 +1,9 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { langInfo } from "../shared/lang";
+import { baseLang, langInfo } from "../shared/lang";
 import { askAll, type Ask } from "./batch";
 import { addHints, hasWords, loadHints, saveHints } from "./hints";
 import { log } from "./log";
+import { recent } from "./store";
 import { ENTRY_SCHEMA, PHRASEBOOK_LANGS, RULES, addEntries, savePhrasebook, type Draft } from "./phrasebook";
 import { phraseTranslate, refine } from "./refine";
 
@@ -178,6 +179,32 @@ ${RULES}`,
   };
 }
 
+const reportsSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["misheard", "terms"],
+  properties: {
+    misheard: { type: "array", items: { type: "object", additionalProperties: false, required: ["heard", "meant"], properties: { heard: { type: "string" }, meant: { type: "string" } } } },
+    terms: { type: "array", items: { type: "string" } },
+  },
+} as const;
+
+/** Opus reads the lines people reported in one language and names what recognition misheard. */
+function reportsAsk(lang: string, lines: { source: string; translation: string }[]): Ask {
+  const name = langInfo(lang).name;
+  return {
+    id: lang,
+    model: "claude-opus-5-5",
+    effort: "medium",
+    schema: reportsSchema,
+    system: `People using a live speech translator marked these subtitles as wrong. Each item is what speech-to-text heard in ${name} (source) and the subtitle the reader saw (translation). Often the subtitle is wrong because speech-to-text wrote a similar-sounding word in place of the one that was said (in Turkish "iğne", needle, for "yine", again).
+
+- misheard: pairs {heard, meant} for words in a source line that are clearly such a mistake: heard exactly as written in the source (one to three words), meant as the word that was almost certainly said. Only where the sentence makes no sense with the heard word and clear sense with a similar-sounding one. Never guesses, never style or translation problems. An empty list is the usual answer.
+- terms: up to ${MAX_TERMS_PER_DAY} names, places or slang words in the sources that speech recognition should be told about (correct spelling, in ${name}). Not ordinary words.`,
+    user: `<language>${lang} = ${name}</language>\n<items>${JSON.stringify(lines)}</items>`,
+  };
+}
+
 /** Do at most `limit` at once. */
 async function pool<T, R>(xs: T[], limit: number, fn: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(xs.length);
@@ -262,6 +289,34 @@ export async function runSelfTest(opts: { langs?: string[]; now?: number } = {})
       } catch (err) {
         langFailed(lang, String(err));
       }
+    }
+    // Lines people reported with "Not right?" since the last run: what did speech recognition
+    // mishear in them? Those sound-alike pairs join the memory the translator repairs from.
+    try {
+      const fresh = recent("reports", 300).filter((r) => typeof r.ts === "string" && typeof r.source === "string" && (!h.reportsSeen || String(r.ts) > h.reportsSeen));
+      const byLang = new Map<string, { source: string; translation: string }[]>();
+      for (const r of fresh) {
+        const lang = baseLang(String(r.from ?? ""));
+        if (!lang) continue;
+        const list = byLang.get(lang) ?? [];
+        if (list.length < 30) list.push({ source: String(r.source).slice(0, 600), translation: String(r.translation ?? "").slice(0, 600) });
+        byLang.set(lang, list);
+      }
+      if (byLang.size) {
+        const studied = await askAll<{ misheard: { heard: string; meant: string }[]; terms: string[] }>(client, `selftest-reports:${run}`, [...byLang].map(([lang, lines]) => reportsAsk(lang, lines)));
+        for (const [lang, lines] of byLang) {
+          const a = studied.get(lang);
+          if (!a?.ok || !a.value) continue;
+          const pairs = (a.value.misheard ?? []).filter((m) => typeof m.heard === "string" && typeof m.meant === "string" && m.heard.trim().split(/\s+/).length <= 3 && lines.some((l) => hasWords(l.source, m.heard, lang))).slice(0, MAX_PAIRS_PER_DAY);
+          const added = addHints(h, lang, pairs, (a.value.terms ?? []).filter((t) => typeof t === "string").slice(0, MAX_TERMS_PER_DAY), today);
+          summary.misheard += added.misheard;
+          summary.terms += added.terms;
+        }
+        h.reportsSeen = fresh.map((r) => String(r.ts)).sort().at(-1) ?? h.reportsSeen;
+        log("selftest_reports", { lines: fresh.length, langs: byLang.size });
+      }
+    } catch (err) {
+      log("selftest_reports_failed", { error: String(err) });
     }
     h.lastRun = new Date(now).toISOString();
     // Pass rates only, the last 30 days: how translation is doing over time.

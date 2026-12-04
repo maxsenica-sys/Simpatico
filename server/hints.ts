@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { SEED_MISHEARD } from "./hints-seed";
 import { rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { baseLang } from "../shared/lang";
@@ -20,6 +21,8 @@ export type Hints = {
   misheard: Record<string, Misheard[]>;
   terms: Record<string, { t: string; added: string }[]>;
   lastRun?: string;
+  /** The newest "Not right?" report already studied for mis-hearings (its time). */
+  reportsSeen?: string;
   /** Pass rates of the last 30 runs ("tr>en": "7/8"): counts only. */
   runs?: { date: string; pairs: Record<string, string> }[];
 };
@@ -46,7 +49,7 @@ export function loadHints(): Hints {
       const m = statSync(f).mtimeMs;
       if (!hints || m !== mtime) {
         const raw = JSON.parse(readFileSync(f, "utf8")) as Partial<Hints>;
-        hints = { misheard: raw.misheard ?? {}, terms: raw.terms ?? {}, lastRun: raw.lastRun, runs: raw.runs };
+        hints = { misheard: raw.misheard ?? {}, terms: raw.terms ?? {}, lastRun: raw.lastRun, reportsSeen: raw.reportsSeen, runs: raw.runs };
         mtime = m;
       }
     }
@@ -96,8 +99,9 @@ export function hasWords(text: string, phrase: string, lang: string): boolean {
 /** The misheard pairs whose "heard" words are in `text` (whole words; joined scripts: anywhere). */
 export function misheardIn(text: string, sourceLang: string): Misheard[] {
   const lang = baseLang(sourceLang) ?? sourceLang;
-  const list = loadHints().misheard[lang];
-  if (!list?.length) return [];
+  // What was learnt first (the self-test, reported lines), then the built-in sound-alikes.
+  const list = [...(loadHints().misheard[lang] ?? []), ...(SEED_MISHEARD[lang] ?? [])];
+  if (!list.length) return [];
   const t = normWords(text, lang);
   const found: Misheard[] = [];
   for (const m of list) {

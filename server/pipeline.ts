@@ -957,6 +957,9 @@ export class SpeakerPipeline {
     else {
       log("missed", { ref: this.host.ref, why: "untranslated", ms: Date.now() - (u.closedAt ?? Date.now()) });
       this.host.missed?.("untranslated");
+      // Never nothing: with no subtitle at all for this sentence, its words as they were said (the
+      // reader sees that something was said, and may know a name or a number in it).
+      if (!u.steadyText.trim()) u.steadyText = tidy((u.origFinal + u.origLive).trim());
     }
     this.steadyEmit(u, true);
   }
@@ -1288,7 +1291,8 @@ export class SpeakerPipeline {
   }
 
   private maybeFinish(u: Utterance) {
-    if (u.state !== "done" && u.refineDone && u.sealed) this.finish(u, "final", this.literal(u));
+    // Word-by-word readers: the translation failed and there is no backup: the words as said, not an empty line.
+    if (u.state !== "done" && u.refineDone && u.sealed) this.finish(u, "final", this.literal(u) || tidy((u.origFinal + u.origLive).trim()));
   }
 
   private finish(u: Utterance, stage: "final" | "refined", text: string) {

@@ -22,6 +22,15 @@ export const VAD = {
   ABOVE_FLOOR_DB: 12,
   STAY_ABOVE_FLOOR_DB: 6,
   STAY_MIN_THRESHOLD_DB: -58,
+  /**
+   * In person (`soft`): the person across the table is further from the phone and may speak
+   * quietly, and there the gate only marks where speech starts and ends (everything is sent while
+   * people talk), so it can afford to open on less: 8 dB above the room, down to -60 dB.
+   */
+  SOFT_MIN_THRESHOLD_DB: -60,
+  SOFT_ABOVE_FLOOR_DB: 8,
+  SOFT_STAY_ABOVE_FLOOR_DB: 4,
+  SOFT_STAY_MIN_THRESHOLD_DB: -64,
   /** While their voice is playing: our own echo-cancelled leak stays below this extra margin. */
   DOUBLE_TALK_PENALTY_DB: 6,
   RESUME_MS: 1500,
@@ -67,6 +76,8 @@ export class VoiceGate {
   floor = -60;
   speaking = false;
   focus = true;
+  /** Open on quieter voices (In person: see VAD.SOFT_*). */
+  soft = false;
   private recent: boolean[] = [];
   private halfs: boolean[] = [];
   private breathy = 0;
@@ -97,8 +108,8 @@ export class VoiceGate {
     this.remoteWas = remoteTalking;
 
     const penalty = remoteTalking ? VAD.DOUBLE_TALK_PENALTY_DB : 0;
-    const start = Math.max(VAD.MIN_THRESHOLD_DB, this.floor + VAD.ABOVE_FLOOR_DB) + penalty;
-    const stay = Math.max(VAD.STAY_MIN_THRESHOLD_DB, this.floor + VAD.STAY_ABOVE_FLOOR_DB);
+    const start = (this.soft ? Math.max(VAD.SOFT_MIN_THRESHOLD_DB, this.floor + VAD.SOFT_ABOVE_FLOOR_DB) : Math.max(VAD.MIN_THRESHOLD_DB, this.floor + VAD.ABOVE_FLOOR_DB)) + penalty;
+    const stay = this.soft ? Math.max(VAD.SOFT_STAY_MIN_THRESHOLD_DB, this.floor + VAD.SOFT_STAY_ABOVE_FLOOR_DB) : Math.max(VAD.STAY_MIN_THRESHOLD_DB, this.floor + VAD.STAY_ABOVE_FLOOR_DB);
 
     if (!this.speaking) {
       const clear = db > start && (!this.focus || db >= this.nearLevel() - VAD.FOCUS_MARGIN_DB);

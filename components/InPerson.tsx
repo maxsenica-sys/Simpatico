@@ -375,6 +375,8 @@ class Session {
     // Both people count: the one across the table is further from the mic (voice focus, on in
     // calls, would take them for someone in the background).
     mic.focus = false;
+    // A quiet voice across the table opens the gate too.
+    mic.soft = true;
     // Everything the microphone hears goes to the speech recognition while people are talking
     // (see MicCapture.sendAll): no short or quick word is left out by the voice gate.
     mic.sendAll = true;
@@ -487,6 +489,9 @@ class Session {
       } else if (m.t === "lang") this.theirs = m.theirs;
       else if (m.t === "status") this.status = m.state;
       else if (m.t === "cap") {
+        // Words are being recognised: someone is talking, however quietly. Keep sending everything.
+        this.lastSpeechAt = Date.now();
+        if (this.mic) this.mic.sendAll = true;
         if (m.for === "me") this.forMe = applyCaption(this.forMe, m);
         else this.forThem = applyCaption(this.forThem, m);
         // A caption on my half is their words translated, and the other way round.

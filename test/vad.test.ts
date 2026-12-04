@@ -138,3 +138,27 @@ const word = (levels: number[]): Chunk[] => levels.map((db) => ({ db, zcr: 0.08,
   console.log("✓ after an audio interruption: the room's noise isn't taken for speech");
 }
 console.log("\nVAD TESTS PASSED");
+
+{ // In person (soft): a quiet voice across the table, 9 dB above a quiet room, opens the gate; the room alone doesn't.
+  const quiet = (soft: boolean) => {
+    const g = new VoiceGate();
+    g.focus = false;
+    g.soft = soft;
+    let opened = false;
+    [...silence(2, -62), ...speech(2, -50), ...silence(1, -62)].forEach((c, i) => {
+      if (g.push(c.db, c.zcr, false, i * 100) === "start") opened = true;
+    });
+    return opened;
+  };
+  assert.equal(quiet(false), false, "the normal gate stays shut for a voice this quiet");
+  assert.equal(quiet(true), true, "the soft gate should open for a quiet voice");
+  const room = new VoiceGate();
+  room.focus = false;
+  room.soft = true;
+  let noise = false;
+  silence(20, -58).forEach((c, i) => {
+    if (room.push(c.db, c.zcr, false, i * 100) === "start") noise = true;
+  });
+  assert.equal(noise, false, "the soft gate should not open on the room alone");
+  console.log("✓ In person: a quiet voice across the table opens the gate; the room alone doesn't");
+}

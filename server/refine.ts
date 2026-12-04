@@ -282,6 +282,31 @@ export function looksUntranslated(source: string, out: string): boolean {
   return same / b.length >= 0.8;
 }
 
+/**
+ * The subtitle came back in the speaker's own words. That is often right, not a failure: people
+ * who share a little of each other's language switch into it all the time (a Turkish speaker
+ * saying a sentence in English to an English reader), and names or borrowed words are the same in
+ * both. Treated as a failure, such a line was retried, failed the same way and was never shown at
+ * all. So ask once which it is: "same" (the first subtitle stands), a real translation, or null.
+ */
+async function resolveEcho(again: (extra: Anthropic.MessageParam[]) => Promise<Anthropic.Message>, raw: string, source: string, tgt: string): Promise<"same" | string | null> {
+  try {
+    const res = await again([
+      { role: "assistant", content: raw.trim() || source },
+      {
+        role: "user",
+        content: `Your subtitle uses the speaker's own words. If that is right, because the speaker said this in ${tgt} already (all or most of it), or because the words are the same in both languages, reply exactly [same]. If it is not, reply with the translation into ${tgt} only.`,
+      },
+    ]);
+    const out = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("").trim();
+    if (/^\[?same\]?\.?$/i.test(out)) return "same";
+    const text = subtitleOnly(out);
+    return text && !looksUntranslated(source, text) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The slang reference for this call's two languages, plus approved additions from reports. */
 function slangReference(sourceLang: string, targetLang: string): string {
   return slangFor(sourceLang, targetLang, vocabExtra().slang ?? {});
@@ -412,8 +437,26 @@ export async function refine(input: RefineInput): Promise<string | null> {
       .join("");
     let text = subtitleOnly(raw);
     if (text && looksUntranslated(input.source, text)) {
-      log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
-      return null;
+      const echo = await resolveEcho(
+        (extra) =>
+          client!.messages.create(
+            { model: MODEL, max_tokens: maxTokens, thinking: { type: "disabled" }, output_config: { effort: "medium" }, system: [{ type: "text", text: SYSTEM }, { type: "text", text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }, ...extra] },
+            { signal: input.signal, maxRetries: 0 },
+          ),
+        raw,
+        input.source,
+        tgt,
+      );
+      if (echo === "same") {
+        // Said in the reader's language: their words as said are the subtitle.
+        log("refine_same_language", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
+        return text;
+      }
+      if (!echo) {
+        log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
+        return null;
+      }
+      text = echo;
     }
     text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.source)], (extra) =>
       client!.messages.create(
@@ -550,8 +593,19 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     if (process.env.DEBUG_PHRASES === "1") console.log(JSON.stringify({ phrase: input.phrase, final: input.final, out: raw }));
     let text = subtitleOnly(raw);
     if (text && looksUntranslated(input.phrase, text)) {
-      log("phrase_untranslated", { ms: Date.now() - started });
-      return null;
+      // A preview is replaced within a second: shown as it came (the speaker's words, when they
+      // are speaking the reader's language).
+      if (input.onPartial) return text;
+      const echo = await resolveEcho((extra) => client!.messages.create({ ...params, messages: [...params.messages, ...extra] }, { signal: input.signal, maxRetries: 0 }), raw, input.phrase, langName(input.targetLang));
+      if (echo === "same") {
+        log("phrase_same_language", { ms: Date.now() - started });
+        return text;
+      }
+      if (!echo) {
+        log("phrase_untranslated", { ms: Date.now() - started });
+        return null;
+      }
+      text = echo;
     }
     // A phrase of several words that comes back empty is usually lost meaning, not a repeat: ask once more.
     const size = /\s/.test(input.phrase.trim()) ? input.phrase.trim().split(/\s+/).length : Array.from(input.phrase.replace(/\s+/g, "")).length / 2;

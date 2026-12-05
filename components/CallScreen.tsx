@@ -838,71 +838,100 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
       setStarting(false);
     }
   };
+  // The extras fold away under one-line rows (one open at a time), so the whole page fits one
+  // screen whatever the phone: nothing below the fold, nothing to scroll for.
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const fold = (id: string) => ({ open: openRow === id, toggle: () => setOpenRow((o) => (o === id ? null : id)) });
   return (
-    <main className="screen center end-screen">
-      <div className="end-card">
-        <div className="end-badge" aria-hidden="true">
-          <LogoMark size={56} />
-        </div>
-        <h1>{t("callEnded")}</h1>
-        {hadCall && <p className="muted">{people.length ? t("callSummary", { minutes: duration, names: people.join(", ") }) : t("callSummaryAlone", { minutes: duration })}</p>}
+    <main className="screen end-screen">
+      <div className={`end-card ${openRow ? "has-open" : ""}`}>
+        <div className="end-main">
+          <header className="end-top">
+            <div className="end-badge" aria-hidden="true">
+              <LogoMark size={34} />
+            </div>
+            <div>
+              <h1>{t("callEnded")}</h1>
+              {hadCall && <p className="muted small">{people.length ? t("callSummary", { minutes: duration, names: people.join(", ") }) : t("callSummaryAlone", { minutes: duration })}</p>}
+            </div>
+          </header>
 
-        <nav className="end-actions">
-          <button className="tile primary" onClick={onRejoin}>
-            <span className="tile-icon" aria-hidden="true">
-              <PhoneIcon />
-            </span>
-            {t("callAgain")}
-          </button>
-          <button className="tile" onClick={() => void newCall()} disabled={starting}>
-            <span className="tile-icon" aria-hidden="true">
-              ＋
-            </span>
-            {starting ? t("starting") : t("newCall")}
-          </button>
-          <Link className="tile" href="/">
-            <span className="tile-icon" aria-hidden="true">
-              ⌂
-            </span>
-            {t("backHome")}
-          </Link>
-          {hasTranscript && (
-            <button className="tile" onClick={onSave}>
+          <nav className="end-actions">
+            <button className="tile primary" onClick={onRejoin}>
               <span className="tile-icon" aria-hidden="true">
-                ⤓
+                <PhoneIcon />
               </span>
-              {t("saveTranscript")}
+              {t("callAgain")}
             </button>
+            <button className="tile" onClick={() => void newCall()} disabled={starting}>
+              <span className="tile-icon" aria-hidden="true">
+                ＋
+              </span>
+              {starting ? t("starting") : t("newCall")}
+            </button>
+            <Link className="tile" href="/">
+              <span className="tile-icon" aria-hidden="true">
+                ⌂
+              </span>
+              {t("backHome")}
+            </Link>
+            {hasTranscript && (
+              <button className="tile" onClick={onSave}>
+                <span className="tile-icon" aria-hidden="true">
+                  ⤓
+                </span>
+                {t("saveTranscript")}
+              </button>
+            )}
+          </nav>
+        </div>
+
+        <div className="end-side">
+          {hasTranscript && onKeep && (
+            <label className="check end-keep">
+              <input
+                type="checkbox"
+                checked={keep}
+                onChange={(e) => {
+                  setKeep(e.target.checked);
+                  setKeepTalks(e.target.checked);
+                  onKeep();
+                }}
+              />
+              <span>
+                {keep ? t("talkKept") : t("keepTalks")}
+                <small className="muted">{hasTranscript && !keep && !storeFailed ? t("talkRecoveryNote", { n: String(RECOVERY_DAYS) }) : t("keepTalksHint")}</small>
+              </span>
+            </label>
           )}
-        </nav>
+          {hasTranscript && storeFailed && <p className="small clear-warn">{t("talkStoreFailed")}</p>}
 
-        {hasTranscript && onKeep && (
-          <label className="check end-keep">
-            <input
-              type="checkbox"
-              checked={keep}
-              onChange={(e) => {
-                setKeep(e.target.checked);
-                setKeepTalks(e.target.checked);
-                onKeep();
-              }}
-            />
-            <span>
-              {keep ? t("talkKept") : t("keepTalks")}
-              <small className="muted">{t("keepTalksHint")}</small>
-            </span>
-          </label>
-        )}
-        {hasTranscript && storeFailed && <p className="small clear-warn">{t("talkStoreFailed")}</p>}
-        {hasTranscript && !keep && !storeFailed && <p className="muted small">{t("talkRecoveryNote", { n: String(RECOVERY_DAYS) })}</p>}
-
-        {hadCall && <SourceCard />}
-        {hadCall && <LearnCard s={s} />}
-        {hadCall && <NotifyCard room={call.info.room} />}
-        {hadCall && <AddToHome />}
-
+          {hadCall && (
+            <div className="end-rows">
+              <LearnCard s={s} fold={fold("words")} />
+              <NotifyCard room={call.info.room} fold={fold("notify")} />
+              <AddToHome fold={fold("home")} />
+              <SourceCard fold={fold("source")} />
+            </div>
+          )}
+        </div>
       </div>
     </main>
+  );
+}
+
+type Fold = { open: boolean; toggle: () => void };
+/** One folded extra on the end screen: a one-line row that opens its panel below it. */
+function EndRow({ title, badge, fold, children }: { title: string; badge?: number; fold: Fold; children: ReactNode }) {
+  return (
+    <section className={`end-row ${fold.open ? "open" : ""}`}>
+      <button type="button" className="end-row-head" aria-expanded={fold.open} onClick={fold.toggle}>
+        <span>{title}</span>
+        {badge ? <b className="end-row-n">{badge}</b> : null}
+        <i aria-hidden="true">▾</i>
+      </button>
+      {fold.open && <div className="end-row-body">{children}</div>}
+    </section>
   );
 }
 
@@ -1027,7 +1056,7 @@ const A2HS_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
  * lets an iPhone show "someone's waiting" notifications, and it opens in one tap. "Not now" hides
  * it for a week.
  */
-function AddToHome() {
+function AddToHome({ fold }: { fold: Fold }) {
   const t = useT();
   const [show, setShow] = useState<null | "ios" | "android" | "other">(null);
   useEffect(() => {
@@ -1041,15 +1070,9 @@ function AddToHome() {
   }, []);
   if (!show || show === "other") return null;
   return (
-    <section className="a2hs" aria-label={t("a2hsTitle")}>
-      <div className="a2hs-icon" aria-hidden="true">
-        <LogoMark size={40} />
-      </div>
-      <div className="a2hs-text">
-        <b>{t("a2hsTitle")}</b>
-        <p className="small muted">{t("a2hsBody")}</p>
-        <p className="small a2hs-steps">{show === "ios" ? t("a2hsIos") : t("a2hsAndroid")}</p>
-      </div>
+    <EndRow title={t("a2hsTitle")} fold={fold}>
+      <p className="small muted">{t("a2hsBody")}</p>
+      <p className="small a2hs-steps">{show === "ios" ? t("a2hsIos") : t("a2hsAndroid")}</p>
       <button
         className="link a2hs-later"
         onClick={() => {
@@ -1061,7 +1084,7 @@ function AddToHome() {
       >
         {t("notNow")}
       </button>
-    </section>
+    </EndRow>
   );
 }
 
@@ -1070,7 +1093,7 @@ function AddToHome() {
  * Asked here, not while a call is starting, because a system question on top of a starting
  * camera and mic can interrupt them on iPhones. Already allowed: follows this card silently.
  */
-function NotifyCard({ room }: { room: string }) {
+function NotifyCard({ room, fold }: { room: string; fold: Fold }) {
   const t = useT();
   const [show, setShow] = useState(false);
   const text = t("waitingPush", { name: "{name}" });
@@ -1083,29 +1106,23 @@ function NotifyCard({ room }: { room: string }) {
   }, [room]);
   if (!show) return null;
   return (
-    <section className="a2hs" aria-label={t("notifyLabel")}>
-      <div className="a2hs-icon" aria-hidden="true">
-        <BellGlyph />
+    <EndRow title={t("notifyLabel")} fold={fold}>
+      <p className="small muted">{t("notifyHint")}</p>
+      <div className="a2hs-buttons">
+        <button
+          className="btn small primary"
+          onClick={() => {
+            void followCards(text, { ask: true, extra: room });
+            setShow(false);
+          }}
+        >
+          {t("notifyTurnOn")}
+        </button>
+        <button className="link a2hs-later" onClick={() => setShow(false)}>
+          {t("notNow")}
+        </button>
       </div>
-      <div className="a2hs-text">
-        <b>{t("notifyLabel")}</b>
-        <p className="small muted">{t("notifyHint")}</p>
-        <div className="a2hs-buttons">
-          <button
-            className="btn small primary"
-            onClick={() => {
-              void followCards(text, { ask: true, extra: room });
-              setShow(false);
-            }}
-          >
-            {t("notifyTurnOn")}
-          </button>
-          <button className="link a2hs-later" onClick={() => setShow(false)}>
-            {t("notNow")}
-          </button>
-        </div>
-      </div>
-    </section>
+    </EndRow>
   );
 }
 
@@ -1124,7 +1141,7 @@ function BellGlyph() {
  * recognition and translation for everyone in your next calls), plus a box for anything it
  * got wrong. Nothing from the call is sent or kept.
  */
-function LearnCard({ s }: { s: CallState }) {
+function LearnCard({ s, fold }: { s: CallState; fold: Fold }) {
   const t = useT();
   const [saved, setSaved] = useState<string[]>([]);
   const [word, setWord] = useState("");
@@ -1134,27 +1151,36 @@ function LearnCard({ s }: { s: CallState }) {
     return suggestNames(
       s.transcript.filter((l) => l.final).map((l) => l.text),
       known,
+      12,
     );
   });
-  const add = (w: string) => {
-    const clean = w.replace(/[<>"]/g, "").trim().slice(0, 40);
-    if (!clean) return;
+  const clean = (w: string) => w.replace(/[<>"]/g, "").trim().slice(0, 40);
+  const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+  /** Save words to the profile (or take back ones saved here): each chip turns on and off. */
+  const set = (words: string[], on: boolean) => {
+    const list = words.map(clean).filter(Boolean);
+    if (!list.length) return;
     const me = loadProfile();
-    if (!me.words.some((x) => x.toLocaleLowerCase() === clean.toLocaleLowerCase())) {
-      saveProfile({ ...me, words: [...me.words, clean].slice(-MAX_WORDS) });
-    }
-    setSaved((x) => (x.includes(clean) ? x : [...x, clean]));
+    const kept = on ? [...me.words, ...list.filter((w) => !me.words.some((x) => same(x, w)))].slice(-MAX_WORDS) : me.words.filter((x) => !list.some((w) => same(x, w)));
+    saveProfile({ ...me, words: kept });
+    setSaved((x) => (on ? [...x, ...list.filter((w) => !x.includes(w))] : x.filter((w) => !list.includes(w))));
   };
+  const allOn = suggestions.length > 0 && suggestions.every((w) => saved.includes(w));
+  const extra = saved.filter((w) => !suggestions.includes(w));
   return (
-    <section className="learn-card" aria-label={t("learnTitle")}>
-      <b>{t("learnTitle")}</b>
+    <EndRow title={suggestions.length ? t("learnRow") : t("learnTitle")} badge={suggestions.length || undefined} fold={fold}>
       <p className="small muted">{suggestions.length ? t("learnHint") : t("learnHintNone")}</p>
+      {suggestions.length > 1 && (
+        <button type="button" className="btn small learn-all" onClick={() => set(suggestions, !allOn)}>
+          {allOn ? t("learnRemoveAll") : t("learnAddAll")}
+        </button>
+      )}
       {suggestions.length > 0 && (
         <div className="learn-chips">
           {suggestions.map((w) => {
             const done = saved.includes(w);
             return (
-              <button key={w} type="button" className={`chip ${done ? "on" : ""}`} onClick={() => add(w)} disabled={done} aria-pressed={done}>
+              <button key={w} type="button" className={`chip ${done ? "on" : ""}`} onClick={() => set([w], !done)} aria-pressed={done}>
                 {done ? "✓ " : "+ "}
                 {w}
               </button>
@@ -1166,7 +1192,7 @@ function LearnCard({ s }: { s: CallState }) {
         className="learn-add"
         onSubmit={(e) => {
           e.preventDefault();
-          add(word);
+          set([word], true);
           setWord("");
         }}
       >
@@ -1175,11 +1201,9 @@ function LearnCard({ s }: { s: CallState }) {
           {t("learnAdd")}
         </button>
       </form>
-      {saved.filter((w) => !suggestions.includes(w)).length > 0 && (
-        <p className="small learn-saved">✓ {saved.filter((w) => !suggestions.includes(w)).join(", ")}</p>
-      )}
+      {extra.length > 0 && <p className="small learn-saved">✓ {extra.join(", ")}</p>}
       <p className="small muted learn-privacy">{t("learnPrivacy")}</p>
-    </section>
+    </EndRow>
   );
 }
 
@@ -1192,7 +1216,7 @@ function FlagIcon() {
 }
 
 /** Once, after the first call: where they found Simpatico (one tap, or close it). */
-function SourceCard() {
+function SourceCard({ fold }: { fold: Fold }) {
   const t = useT();
   const [state, setState] = useState<"ask" | "thanks" | "gone">("gone");
   useEffect(() => setState(sourceAsked() ? "gone" : "ask"), []);
@@ -1203,19 +1227,16 @@ function SourceCard() {
     setState(a ? "thanks" : "gone");
   };
   return (
-    <section className="source-card" aria-label={t("sourceTitle")}>
-      <div className="source-head">
-        <b>{t("sourceTitle")}</b>
-        <button className="link small" onClick={() => pick(null)} aria-label={t("close")}>
-          ×
-        </button>
-      </div>
+    <EndRow title={t("sourceTitle")} fold={fold}>
       <div className="source-opts">
         <button className="btn small" onClick={() => pick("tiktok")}>TikTok</button>
         <button className="btn small" onClick={() => pick("instagram")}>Instagram</button>
         <button className="btn small" onClick={() => pick("friend")}>{t("sourceFriend")}</button>
         <button className="btn small" onClick={() => pick("other")}>{t("sourceOther")}</button>
+        <button className="link small" onClick={() => pick(null)}>
+          {t("notNow")}
+        </button>
       </div>
-    </section>
+    </EndRow>
   );
 }

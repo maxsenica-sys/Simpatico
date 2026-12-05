@@ -9,7 +9,8 @@ import { reply } from "./sse";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
 
-const WORDS = "so I was thinking we could grab dinner later if you are free tonight".split(" ");
+// MOCK_SONIOX_WORDS: other words to "hear" (e.g. a sentence full of names, for the end-of-call test).
+const WORDS = (process.env.MOCK_SONIOX_WORDS ?? "so I was thinking we could grab dinner later if you are free tonight").split(" ");
 // MOCK_SONIOX_CONNECT_MS: how long a connection takes to be accepted (the real service takes a few
 // hundred ms, during which the server must hold the audio it is given).
 const CONNECT_MS = Number(process.env.MOCK_SONIOX_CONNECT_MS ?? 0);

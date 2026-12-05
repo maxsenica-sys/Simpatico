@@ -22,7 +22,8 @@
     "e2e:inperson-stress": "node test/e2e-inperson-stress.mjs",
     "e2e:multilang": "node test/e2e-multilang.mjs",
     "e2e:inperson-missed": "node test/e2e-inperson-missed.mjs",
-    "e2e:free": "node test/e2e-free.mjs"
+    "e2e:free": "node test/e2e-free.mjs",
+    "e2e:end": "node test/e2e-end.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

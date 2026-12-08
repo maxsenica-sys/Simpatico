@@ -109,7 +109,7 @@ try {
   await a.locator(".gender-select").selectOption("m");
   await a.getByRole("button", { name: "Join with video" }).click();
   await a.getByText("Waiting for them to join").waitFor();
-  await a.getByText("Send this link").waitFor();
+  await a.getByText("Invite someone to this call").waitFor();
   // Regression: the QR toggle sits where captions show; tapping it must not open the transcript.
   for (let i = 0; i < 2; i++) {
     const before = await a.locator(".qr-code").count();

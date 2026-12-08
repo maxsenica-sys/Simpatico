@@ -18,9 +18,9 @@ import { ShareLink } from "./ShareLink";
 import { Transcript } from "./Transcript";
 import { detectEnv } from "@/lib/env";
 import { suggestNames } from "@/lib/suggest";
-import { MAX_WORDS, loadProfile, saveProfile } from "@/lib/profile";
-import { followCards, notifyEnabled, pushPermission } from "@/lib/push";
-import { noteCall, notePair, notePhoto, noteTime } from "@/lib/recent";
+import { MAX_WORDS, loadProfile, myCallCode, saveProfile } from "@/lib/profile";
+import { followCards, noteWhenHidden, notifyEnabled, pushPermission } from "@/lib/push";
+import { loadRecent, noteCall, notePair, notePhoto, noteTime } from "@/lib/recent";
 import { myKey, pairCode } from "@/lib/pair";
 import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
@@ -82,6 +82,34 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
     void followCards(t("waitingPush", { name: "{name}" }), { ask: false, extra: call.info.room });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s.phase]);
+  // Calling someone I know (our own room, or their call card): the wait says so by name, and how
+  // it's going: ringing on their phone, or their quick answer. Away from the app meanwhile, a
+  // notification says when they answer or join.
+  const [callee, setCallee] = useState<string | null>(null);
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    const code = call.info.room;
+    if (code !== myCallCode()) setCallee(loadRecent().find((p) => p.pair === code || p.room === code)?.name ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    setWaitedLong(false);
+    if (s.phase !== "waiting") return;
+    const timer = setTimeout(() => setWaitedLong(true), 15_000);
+    return () => clearTimeout(timer);
+  }, [s.phase]);
+  useEffect(() => {
+    if (!callee || s.phase !== "waiting" || (s.ring !== "busy" && s.ring !== "soon")) return;
+    void noteWhenHidden(t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee }), `/r/${call.info.room}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.ring]);
+  const joinNoted = useRef(false);
+  useEffect(() => {
+    if (joinNoted.current || !s.participants.length) return;
+    joinNoted.current = true;
+    void noteWhenHidden(t("joinedNote", { name: s.participants[0].name }), `/r/${call.info.room}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.participants.length]);
   // Our own room with each person (lib/pair.ts): remembered in Recent, followed for "waiting".
   const paired = useRef(new Set<string>());
   useEffect(() => {
@@ -331,12 +359,18 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
         ? t("leftCall", { name: s.peerLeft })
         : group
           ? t("waitingGroup")
-          : t("waiting")
+          : callee
+            ? t(s.ring === "busy" ? "ringBusy" : s.ring === "soon" ? "ringSoon" : s.ring === "seen" ? "ringingName" : "callingName", { name: callee })
+            : t("waiting")
       : s.phase === "joining" || s.phase === "connecting"
         ? s.reconnecting
           ? t("reconnecting")
           : t("connecting")
         : null;
+
+  // Calling a person by name (not waiting with a link to send), and whether they answered "not now".
+  const calling = s.phase === "waiting" && !s.peerLeft && !group && !!callee;
+  const answeredAway = s.ring === "busy" || s.ring === "soon";
 
   // What to show instead of the stage video, if anything.
   const settled = connectedAt !== null && now - connectedAt > NO_VIDEO_GRACE_MS;
@@ -541,9 +575,15 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
 
       {status && (
         <div className="call-status">
-          <div className="spinner" aria-hidden="true" />
+          {!(calling && answeredAway) && <div className="spinner" aria-hidden="true" />}
           <p>{status}</p>
-          {s.phase === "waiting" && <ShareLink url={shareUrl} qr={group || wide} />}
+          {s.phase === "waiting" && !calling && <ShareLink url={shareUrl} qr={group || wide} />}
+          {calling && !s.ring && waitedLong && (
+            <>
+              <p className="muted small ring-hint">{t("ringNoAnswer", { name: callee ?? "" })}</p>
+              <ShareLink url={shareUrl} compact />
+            </>
+          )}
           {s.phase === "waiting" && neverConnected && (
             <button className="btn secondary cancel-wait" onClick={goHome}>
               {t("cancelCall")}

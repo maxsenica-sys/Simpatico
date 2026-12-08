@@ -5,7 +5,8 @@ import { myCallCode } from "./profile";
 import { samePerson, type RecentPerson } from "./recent";
 import { isBlockedName } from "./blocks";
 
-export type Waiting = { name: string; room: string; person: RecentPerson | null };
+/** `ringAt`: they are alone in the room, calling (when the ring began, to tell one ring from the next). */
+export type Waiting = { name: string; room: string; person: RecentPerson | null; ringAt?: number };
 export type Presence = { waiting: Waiting[]; active: RecentPerson[] };
 
 const CHECK_MS = 8_000;
@@ -44,7 +45,7 @@ export function usePresence(recent: RecentPerson[], me: string): Presence {
       if (document.visibilityState === "visible") {
         try {
           const r = await fetch(`/api/waiting?codes=${query}`, { cache: "no-store" });
-          const res = (await r.json()) as { waiting: Record<string, string[]>; active?: Record<string, string[]> };
+          const res = (await r.json()) as { waiting: Record<string, string[]>; active?: Record<string, string[]>; ringing?: Record<string, number> };
           const waiting: Waiting[] = [];
           for (const [room, names] of Object.entries(res.waiting)) {
             const pairPerson = recent.find((p) => p.pair === room) ?? null;
@@ -53,7 +54,7 @@ export function usePresence(recent: RecentPerson[], me: string): Presence {
               const person = pairPerson ?? recent.find((p) => samePerson(p.name, name)) ?? null;
               // Someone else's card: only the person we talked to there counts.
               if (room !== mine && !pairPerson && !(person && person.room === room)) continue;
-              if (!waiting.some((x) => x.person ? x.person === person : samePerson(x.name, name))) waiting.push({ name: person?.name ?? name, room, person });
+              if (!waiting.some((x) => x.person ? x.person === person : samePerson(x.name, name))) waiting.push({ name: person?.name ?? name, room, person, ringAt: res.ringing?.[room] });
             }
           }
           const active = recent.filter((p) => p.pair && res.active?.[p.pair]?.length);

@@ -10,7 +10,6 @@ export function ShareLink({
   compact = false,
   qr = false,
   caption,
-  hideUrl = false,
   invite = true,
 }: {
   url: string;
@@ -19,8 +18,6 @@ export function ShareLink({
   qr?: boolean;
   /** Under the QR code (default: "Scan to join"). */
   caption?: string;
-  /** Don't print the link (long links, e.g. a profile transfer). */
-  hideUrl?: boolean;
   /** Share with a friendly invitation in front of the link (call links). */
   invite?: boolean;
 }) {
@@ -61,18 +58,13 @@ export function ShareLink({
           <figcaption className="muted small">{caption ?? t("scanToJoin")}</figcaption>
         </figure>
       )}
-      {!hideUrl && (
-        <div className="share-url" dir="ltr">
-          {url.replace(/^https?:\/\//, "")}
-        </div>
-      )}
       <div className="share-actions">
         {canShare && (
           <button className="btn primary" onClick={() => {
               const name = loadProfile().name.trim().split(/\s+/)[0];
               void shareLink(url, invite ? (name ? t("inviteText", { name }) : t("inviteTextAnon")) : undefined);
             }}>
-            {t("share")}
+            {t(invite && !compact ? "sendInvite" : "share")}
           </button>
         )}
         <button className={`btn ${canShare ? "" : "primary"}`} onClick={copy}>

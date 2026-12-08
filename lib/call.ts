@@ -74,6 +74,8 @@ export type CallState = {
   max: number;
   /** Name of the last person to leave while we're now alone. */
   peerLeft: string | null;
+  /** While I wait alone: their phone is ringing ("seen"), or they answered without joining. */
+  ring: "seen" | "busy" | "soon" | null;
   /** I joined without a microphone (permission refused): tapping Mic asks again. */
   noMic: boolean;
   reconnecting: boolean;
@@ -240,6 +242,7 @@ export class CallController {
       kind: "pair",
       max: 2,
       peerLeft: null,
+      ring: null,
       noMic: !local.getAudioTracks().length,
       reconnecting: false,
       participants: [],
@@ -928,7 +931,7 @@ export class CallController {
   private upsertParticipant(info: PeerInfo) {
     const existing = this.participant(info.id);
     if (existing) this.patchParticipant(info.id, { name: info.name, lang: info.lang, inRoom: info.inRoom });
-    else this.set({ participants: [...this.state.participants, this.newParticipant(info)], peerLeft: null });
+    else this.set({ participants: [...this.state.participants, this.newParticipant(info)], peerLeft: null, ring: null });
     this.set({ names: { ...this.state.names, [info.id]: info.name }, peak: Math.max(this.state.peak, this.state.participants.length) });
     if (!this.state.activeId) this.set({ activeId: info.id });
     this.updateMicRemote();
@@ -1005,6 +1008,9 @@ export class CallController {
         break;
       case "peer-left":
         this.removeParticipant(msg.peerId);
+        break;
+      case "ring":
+        if (!this.state.participants.length) this.set({ ring: msg.state });
         break;
       case "peer-info":
         this.upsertParticipant(msg.peer);

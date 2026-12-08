@@ -25,6 +25,12 @@ export function pushPermission(): NotificationPermission | "unsupported" {
   return pushSupported() ? Notification.permission : "unsupported";
 }
 
+/** The words for a ringing notification's two quick answers, in this phone's language. */
+let acts: { busy: string; soon: string } | null = null;
+export function setPushActs(a: { busy: string; soon: string }) {
+  acts = a;
+}
+
 function b64ToBytes(b64: string): Uint8Array {
   const pad = "=".repeat((4 - (b64.length % 4)) % 4);
   const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
@@ -60,7 +66,7 @@ export async function followCards(text: string, opts: { ask: boolean; extra?: st
     await fetch("/api/push/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), rooms, text }),
+      body: JSON.stringify({ subscription: sub.toJSON(), rooms, text, acts: acts ?? undefined }),
     });
   } catch {}
 }
@@ -90,5 +96,18 @@ export async function forgetPush() {
     if (!sub) return;
     await fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
     await sub.unsubscribe();
+  } catch {}
+}
+
+/**
+ * A notification from the app itself while it isn't in front: "Ezgi joined", "Ezgi can't talk
+ * right now". Only where notifications are already allowed; nothing is sent to the server.
+ */
+export async function noteWhenHidden(body: string, url: string) {
+  if (typeof document === "undefined" || document.visibilityState !== "hidden" || !pushSupported() || !notifyEnabled()) return;
+  try {
+    if (Notification.permission !== "granted") return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    await reg?.showNotification("Simpatico", { body, tag: "call-status", icon: "/icons/192", badge: "/icons/192", data: { url } });
   } catch {}
 }

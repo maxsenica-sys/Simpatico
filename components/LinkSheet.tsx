@@ -47,9 +47,6 @@ export function LinkSheet({ url, onClose, onOpen }: { url: string; onClose: () =
         <h2>{t("myLinkTitle")}</h2>
         <p className="muted">{t("myLinkShort")}</p>
         <div className="bsheet-qr" role="img" aria-label={t("scanToJoin")} dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
-        <p className="bsheet-url" dir="ltr">
-          {url.replace(/^https?:\/\//, "")}
-        </p>
         <div className="bsheet-actions">
           {canShare ? (
             <button className="btn primary big" onClick={share}>

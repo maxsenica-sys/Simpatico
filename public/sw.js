@@ -17,7 +17,9 @@ self.addEventListener("push", (e) => {
       renotify: true,
       icon: "/icons/192",
       badge: "/icons/192",
-      data: { url },
+      data: { url, token: typeof d.token === "string" ? d.token : null },
+      // A call ringing: two quick answers that don't open the app (where the phone shows buttons).
+      actions: d.token && d.acts ? [{ action: "soon", title: String(d.acts.soon).slice(0, 40) }, { action: "busy", title: String(d.acts.busy).slice(0, 40) }] : [],
     }),
   );
 });
@@ -26,6 +28,13 @@ self.addEventListener("push", (e) => {
 // window (it may be in another call) is left alone and the card opens fresh.
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
+  const data = e.notification.data || {};
+  if ((e.action === "busy" || e.action === "soon") && data.token) {
+    e.waitUntil(
+      fetch("/api/ring/reply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: data.token, reply: e.action }) }).catch(() => {}),
+    );
+    return;
+  }
   const url = new URL((e.notification.data && e.notification.data.url) || "/", self.location.origin).href;
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {

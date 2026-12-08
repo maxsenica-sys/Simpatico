@@ -55,9 +55,9 @@ try {
   if (await max.getByText(/send this link|copy link/i).count()) throw new Error("an invite was shown");
   await max.getByRole("button", { name: /join with video/i }).click();
 
-  step("Ezgi's home says Max is waiting; one tap and they're connected");
-  await ezgi.getByText("Max is waiting for you").waitFor({ timeout: 20000 });
-  await ezgi.getByRole("button", { name: /Max is waiting for you/ }).first().click();
+  step("Ezgi's phone shows Max calling; one tap and they're connected");
+  await ezgi.getByRole("alertdialog", { name: "Max is calling" }).waitFor({ timeout: 20000 });
+  await ezgi.getByRole("button", { name: "Accept" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pairMax.pair}$`));
   await ezgi.getByRole("button", { name: /join with video/i }).click();
   await connected(max);

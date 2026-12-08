@@ -26,6 +26,8 @@ type Sub = {
   keys: { p256dh: string; auth: string };
   rooms: Record<string, Follow>;
   text: string;
+  /** The words on the notification's two quick-answer buttons, in this phone's language. */
+  acts?: { busy: string; soon: string };
   at: number;
 };
 type Saved = { subs: Sub[]; owners: Record<string, string>; seen?: Record<string, string[]> };
@@ -51,6 +53,12 @@ const SEEN_PER_CARD = 50;
 export function isCard(code: string): boolean {
   load();
   return owners.has(code);
+}
+
+/** The seat that owns this call card, if it is one. */
+export function cardOwner(code: string): string | null {
+  load();
+  return owners.get(code) ?? null;
 }
 
 /** Has this seat really been in this call card / private room? */
@@ -177,7 +185,7 @@ export function pushKey(res: ServerResponse) {
 export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
   if (!pushConfigured()) return json(res, 404, { error: "off" });
   if (limited(req)) return json(res, 429, { error: "slow-down" });
-  const b = (await readBody(req)) as { subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }; rooms?: Record<string, unknown>; text?: unknown } | null;
+  const b = (await readBody(req)) as { subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }; rooms?: Record<string, unknown>; text?: unknown; acts?: { busy?: unknown; soon?: unknown } } | null;
   const s = b?.subscription;
   let endpoint: string | null = null;
   try {
@@ -193,6 +201,10 @@ export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
   const sub: Sub = all.get(endpoint) ?? { endpoint, keys: { p256dh, auth }, rooms: {}, text, at: Date.now() };
   sub.keys = { p256dh, auth };
   sub.text = text;
+  const label = (x: unknown) => (typeof x === "string" && x.trim() && x.length <= 40 ? x.replace(/[\u0000-\u001f<>]/g, "").trim() : null);
+  const busy = label(b?.acts?.busy);
+  const soon = label(b?.acts?.soon);
+  if (busy && soon) sub.acts = { busy, soon };
   sub.at = Date.now();
   for (const [code, raw] of Object.entries(b?.rooms ?? {})) {
     const f = raw as { seat?: unknown; own?: unknown };
@@ -227,9 +239,11 @@ export async function pushUnsubscribe(req: IncomingMessage, res: ServerResponse)
 
 /**
  * `joiner` (seat id `joinerSeat`) just opened call card `code`; `present` = seat ids in the
- * room now. Never throws: a notification problem must not affect calls.
+ * room now. Never throws: a notification problem must not affect calls. With `ring` (the joiner is
+ * alone, so this is a call ringing): the notification carries two quick answers, and `onSent`
+ * runs when a phone has been reached.
  */
-export function notifyWaiting(code: string, name: string, joinerSeat: string, present: Set<string>) {
+export function notifyWaiting(code: string, name: string, joinerSeat: string, present: Set<string>, ring?: { token: string; onSent: () => void }) {
   try {
     if (!pushConfigured() || !ROOM.test(code)) return;
     const owner = owners.get(code);
@@ -247,8 +261,11 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
       lastSent.set(key, now);
       const body = sub.text.replace(/\{name\}/g, name);
       webpush
-        .sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify({ title: "Simpatico", body, url: `/r/${code}`, tag: `wait-${code}` }), { TTL: 120, urgency: "high" })
-        .then(() => log("push_sent", { room: code }))
+        .sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify({ title: "Simpatico", body, url: `/r/${code}`, tag: `wait-${code}`, ...(ring && sub.acts ? { token: ring.token, acts: sub.acts } : {}) }), { TTL: 120, urgency: "high" })
+        .then(() => {
+          log("push_sent", { room: code });
+          ring?.onSent();
+        })
         .catch((err: { statusCode?: number }) => {
           // Gone: the phone unsubscribed, the app was removed or permission was revoked.
           if (err?.statusCode === 404 || err?.statusCode === 410) {

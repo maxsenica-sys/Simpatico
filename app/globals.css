@@ -251,7 +251,6 @@ p { margin: 0; line-height: 1.5; }
 .share { display: flex; flex-direction: column; gap: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; text-align: center; width: 100%; max-width: 440px; }
 .share.compact { background: transparent; border: 0; padding: 0; }
 .share-title { font-weight: 600; }
-.share-url { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.95rem; color: var(--muted); word-break: break-all; }
 .share-actions { display: flex; gap: 10px; justify-content: center; }
 .share-actions .btn { flex: 1; }
 
@@ -709,7 +708,6 @@ p { margin: 0; line-height: 1.5; }
 .bsheet > p.muted { max-width: 30ch; }
 .bsheet-qr { width: min(220px, 60vw); aspect-ratio: 1; background: #fff; border-radius: 20px; padding: 12px; margin: 8px 0 2px; }
 .bsheet-qr svg { width: 100%; height: 100%; display: block; }
-.bsheet-url { font-size: 0.9rem; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
 .bsheet-actions { width: 100%; display: flex; flex-direction: column; gap: 10px; align-items: center; margin-top: 6px; }
 .bsheet-actions .link { margin-top: 6px; font-weight: 600; text-decoration: none; padding: 8px; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
@@ -1410,3 +1408,29 @@ button, input, select, textarea { font-family: inherit; }
   .end-screen .tile.primary { min-height: 50px; }
   .end-screen .tile-icon { width: 30px; height: 30px; font-size: 1rem; }
 }
+
+/* Someone is calling while the app is open: their name over the whole screen, like a phone call. */
+.incoming { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 12vh) 24px calc(env(safe-area-inset-bottom) + 6vh); background: radial-gradient(120% 80% at 50% 0%, #1b2a3a 0%, #0b0d10 70%); color: #fff; animation: fade 0.2s ease; }
+.incoming-who { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; min-width: 0; max-width: 100%; }
+.incoming-who h2 { margin: 10px 0 0; font-size: clamp(1.7rem, 7.5vw, 2.4rem); font-weight: 800; overflow-wrap: anywhere; }
+.incoming-who p { margin: 0; color: rgba(255, 255, 255, 0.72); font-size: 1.05rem; }
+.avatar.incoming-av { width: min(34vw, 150px); height: min(34vw, 150px); font-size: min(12vw, 3.2rem); box-shadow: 0 0 0 0 rgba(94, 224, 160, 0.5); animation: incoming-pulse 1.8s ease-out infinite; }
+@keyframes incoming-pulse { 0% { box-shadow: 0 0 0 0 rgba(94, 224, 160, 0.45); } 100% { box-shadow: 0 0 0 26px rgba(94, 224, 160, 0); } }
+.incoming-actions { width: 100%; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 4vh; }
+.incoming-soon { background: rgba(255, 255, 255, 0.12); color: #fff; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; padding: 12px 22px; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; }
+.incoming-soon:active { transform: scale(0.97); }
+.incoming-row { display: flex; justify-content: space-between; width: 100%; padding: 0 6vw; }
+.incoming-btn { display: flex; flex-direction: column; align-items: center; gap: 10px; background: none; border: 0; color: #fff; font: inherit; font-weight: 700; font-size: 0.98rem; cursor: pointer; min-width: 96px; }
+.incoming-ico { width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.incoming-btn.decline .incoming-ico { background: #e5484d; }
+.incoming-btn.accept .incoming-ico { background: #2fb574; }
+.incoming-btn:active .incoming-ico { transform: scale(0.94); }
+.incoming-btn:focus-visible .incoming-ico, .incoming-soon:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .incoming { flex-direction: row; padding: 16px calc(env(safe-area-inset-right) + 6vw) 16px calc(env(safe-area-inset-left) + 6vw); gap: 6vw; }
+  .incoming-who { flex: 1; }
+  .avatar.incoming-av { width: min(30vh, 110px); height: min(30vh, 110px); }
+  .incoming-actions { flex: 1; gap: 5vh; }
+}
+@media (prefers-reduced-motion: reduce) { .avatar.incoming-av { animation: none; } }
+.ring-hint { margin-top: 6px; max-width: 320px; }

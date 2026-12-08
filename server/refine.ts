@@ -242,15 +242,42 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
 const SELF_TALK = /(["”»]\s*[—–-]+\s*(no|wait|actually|hmm|or)\b|\b(is an exclamation|is a nickname|is slang for|literally means|here means|so the (subtitle|translation)|the translation (is|would be)|here is (a|the) (translation|subtitle)|the (sentence|phrase) (is|means)|i'?ll translate|let me (re)?translate|let me correct|correcting (myself|that)|correction:)\b|,\s*so:\s*["“])/i;
 
 /** The translator describing its own work, or saying there is nothing to add: never shown. */
-const META = /(\[nothing\]|subtitle so far|per the instructions|as instructed|next_words|new_phrase|said_so_far|adds nothing new|no new text|nothing new to add|already on screen|subtitle already|already says|is already (written|covered|translated|there|on screen)|no new words)/i;
+const META = /(\[nothing\]|subtitle[ _]so[ _]far|per the instructions|next_words|new_phrase|said_so_far|adds nothing new|no new text|nothing new to add|already on screen|subtitle already|no new words)/i;
+/**
+ * The same, in words people also really say ("he is already there", "I did it as instructed"):
+ * only a note when the line is also about the subtitle itself.
+ */
+const META_SOFT = /(as instructed|already says|is already (written|covered|translated|there))/i;
+const ABOUT_SUBTITLE = /\b(subtitle|phrase|translation|translated|on screen|so far)\b/i;
+
+/**
+ * A line of the model talking to itself. Deliberately narrow: real sentences start with "Wait",
+ * "Actually", "I need", "Let me", "I should", "Hmm" and "Note" all the time ("I need this",
+ * "Actually, I'm pretty cold right now" were thrown away by a wider version of this, and shown
+ * untranslated). So a line only counts when it is plainly about the translating itself.
+ */
+const NOTE_START = /^\(?(wait|note|actually|hmm+|let me|i should|i need)\b/i;
+const NOTE_ABOUT = /\b(translat\w*|subtitles?|the (phrase|sentence|word|target|source|speaker|context|transcript|instructions?|register|tone)|target language|literal(ly)?|means|meaning|re-?phrase|reconsider|correct (that|myself|this)|should be|i should check)\b/i;
+const HEADER = /^(note|translation|subtitle)\s*:\s*$/i;
+function isNote(line: string, alone: boolean): boolean {
+  if (HEADER.test(line)) return true;
+  if (!NOTE_START.test(line)) return false;
+  // "Note: casual register" above or below the subtitle is a note; a subtitle on its own is not.
+  if (!alone && /^\(?note\b\s*[:—–-]/i.test(line)) return true;
+  if (!NOTE_ABOUT.test(line)) return false;
+  // On its own, only what can't be a person talking: "Let me translate…", "I should translate…".
+  return alone ? /^(let me|i should|i need to|i'?ll)\s+(re-?)?(translate|rephrase|reconsider|correct)\b/i.test(line) || /^(wait|actually|hmm+)[,.…—–-]+\s*(the )?(target|source|subtitle|translation)\b/i.test(line) : true;
+}
 
 export function subtitleOnly(text: string): string {
-  if (META.test(text)) return "";
-  const lines = text
+  // Stray markup is never part of what someone said ("</reasoning_effort>" once reached the screen).
+  text = text.replace(/<\/?[a-z][a-z0-9_-]*(\s[^<>]*)?>/gi, " ");
+  if (META.test(text) || (META_SOFT.test(text) && ABOUT_SUBTITLE.test(text))) return "";
+  const all = text
     .split(/\n+/)
     .map((l) => l.trim())
-    .filter(Boolean)
-    .filter((l) => !/^(wait|note|actually|hmm|let me|i should|i need|translation\s*:|subtitle\s*:)/i.test(l));
+    .filter(Boolean);
+  const lines = all.filter((l) => !isNote(l, all.length === 1));
   const line = lines.length > 1 ? lines[lines.length - 1] : (lines[0] ?? "");
   // A continuation sometimes opens with "..." — the screen shows it joined to what came before.
   let out = line.replace(/^(?:native\s+)?(?:[\p{L}]+\s+)?(?:english|translation|subtitle)\s*:\s*/iu, "").replace(/^(\.\.\.|…)\s*/u, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\*([^*]+)\*$/u, "$1").trim();
@@ -493,7 +520,7 @@ export async function refine(input: RefineInput): Promise<string | null> {
         return text;
       }
       log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
-      return null;
+      return plainTranslate(input.source, input.sourceLang, input.targetLang, "untranslated");
     }
     text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.source)], (extra) =>
       client!.messages.create(
@@ -502,11 +529,48 @@ export async function refine(input: RefineInput): Promise<string | null> {
       ),
       context,
     );
-    log("refine_ok", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, cached: res.usage.cache_read_input_tokens ?? 0 });
-    return text || null;
+    log("refine_ok", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, cached: res.usage.cache_read_input_tokens ?? 0, empty: !text || undefined });
+    // The reply was thrown away as a note or as nothing: never leave the sentence untranslated for that.
+    return text || plainTranslate(input.source, input.sourceLang, input.targetLang, "empty");
   } catch (err) {
     const aborted = input.signal.aborted;
     log(aborted ? "refine_late" : "refine_error", { ms: Date.now() - started, error: aborted ? undefined : String(err) });
+    return null;
+  }
+}
+
+/**
+ * The safety net under everything above. When the subtitle writer's reply is unusable (thrown away
+ * by the checks on it, empty, or the speaker's own words handed back), the sentence used to reach
+ * the reader untranslated, as it was said. Before that happens, it is translated once more in the
+ * plainest way there is: no context, no style rules, and only the lightest cleaning of the reply,
+ * so that nothing which went wrong the first time can go wrong the same way again. A plain
+ * translation is far better than none.
+ */
+export async function plainTranslate(source: string, sourceLang: string, targetLang: string, why: string): Promise<string | null> {
+  if (!refineConfigured() || !source.trim()) return null;
+  client ??= new Anthropic();
+  const started = Date.now();
+  const tgt = langName(targetLang);
+  try {
+    const res = await client.messages.create(
+      {
+        model: MODEL,
+        max_tokens: Math.min(1800, Math.max(200, Math.round(source.length * 1.6))),
+        thinking: { type: "disabled" },
+        system: `You translate what a person said in a conversation from ${langName(sourceLang)} to ${tgt}. The words are inside <said>. Reply with their translation only, on one line, in ${tgt}: nothing before it and nothing after it. If they are already in ${tgt}, reply with them unchanged.`,
+        messages: [{ role: "user", content: `<said>${source}</said>` }],
+      },
+      { signal: AbortSignal.timeout(4000), maxRetries: 0 },
+    );
+    const raw = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
+    const line = raw.replace(/<\/?[a-z][a-z0-9_-]*(\s[^<>]*)?>/gi, " ").split(/\n+/).map((l) => l.trim()).filter(Boolean)[0] ?? "";
+    const text = line.replace(/^["“„«](.+)["”»]$/su, "$1").trim();
+    const ok = !!text && res.stop_reason !== "refusal" && !looksUntranslated(source, text);
+    log("plain_translate", { ok, why, ms: Date.now() - started, src: baseLang(sourceLang), tgt: baseLang(targetLang) });
+    return ok ? text : null;
+  } catch (err) {
+    log("plain_translate", { ok: false, why, ms: Date.now() - started, error: String(err).slice(0, 120) });
     return null;
   }
 }
@@ -562,9 +626,9 @@ export type PhraseInput = {
 
 /** The first line of a reply still being written, cleaned like a finished one. Empty while unsure. */
 function partialSubtitle(raw: string): string {
-  if (META.test(raw) || raw.trimStart().startsWith("[")) return "";
+  if (META.test(raw) || raw.trimStart().startsWith("[") || /<\/?[a-z]/i.test(raw)) return "";
   const first = raw.split("\n")[0];
-  if (/^(wait|note|actually|hmm|let me|i should|i need|translation\s*:|subtitle\s*:)/i.test(first.trim())) return "";
+  if (isNote(first.trim(), true) || /^(translation|subtitle)\s*:/i.test(first.trim())) return "";
   return first.replace(/^\s*(\.\.\.|…)\s*/u, "").replace(/^["“„«'‘]/u, "").trim();
 }
 

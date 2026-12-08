@@ -11,6 +11,9 @@ process.env.DATA_DIR = "/tmp/simpatico-echo-test";
 delete process.env.ECHO_CHECK;
 
 let mode: "same" | "stuck" = "same";
+// The plain last-resort translation: what it answers (empty: it fails too).
+let plain = "";
+let dropped = "";
 const asked: { second: boolean; user: string }[] = [];
 const llm = createServer((req, res) => {
   let body = "";
@@ -21,8 +24,9 @@ const llm = createServer((req, res) => {
     const source = first.match(/<utterance[^>]*>([\s\S]*?)<\/utterance>/)?.[1] ?? first.match(/<new_phrase[^>]*>([\s\S]*?)<\/new_phrase>/)?.[1] ?? "";
     // The yes/no language question, or the subtitle (the speaker's own words, as if untranslated).
     const second = /identify languages/.test(typeof b.system === "string" ? b.system : JSON.stringify(b.system));
+    const last = /inside <said>/.test(typeof b.system === "string" ? b.system : "");
     asked.push({ second, user: first });
-    const text = second ? (mode === "same" ? "yes" : "No.") : source;
+    const text = last ? plain : second ? (mode === "same" ? "yes" : "No.") : dropped || source;
     reply(res, b, "msg_1", text);
   });
 }).listen(3986);
@@ -43,6 +47,15 @@ try {
   mode = "stuck";
   assert.equal(await R(), null, "the same words and not the reader's language: a failure (the pipeline's fallback shows the words)");
   console.log("✓ a real failure is still reported as one");
+  plain = "Bence yarın sabah alışverişe gidelim.";
+  assert.equal(await R(), plain, "the speaker's words handed back: translated once more, plainly");
+  // A reply the checks throw away (the model talking to itself) no longer loses the sentence.
+  dropped = "Let me translate that again.";
+  assert.equal(await R(), plain, "a discarded reply: translated once more, plainly");
+  plain = "";
+  assert.equal(await R(), null, "and when that fails too, it is a failure");
+  dropped = "";
+  console.log("✓ an unusable reply gets one plain translation before the sentence is given up on");
   const before = asked.length;
   assert.equal(await P(() => {}), EN, "a live preview is shown as it came");
   assert.equal(asked.length, before + 1, "and costs no second ask");

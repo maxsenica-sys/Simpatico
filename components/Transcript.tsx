@@ -5,6 +5,7 @@ import type { CaptionPrefs } from "@/lib/captionPrefs";
 import { CaptionSettings } from "./CaptionSettings";
 import { useT } from "@/lib/i18n";
 import { TYPED_MAX } from "@/shared/protocol";
+import { ChatPip, type PipProps } from "./ChatPip";
 
 export function Transcript({
   lines,
@@ -16,6 +17,7 @@ export function Transcript({
   onReport,
   onType,
   onMedia,
+  pip,
 }: {
   lines: TranscriptLine[];
   names: Record<string, string> | null;
@@ -29,6 +31,8 @@ export function Transcript({
   onType?: (text: string) => boolean;
   /** Send a photo or video into the messages; resolves with what went wrong, if anything. */
   onMedia?: (file: File) => Promise<MediaError | null>;
+  /** The call's video, kept in view over the messages (the other person, and you). */
+  pip?: PipProps;
 }) {
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
@@ -62,6 +66,13 @@ export function Transcript({
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
   }, [lines.length]);
+  // The room the messages leave for the small video tile while it rests at the top or the bottom.
+  // Reading the newest messages when that changes: they stay in view.
+  const [clear, setClear] = useState({ top: 0, bottom: 0 });
+  const atEnd = useRef(true);
+  useEffect(() => {
+    if (atEnd.current) end.current?.scrollIntoView({ block: "end" });
+  }, [clear.top, clear.bottom]);
   // A dialog takes focus when it opens, so keyboard and screen-reader users land inside it.
   useEffect(() => {
     closeBtn.current?.focus();
@@ -117,7 +128,15 @@ export function Transcript({
           <CaptionSettings prefs={prefs} onPrefs={onPrefs} />
         </div>
       )}
-      <div className="sheet-body" aria-live="polite">
+      <div className="sheet-mid" style={{ ["--pip-top" as string]: `${clear.top}px`, ["--pip-bottom" as string]: `${clear.bottom}px` }}>
+      <div
+        className="sheet-body"
+        aria-live="polite"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
         {lines.length === 0 && <p className="muted">{t("nothingYet")}</p>}
         {lines.map((l) => (
           <div
@@ -147,6 +166,8 @@ export function Transcript({
           </div>
         ))}
         <div ref={end} />
+      </div>
+      {pip && <ChatPip {...pip} onClear={setClear} />}
       </div>
       <footer className="sheet-foot">
         {mediaError && (

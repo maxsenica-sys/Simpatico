@@ -53,6 +53,17 @@ export async function shareLink(url: string, text?: string): Promise<void> {
   await navigator.share?.(text ? { text, url } : { url }).catch(() => {});
 }
 
+/**
+ * App shells: share plain text (a whole conversation) with the phone's own share sheet, for a
+ * phone whose web view cannot share it as a file. False anywhere else: the caller saves a file.
+ */
+export async function shareText(text: string, title?: string): Promise<boolean> {
+  const native = plugins()?.Share;
+  if (!native) return false;
+  await native.share({ text, title }).catch(() => {});
+  return true;
+}
+
 /** iPhone app only: opens iOS's microphone mode picker (Voice Isolation keeps just your voice). */
 export function hasMicModes(): boolean {
   return !!plugins()?.VoiceFocus;

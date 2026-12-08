@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n";
 import { isNativeApp } from "@/lib/env";
-import { codeLink, getAllowance, listCodes, makeCode, resetDay, useCode, type Allowance, type CodeKind, type MadeCode } from "@/lib/usage";
+import { codeLink, getAllowance, listCodes, makeCode, pushKeySet, resetDay, setPushKey, useCode, type Allowance, type CodeKind, type MadeCode, type PushKeyResult } from "@/lib/usage";
 import { canShareLink, shareLink } from "@/lib/native";
 import { Notice } from "./Notice";
 
@@ -75,6 +75,7 @@ export function FreeMinutesCard() {
         {a.unlimited ? <p className="free-line">{a.until ? t("freeUnlimitedUntil", { date: resetDay(a.until) }) : t("freeUnlimited")}</p> : <FreeLine />}
       </div>
       {a.owner && <GiveCodes />}
+      {a.owner && <PushKey />}
       {!a.unlimited &&
         !hidden &&
         (open ? (
@@ -182,6 +183,70 @@ function GiveCodes() {
         </ul>
       )}
     </div>
+  );
+}
+
+/**
+ * The owner's phone only: the key that lets the server send notifications to the iPhone app.
+ * It is made once in the Apple Developer account (Keys, with Apple Push Notifications service
+ * ticked): a .p8 file, downloadable once, and a Key ID shown beside it. Folded away; it says
+ * whether a key is set, and takes a new one. The key goes to the server and is never shown again.
+ */
+function PushKey() {
+  const t = useT();
+  const [set, setSet] = useState<boolean | null>(null);
+  const [keyId, setKeyId] = useState("");
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [state, setState] = useState<"idle" | "busy" | PushKeyResult>("idle");
+  useEffect(() => {
+    void pushKeySet().then(setSet);
+  }, []);
+  const ready = /^[A-Za-z0-9]{10}$/.test(keyId.trim()) && !!file;
+  return (
+    <details className="push-key">
+      <summary>
+        {t("pushKeyTitle")}
+        <small>{set === null ? "" : t(set ? "pushKeySet" : "pushKeyNotSet")}</small>
+      </summary>
+      <form
+        className="push-key-body"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!ready || !file) return;
+          setState("busy");
+          const r = await setPushKey(keyId, file.text);
+          setState(r);
+          if (r === "ok" || r === "untried") {
+            setSet(true);
+            setKeyId("");
+            setFile(null);
+          }
+        }}
+      >
+        <p className="muted small">{t("pushKeyHint")}</p>
+        <input type="text" value={keyId} onChange={(e) => setKeyId(e.target.value)} placeholder={t("pushKeyId")} aria-label={t("pushKeyId")} maxLength={12} autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+        <label className="btn small">
+          {file ? file.name : t("pushKeyFile")}
+          <input
+            type="file"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              // A key file is a few hundred characters of text; anything big isn't one.
+              setFile(f && f.size < 4000 ? { name: f.name, text: await f.text() } : null);
+              setState(f && f.size >= 4000 ? "bad-key" : "idle");
+            }}
+          />
+        </label>
+        <button className="btn small primary" disabled={state === "busy" || !ready}>
+          {t(set ? "pushKeyReplace" : "pushKeySave")}
+        </button>
+        {(state === "ok" || state === "untried") && <span className="push-key-ok">{t(state === "ok" ? "pushKeySaved" : "pushKeySavedUntried")}</span>}
+        {(state === "bad-key" || state === "rejected" || state === "failed") && (
+          <span className="free-bad">{t(state === "bad-key" ? "pushKeyBad" : state === "rejected" ? "pushKeyRejected" : "pushKeyFailed")}</span>
+        )}
+      </form>
+    </details>
   );
 }
 

@@ -41,7 +41,7 @@ export function IncomingCall() {
   const busyHere = path.startsWith("/r/") || path.startsWith("/talk");
   const t = useT();
   useEffect(() => {
-    setPushActs({ busy: t("incomingDecline"), soon: t("incomingSoon") });
+    setPushActs({ busy: t("incomingDecline"), soon: t("incomingSoon"), accept: t("incomingAccept") });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return busyHere ? null : <Watch />;

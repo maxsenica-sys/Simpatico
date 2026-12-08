@@ -8,6 +8,10 @@
 #   APPSTORE_KEY_P8     the whole text of the downloaded AuthKey_XXXXXXXXXX.p8 file
 # Signing is automatic: when uploading, Xcode creates the distribution certificate and App Store
 # profile with that key.
+#
+# Notifications: the same key turns on "Push Notifications" for the app's identifier, and the
+# build carries the push entitlement (mobile/ios/App/App/App.entitlements). Sending them needs
+# one more key, added on the owner's phone (Me page › "iPhone notifications key"), not here.
 name: iPhone build to TestFlight
 
 on:
@@ -74,20 +78,61 @@ jobs:
           KEY_ID_CLEAN=$(printf '%s' "$KEY_ID" | tr -d '[:space:]')
           [ "$KEY_ID_CLEAN" = "$KEY_ID" ] || echo "Note: APPSTORE_KEY_ID had spaces or line breaks around it; use it without them."
 
+      # The App Store profile made in the upload step only allows notifications if the app's
+      # identifier has them turned on. Already on: nothing changes. A problem here is a warning.
+      - name: Notifications allowed for the app
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+        run: KEY_FILE="$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" node scripts/ios-push-capability.mjs
+
       - name: Archive
         working-directory: mobile/ios/App
         run: |
           set -o pipefail
           # Every upload needs a higher build number than the last one.
           BUILD=$(( ${{ github.run_number }} + 1 ))
-          # Built unsigned: signing for the App Store happens in the upload step (a signed archive
-          # would need a development profile, which Apple only makes once a test iPhone is registered).
-          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
-            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
-            MARKETING_VERSION="${{ inputs.version }}" CURRENT_PROJECT_VERSION="$BUILD" \
-            archive | tail -n 40
+          archive() {
+            rm -rf "$RUNNER_TEMP/App.xcarchive"
+            xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+              -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+              DEVELOPMENT_TEAM="$TEAM_ID" "$@" \
+              PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+              MARKETING_VERSION="${{ inputs.version }}" CURRENT_PROJECT_VERSION="$BUILD" \
+              archive | tail -n 40
+          }
+          # Signing for the App Store happens in the upload step (a properly signed archive would
+          # need a development profile, which Apple only makes once a test iPhone is registered).
+          # But a wholly unsigned archive carries no entitlements, and the push entitlement must
+          # be in it for the upload step to keep it. So it is signed "to run locally": no
+          # certificate, no profile, entitlements included.
+          if ! archive CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGN_STYLE=Automatic; then
+            # Xcode wouldn't sign it that way: build unsigned as before; the next step adds the entitlement.
+            echo "::warning::The locally signed archive failed (see above); building it unsigned instead."
+            archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          fi
+
+      # Without the push entitlement in the archive the uploaded app could never be given a
+      # notification address, and nothing would say so. Check; add it by hand if it is missing.
+      - name: Push entitlement in the archive
+        run: |
+          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          test -d "$APP" || { echo "No app in the archive"; exit 1; }
+          has_push() {
+            local found
+            found=$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || codesign -d --entitlements :- "$APP" 2>/dev/null || true)
+            case "$found" in *aps-environment*) return 0 ;; *) return 1 ;; esac
+          }
+          if ! has_push; then
+            echo "The archive has no push entitlement: signing it to run locally, with the entitlement."
+            # Code inside the app first (it must be signed before the app around it can be).
+            if [ -d "$APP/Frameworks" ]; then
+              find "$APP/Frameworks" -depth \( -name '*.framework' -o -name '*.dylib' \) -exec codesign --force --sign - {} \;
+            fi
+            codesign --force --sign - --entitlements mobile/ios/App/App/App.entitlements "$APP"
+          fi
+          has_push || { echo "::error::The archive still has no push entitlement: the app would get no notifications."; exit 1; }
+          echo "The archive carries the push entitlement."
 
       - name: Upload to TestFlight
         env:
@@ -111,6 +156,17 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$KEY_ID.p8" \
             -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
           echo "Uploaded. It appears in App Store Connect › TestFlight after Apple finishes processing (about 10–30 minutes)."
+          # What Xcode signed and sent, if it left a summary: notifications need "aps-environment" in it.
+          SUMMARY="$RUNNER_TEMP/export/DistributionSummary.plist"
+          if [ -f "$SUMMARY" ]; then
+            if grep -q "aps-environment" "$SUMMARY"; then
+              echo "The uploaded app can receive notifications."
+            else
+              echo "::warning::The uploaded app was signed without the push entitlement: it will get no notifications. Check that Push Notifications is on for $BUNDLE_ID in the Apple Developer account, then run this again."
+            fi
+          else
+            echo "No signing summary to check for the push entitlement."
+          fi
 
       - name: Remove the key
         if: always()

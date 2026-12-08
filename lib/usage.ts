@@ -69,6 +69,36 @@ export async function listCodes(): Promise<MadeCode[]> {
   }
 }
 
+/**
+ * The owner's phone: the key that lets the server send notifications to the iPhone app
+ * (server/apns.ts). Whether one is set; null if this phone isn't the owner's or it couldn't be asked.
+ */
+export async function pushKeySet(): Promise<boolean | null> {
+  const id = deviceId();
+  if (!id) return null;
+  try {
+    const r = await fetch(`/api/apns/key?device=${encodeURIComponent(id)}`, { cache: "no-store" });
+    return r.ok ? ((await r.json()) as { configured: boolean }).configured : null;
+  } catch {
+    return null;
+  }
+}
+
+export type PushKeyResult = "ok" | "untried" | "bad-key" | "rejected" | "failed";
+/** Add or replace that key: its Key ID and the text of the .p8 file. It can't be read back. */
+export async function setPushKey(keyId: string, p8: string): Promise<PushKeyResult> {
+  const id = deviceId();
+  if (!id) return "failed";
+  try {
+    const r = await fetch("/api/apns/key", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ device: id, keyId: keyId.trim().toUpperCase(), p8 }) });
+    const b = (await r.json().catch(() => ({}))) as { tried?: boolean; error?: string };
+    if (r.ok) return b.tried ? "ok" : "untried";
+    return b.error === "bad-key" || b.error === "rejected" ? b.error : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
 /** The link that puts a code on whoever opens it. */
 export const codeLink = (code: string) => `${location.origin}/?code=${encodeURIComponent(code)}`;
 

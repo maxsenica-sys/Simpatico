@@ -12,10 +12,28 @@ type Plugins = {
   };
   Share?: { share(o: { url?: string; title?: string; text?: string }): Promise<unknown> };
   VoiceFocus?: { showMicModes(): Promise<{ shown: boolean }>; status(): Promise<{ mode: string; available: boolean }> };
+  SimpaticoNotify?: NativeNotify;
   Filesystem?: {
     writeFile(o: { path: string; data: string; directory: string; encoding: string; recursive?: boolean }): Promise<unknown>;
     deleteFile(o: { path: string; directory: string }): Promise<unknown>;
   };
+};
+
+/**
+ * iPhone app only: notifications (mobile/ios/App/App/AppDelegate.swift). A web view has no Web
+ * Push, so the app registers with the phone's own push service and hands over its device token.
+ */
+export type NativeNotify = {
+  /** Asks the person if they haven't been asked, then registers. `token` is null if it couldn't. */
+  register(): Promise<{ granted: boolean; token: string | null }>;
+  /** Where things stand, without asking. */
+  status(): Promise<{ permission: "granted" | "denied" | "default"; token: string | null }>;
+  /** The words on a ringing call's three answers, in this phone's language. */
+  setLabels(o: { accept: string; soon: string; busy: string }): Promise<unknown>;
+  /** A notification from the app itself, now (only seen while the app isn't in front). */
+  notify(o: { body: string; url: string }): Promise<unknown>;
+  /** A notification was tapped (or its Accept): `url` is the page to show, `at` when (ms). */
+  addListener(event: "open", cb: (e: { url: string; at?: number }) => void): Promise<unknown>;
 };
 
 function plugins(): Plugins | null {
@@ -46,19 +64,38 @@ export async function showMicModes(): Promise<boolean> {
   return (await vf.showMicModes().catch(() => ({ shown: false }))).shown;
 }
 
+/** The iPhone app's notifications, or null anywhere else (browsers, Android, an older app). */
+export function nativeNotify(): NativeNotify | null {
+  return plugins()?.SimpaticoNotify ?? null;
+}
+
 let linksInstalled = false;
 
-/** App shells: a Simpatico call link tapped while the app is open loads that call. */
+/**
+ * App shells: a Simpatico call link tapped while the app is open loads that call, and so does a
+ * tapped notification (or its Accept button) in the iPhone app.
+ */
 export function installNativeLinks() {
-  const app = plugins()?.App;
-  if (!app || linksInstalled) return;
+  const all = plugins();
+  if (!all || linksInstalled) return;
   linksInstalled = true;
-  void app.addListener("appUrlOpen", ({ url }) => {
-    try {
-      const u = new URL(url);
-      if (u.pathname.startsWith("/r/")) location.assign(u.pathname + u.search);
-    } catch {}
-  });
+  try {
+    void all.App?.addListener("appUrlOpen", ({ url }) => {
+      try {
+        const u = new URL(url);
+        if (u.pathname.startsWith("/r/")) location.assign(u.pathname + u.search);
+      } catch {}
+    });
+  } catch {}
+  try {
+    // The app keeps a tap until this page is listening (it may have been opened by that tap).
+    // One kept for long (the phone was offline) is dropped: that call is over.
+    void all.SimpaticoNotify?.addListener("open", ({ url, at }) => {
+      if (typeof url !== "string" || !url.startsWith("/") || url.startsWith("//")) return;
+      if (typeof at === "number" && Date.now() - at > 2 * 60_000) return;
+      if (location.pathname + location.search !== url) location.assign(url);
+    });
+  } catch {}
 }
 
 /**

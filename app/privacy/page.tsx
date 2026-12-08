@@ -130,11 +130,12 @@ export default function Privacy() {
         </p>
         <h3>&ldquo;Someone&rsquo;s waiting&rdquo; notifications</h3>
         <p>
-          If you allow notifications, your device gives our server a push address (a long random web address from Apple, Google or your browser maker) and we store it
+          If you allow notifications, your device gives our server a push address (a long random address from Apple, Google or your browser maker) and we store it
           with the call card codes your device follows: your own, and any you have joined, plus your device&rsquo;s random seat ID in each so you aren&rsquo;t notified
           about yourself, and the notification wording in your language. We store no name, photo or call history with it. You are told when someone opens your own call card, or when the
-          owner of a call card you have been in opens it; we send that address a short message (&ldquo;Ezgi is waiting for you&rdquo;), encrypted so that only
-          your device can read it, through your phone maker&rsquo;s push service. To make sure only real callers can follow a card, our server also keeps the
+          owner of a call card you have been in opens it; we send that address a short message (&ldquo;Ezgi is waiting for you&rdquo;) through your phone maker&rsquo;s push service. In a browser it is
+          encrypted so that only your device can read it. In the iPhone app it travels over encrypted connections to Apple&rsquo;s push service, which delivers it to
+          your phone and can read that short message while doing so. To make sure only real callers can follow a card, our server also keeps the
           random seat IDs that have been in each call card&rsquo;s room (no names). Phones that haven&rsquo;t opened Simpatico for 120 days are forgotten. Turn it off any time on the Me page (&ldquo;Tell me when someone&rsquo;s waiting&rdquo;), which deletes the address from our
           server; it is also deleted automatically if your device stops accepting notifications.
         </p>

@@ -9,7 +9,7 @@ import { TabBar } from "./TabBar";
 import { MoveSection } from "./MoveSection";
 import { BlockedList } from "./BlockedList";
 import { loadPhoto, photoFromFile, savePhoto } from "@/lib/photo";
-import { forgetPush, notifyEnabled, pushPermission, setNotify as setNotifyPush } from "@/lib/push";
+import { forgetPush, notifyEnabled, pushPermission, refreshPushPermission, setNotify as setNotifyPush } from "@/lib/push";
 import { detectEnv } from "@/lib/env";
 import { loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
@@ -95,6 +95,8 @@ export function ProfileScreen() {
   useEffect(() => {
     setNotify(notifyEnabled());
     setPerm(pushPermission());
+    // The iPhone app has to ask the phone where notifications stand (a browser knows at once).
+    void refreshPushPermission().then(setPerm);
     const env = detectEnv();
     setIosBrowser(env.ios && !env.standalone && !env.nativeApp);
   }, []);

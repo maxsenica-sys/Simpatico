@@ -3,11 +3,66 @@
  * "Tell me when someone's waiting" (call cards only). On by default: the phone is asked once,
  * from the first Join tap (phones only allow the question from a tap), and the setting can be
  * turned off on the Me page. iPhones only allow this once Simpatico is on the Home Screen.
+ *
+ * The iPhone app is a web view without any of that: there the app itself registers with the
+ * phone's push service (lib/native.ts) and the server is given its device token instead of a
+ * Web Push address. Everything a browser does below is unchanged.
  */
+import { isNativeApp } from "./env";
+import { nativeNotify, type NativeNotify } from "./native";
 import { myCallCode } from "./profile";
 import { peerIdFor } from "./prefs";
 
 const OFF_KEY = "talk.notify";
+/** iPhone app: what the phone last said about allowing notifications, and the token last sent. */
+const APP_PERM_KEY = "talk.notify.app";
+const APP_TOKEN_KEY = "talk.notify.token";
+
+function app(): NativeNotify | null {
+  return typeof window !== "undefined" && isNativeApp() ? nativeNotify() : null;
+}
+
+type Perm = "granted" | "denied" | "default";
+let appPerm: Perm | null = null;
+function notePerm(p: Perm): Perm {
+  appPerm = p;
+  try {
+    localStorage.setItem(APP_PERM_KEY, p);
+  } catch {}
+  return p;
+}
+function lastPerm(): Perm {
+  if (appPerm) return appPerm;
+  try {
+    const p = localStorage.getItem(APP_PERM_KEY);
+    if (p === "granted" || p === "denied") return p;
+  } catch {}
+  return "default";
+}
+
+/**
+ * Where notifications stand right now. A browser knows at once; the iPhone app has to ask the
+ * phone, so `pushPermission()` there answers with what it last heard and this brings it up to date.
+ */
+export async function refreshPushPermission(): Promise<NotificationPermission | "unsupported"> {
+  const n = app();
+  if (!n) return pushPermission();
+  try {
+    return notePerm((await n.status()).permission);
+  } catch {
+    return lastPerm();
+  }
+}
+
+async function unfollowApp(n: NativeNotify) {
+  let token: string | null = null;
+  try {
+    token = (await n.status()).token ?? localStorage.getItem(APP_TOKEN_KEY);
+    localStorage.removeItem(APP_TOKEN_KEY);
+  } catch {}
+  if (!token) return;
+  await fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apns: token }) });
+}
 
 export function notifyEnabled(): boolean {
   try {
@@ -18,17 +73,29 @@ export function notifyEnabled(): boolean {
 }
 
 export function pushSupported(): boolean {
+  if (app()) return true;
   return typeof window !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
 export function pushPermission(): NotificationPermission | "unsupported" {
+  if (app()) {
+    void refreshPushPermission();
+    return lastPerm();
+  }
   return pushSupported() ? Notification.permission : "unsupported";
 }
 
-/** The words for a ringing notification's two quick answers, in this phone's language. */
+/**
+ * The words for a ringing notification's quick answers, in this phone's language. The iPhone
+ * app keeps them itself (its notification also has Accept); browsers get the two with each push.
+ */
 let acts: { busy: string; soon: string } | null = null;
-export function setPushActs(a: { busy: string; soon: string }) {
-  acts = a;
+export function setPushActs(a: { busy: string; soon: string; accept: string }) {
+  acts = { busy: a.busy, soon: a.soon };
+  const n = app();
+  if (!n) return;
+  void n.setLabels({ accept: a.accept, soon: a.soon, busy: a.busy }).catch(() => {});
+  void refreshPushPermission();
 }
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -43,17 +110,43 @@ function b64ToBytes(b64: string): Uint8Array {
  */
 export async function followCards(text: string, opts: { ask: boolean; extra?: string | string[] }) {
   if (!pushSupported() || !notifyEnabled()) return;
+  const cards = () => {
+    const rooms: Record<string, { seat: string; own: boolean }> = {};
+    const mine = myCallCode();
+    rooms[mine] = { seat: peerIdFor(mine), own: true };
+    for (const code of [opts.extra ?? []].flat())
+      if (code !== mine && /^[a-z0-9]{10}$/.test(code)) rooms[code] = { seat: peerIdFor(code), own: false };
+    return rooms;
+  };
+  const n = app();
+  if (n) {
+    try {
+      // Not asked yet: only from a tap, like a browser. Asked already: registering asks nothing.
+      const perm = await refreshPushPermission();
+      if (perm === "denied" || (perm === "default" && !opts.ask)) return;
+      const r = await n.register();
+      notePerm(r.granted ? "granted" : "denied");
+      if (!r.granted || !r.token) return;
+      const rooms = cards();
+      // The phone gave the app a new token: the old one is no use to anyone.
+      const last = localStorage.getItem(APP_TOKEN_KEY);
+      if (last && last !== r.token) void fetch("/api/push/unsubscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ apns: last }) }).catch(() => {});
+      await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apns: r.token, rooms, text, acts: acts ?? undefined }),
+      });
+      localStorage.setItem(APP_TOKEN_KEY, r.token);
+    } catch {}
+    return;
+  }
   try {
     if (Notification.permission === "default") {
       if (!opts.ask) return;
       if ((await Notification.requestPermission()) !== "granted") return;
     }
     if (Notification.permission !== "granted") return;
-    const rooms: Record<string, { seat: string; own: boolean }> = {};
-    const mine = myCallCode();
-    rooms[mine] = { seat: peerIdFor(mine), own: true };
-    for (const code of [opts.extra ?? []].flat())
-      if (code !== mine && /^[a-z0-9]{10}$/.test(code)) rooms[code] = { seat: peerIdFor(code), own: false };
+    const rooms = cards();
     await navigator.serviceWorker.register("/sw.js");
     const reg = await navigator.serviceWorker.ready;
     let sub = await reg.pushManager.getSubscription();
@@ -78,6 +171,8 @@ export async function setNotify(on: boolean, text: string) {
   } catch {}
   if (on) return followCards(text, { ask: true });
   if (!pushSupported()) return;
+  const n = app();
+  if (n) return unfollowApp(n).catch(() => {});
   try {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
@@ -90,6 +185,8 @@ export async function setNotify(on: boolean, text: string) {
 /** "Clear my profile": the server forgets this phone's notification address and cards. */
 export async function forgetPush() {
   if (!pushSupported()) return;
+  const n = app();
+  if (n) return unfollowApp(n).catch(() => {});
   try {
     const reg = await navigator.serviceWorker.getRegistration();
     const sub = await reg?.pushManager.getSubscription();
@@ -105,6 +202,8 @@ export async function forgetPush() {
  */
 export async function noteWhenHidden(body: string, url: string) {
   if (typeof document === "undefined" || document.visibilityState !== "hidden" || !pushSupported() || !notifyEnabled()) return;
+  const n = app();
+  if (n) return void (await n.notify({ body, url }).catch(() => {}));
   try {
     if (Notification.permission !== "granted") return;
     const reg = await navigator.serviceWorker.getRegistration();

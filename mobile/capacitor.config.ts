@@ -29,6 +29,9 @@ const config: CapacitorConfig = {
     contentInset: "never",
     // Calls run in the web view: let video play inline and audio start without a tap.
     allowsLinkPreview: false,
+    // Notifications are answered by our own code (AppDelegate.swift), not by Capacitor's router,
+    // which would otherwise take them over and do nothing with them.
+    handleApplicationNotifications: false,
   },
   android: {
     allowMixedContent: false,

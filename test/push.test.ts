@@ -1,9 +1,11 @@
 // "Someone's waiting" notifications: who gets told, who doesn't. Run: npx tsx test/push.test.ts
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { startMockApns, until } from "./mock-apns";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "push-"));
 const keys = (await import("web-push")).default.generateVAPIDKeys();
@@ -16,6 +18,11 @@ const sent: { endpoint: string; body: string }[] = [];
   sent.push({ endpoint: sub.endpoint, body: JSON.parse(payload).body });
   return { statusCode: 201 };
 };
+// The iPhone app's push service: a local stand-in, and a key as the owner would have added it.
+const apns = await startMockApns();
+process.env.APNS_HOST = apns.url;
+const p8 = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
+writeFileSync(join(process.env.DATA_DIR, "apns.json"), JSON.stringify({ keyId: "ABCDE12345", p8 }));
 const { pushSubscribe, notifyWaiting, pushUnsubscribe, noteSeat } = await import("../server/push");
 
 let ip = 0;
@@ -87,6 +94,83 @@ notifyWaiting(CARD, "Someone", "x-seat-000001", new Set(["x-seat-000001"]));
 await tick();
 assert.ok(!sent.some((s) => s.endpoint === sub(1).endpoint));
 console.log("✓ switching it off stops notifications");
+
+// The iPhone app: its push address is a device token. Lea's iPhone follows her own card, her
+// private room with Max, and Max's card (she has called it before).
+assert.equal(apns.got.length, 0, "browsers' notifications never go to the app's service");
+sent.length = 0;
+const LEA_CARD = "leacard333", LEA_PAIR = "leapair444";
+const LEA = "lea-seat-00001", LEA_P = "lea-pair-seat1", LEA_M = "lea-at-max-001", MAX_L = "max-lea-seat01";
+const PHONE = "ab12".repeat(16);
+noteSeat(CARD, LEA_M);
+const leaRooms = { [LEA_CARD]: { seat: LEA, own: true }, [LEA_PAIR]: { seat: LEA_P, own: false }, [CARD]: { seat: LEA_M, own: false } };
+assert.equal(await call(pushSubscribe, { apns: "not hex", rooms: leaRooms, text: EN }), 400);
+assert.equal(await call(pushSubscribe, { apns: "abc123", rooms: leaRooms, text: EN }), 400, "too short to be a device token");
+assert.equal(await call(pushSubscribe, { apns: PHONE.toUpperCase(), rooms: leaRooms, text: TR, acts: { busy: "Konuşamam", soon: "Birazdan ararım" } }), 200);
+// A stranger's iPhone can't follow Max's card without having been there, like any other phone.
+const STRANGER = "cd34".repeat(16);
+assert.equal(await call(pushSubscribe, { apns: STRANGER, rooms: { [CARD]: { seat: "nobody-seat-01", own: false } }, text: EN }), 200);
+console.log("✓ the iPhone app subscribes with its device token");
+
+// Ezgi calls Lea's card and waits alone: a ringing call, with the token for its quick answers.
+let reached = 0;
+notifyWaiting(LEA_CARD, "Ezgi", EZGI, new Set([EZGI]), { token: "ring-token-1", onSent: () => reached++ });
+await until(() => reached === 1);
+assert.equal(apns.got.length, 1);
+assert.equal(apns.got[0].path, `/3/device/${PHONE}`);
+assert.equal(apns.got[0].headers["apns-collapse-id"], `wait-${LEA_CARD}`);
+assert.deepEqual(apns.got[0].body, {
+  aps: { alert: { title: "Simpatico", body: "Ezgi seni bekliyor. Katılmak için dokun." }, sound: "ring.wav", category: "CALL", "thread-id": LEA_CARD, "interruption-level": "active" },
+  url: `/r/${LEA_CARD}`,
+  token: "ring-token-1",
+});
+assert.equal(reached, 1, "the caller hears it is ringing");
+assert.equal(sent.length, 0);
+console.log("✓ a call to the iPhone app rings: its own sound, quick answers, in the phone's language");
+
+notifyWaiting(LEA_CARD, "Ezgi", EZGI, new Set([EZGI]), { token: "ring-token-2", onSent: () => reached++ });
+await tick();
+assert.equal(apns.got.length, 1);
+console.log("✓ the app isn't told twice within a few minutes either");
+
+// Max opens his own card (nobody is rung, others are already there): a plain "waiting" note to
+// Lea's iPhone, none to the stranger's.
+apns.got.length = 0;
+notifyWaiting(CARD, "Max", MAX, new Set([MAX, EZGI, SAM]));
+await until(() => apns.got.length === 1);
+await tick();
+assert.equal(apns.got.length, 1);
+assert.equal(apns.got[0].path, `/3/device/${PHONE}`);
+const plain = apns.got[0].body.aps as Record<string, unknown>;
+assert.equal(plain.category, "WAIT");
+assert.equal(plain.sound, "default");
+assert.equal(apns.got[0].body.token, undefined);
+console.log("✓ someone waiting (not ringing) is a plain notification; the same rules decide who is told");
+
+// The app was removed from that phone: its token is forgotten.
+apns.got.length = 0;
+apns.answerWith(() => ({ status: 410, reason: "Unregistered" }));
+notifyWaiting(LEA_PAIR, "Max", MAX_L, new Set([MAX_L]));
+await until(() => apns.got.length === 1);
+await tick();
+apns.answerWith(() => ({ status: 200 }));
+apns.got.length = 0;
+assert.equal(await call(pushSubscribe, { apns: STRANGER, rooms: { [LEA_PAIR]: { seat: "other-pair-seat", own: false } }, text: EN }), 200);
+notifyWaiting(LEA_PAIR, "Max", MAX_L, new Set([MAX_L]));
+await until(() => apns.got.length === 1);
+await tick();
+assert.deepEqual(apns.got.map((g) => g.path), [`/3/device/${STRANGER}`], "only the phone that still has the app");
+console.log("✓ a phone that no longer has the app is forgotten");
+
+// Switched off in the app.
+apns.got.length = 0;
+assert.equal(await call(pushSubscribe, { apns: STRANGER, rooms: { otherpair9: { seat: "other-pair-seat", own: false } }, text: EN }), 200);
+await call(pushUnsubscribe, { apns: STRANGER.toUpperCase() });
+notifyWaiting("otherpair9", "Max", MAX_L, new Set([MAX_L]));
+await tick();
+await tick();
+assert.equal(apns.got.length, 0);
+console.log("✓ switching it off in the app stops notifications");
 
 console.log("\nPUSH TESTS PASSED");
 process.exit(0);

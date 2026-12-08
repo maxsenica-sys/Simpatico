@@ -3,6 +3,7 @@ import { rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import webpush from "web-push";
+import { apnsConfigured, sendApns } from "./apns";
 import { log } from "./log";
 import { dataFile } from "./store";
 
@@ -18,12 +19,22 @@ import { dataFile } from "./store";
  * Stored: push address, card codes, this phone's seat id per card (so it isn't told about
  * itself), the wording in its language, and when it last checked in. No names or call history.
  * Payloads are encrypted end to end to the phone.
+ *
+ * The iPhone app is a web view without Web Push: there the push address is the app's device
+ * token for the phone maker's push service (server/apns.ts), kept as "apns:<token>". Everything
+ * else is the same: the same cards, the same rules about who is told. One difference: that
+ * service has no end-to-end encryption for an ordinary notification, so the short message
+ * travels encrypted to the service, which can read it while delivering it (the privacy page says so).
  */
 
 type Follow = { seat: string; own: boolean };
 type Sub = {
+  /** The Web Push address, or "apns:<device token>" for the iPhone app. */
   endpoint: string;
-  keys: { p256dh: string; auth: string };
+  /** Web Push only. */
+  keys?: { p256dh: string; auth: string };
+  /** The iPhone app only: its device token (lower-case hex). */
+  apns?: string;
   rooms: Record<string, Follow>;
   text: string;
   /** The words on the notification's two quick-answer buttons, in this phone's language. */
@@ -77,6 +88,8 @@ export function noteSeat(code: string, seat: string) {
   persist();
 }
 const lastSent = new Map<string, number>();
+/** The ring bundled in the iPhone app (scripts/make-ring-sound.ts): played for a ringing call. */
+const RING_SOUND = "ring.wav";
 
 function load(): Map<string, Sub> {
   if (subs) return subs;
@@ -166,7 +179,7 @@ function json(res: ServerResponse, status: number, body: unknown) {
 
 /** At most 20 subscribe calls a minute from one address. */
 const hits = new Map<string, number[]>();
-function limited(req: IncomingMessage): boolean {
+export function limited(req: IncomingMessage): boolean {
   const ip = String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "?");
   const now = Date.now();
   const recent = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
@@ -181,25 +194,35 @@ export function pushKey(res: ServerResponse) {
   return json(res, pushConfigured() ? 200 : 404, pushConfigured() ? { key: process.env.VAPID_PUBLIC_KEY } : { error: "off" });
 }
 
-/** POST /api/push/subscribe { subscription, rooms: {code: {seat, own}}, text } */
+/** The iPhone app's device token: hex, as the phone gives it. */
+const APNS_TOKEN = /^[0-9a-f]{64,200}$/i;
+
+/**
+ * POST /api/push/subscribe { subscription, rooms: {code: {seat, own}}, text, acts }, or from the
+ * iPhone app { apns: "<device token>", rooms, text, acts }.
+ */
 export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
-  if (!pushConfigured()) return json(res, 404, { error: "off" });
   if (limited(req)) return json(res, 429, { error: "slow-down" });
-  const b = (await readBody(req)) as { subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }; rooms?: Record<string, unknown>; text?: unknown; acts?: { busy?: unknown; soon?: unknown } } | null;
+  const b = (await readBody(req)) as { subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }; apns?: unknown; rooms?: Record<string, unknown>; text?: unknown; acts?: { busy?: unknown; soon?: unknown } } | null;
+  // The iPhone app. Its token is kept even before the owner has added the push key, so the
+  // phone is told as soon as the key is there.
+  const apns = typeof b?.apns === "string" && APNS_TOKEN.test(b.apns) ? b.apns.toLowerCase() : null;
+  if (!apns && !pushConfigured()) return json(res, 404, { error: "off" });
   const s = b?.subscription;
-  let endpoint: string | null = null;
+  let endpoint: string | null = apns ? `apns:${apns}` : null;
   try {
-    const u = typeof s?.endpoint === "string" && s.endpoint.length < 1000 ? new URL(s.endpoint) : null;
+    const u = !apns && typeof s?.endpoint === "string" && s.endpoint.length < 1000 ? new URL(s.endpoint) : null;
     if (u && u.protocol === "https:" && PUSH_HOST.test(u.hostname)) endpoint = u.href;
   } catch {}
   const p256dh = typeof s?.keys?.p256dh === "string" && /^[\w-]{40,200}$/.test(s.keys.p256dh) ? s.keys.p256dh : null;
   const auth = typeof s?.keys?.auth === "string" && /^[\w-]{10,100}$/.test(s.keys.auth) ? s.keys.auth : null;
   const text = typeof b?.text === "string" && b.text.includes("{name}") && b.text.length < 200 ? b.text : "{name} is waiting for you. Tap to join.";
-  if (!endpoint || !p256dh || !auth) return json(res, 400, { error: "bad-request" });
+  if (!endpoint || (!apns && (!p256dh || !auth))) return json(res, 400, { error: "bad-request" });
   const all = load();
   if (!all.has(endpoint) && all.size >= MAX_SUBS) return json(res, 503, { error: "busy" });
-  const sub: Sub = all.get(endpoint) ?? { endpoint, keys: { p256dh, auth }, rooms: {}, text, at: Date.now() };
-  sub.keys = { p256dh, auth };
+  const sub: Sub = all.get(endpoint) ?? { endpoint, rooms: {}, text, at: Date.now() };
+  if (apns) sub.apns = apns;
+  else sub.keys = { p256dh: p256dh!, auth: auth! };
   sub.text = text;
   const label = (x: unknown) => (typeof x === "string" && x.trim() && x.length <= 40 ? x.replace(/[\u0000-\u001f<>]/g, "").trim() : null);
   const busy = label(b?.acts?.busy);
@@ -230,10 +253,11 @@ export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
   return json(res, 200, { ok: true });
 }
 
-/** POST /api/push/unsubscribe { endpoint } — forgets this phone completely. */
+/** POST /api/push/unsubscribe { endpoint } or, from the iPhone app, { apns } — forgets this phone completely. */
 export async function pushUnsubscribe(req: IncomingMessage, res: ServerResponse) {
-  const b = (await readBody(req)) as { endpoint?: unknown } | null;
-  if (typeof b?.endpoint === "string" && load().delete(b.endpoint)) persist();
+  const b = (await readBody(req)) as { endpoint?: unknown; apns?: unknown } | null;
+  const key = typeof b?.apns === "string" ? `apns:${b.apns.toLowerCase()}` : b?.endpoint;
+  if (typeof key === "string" && load().delete(key)) persist();
   return json(res, 200, { ok: true });
 }
 
@@ -245,13 +269,17 @@ export async function pushUnsubscribe(req: IncomingMessage, res: ServerResponse)
  */
 export function notifyWaiting(code: string, name: string, joinerSeat: string, present: Set<string>, ring?: { token: string; onSent: () => void }) {
   try {
-    if (!pushConfigured() || !ROOM.test(code)) return;
+    const web = pushConfigured();
+    const app = apnsConfigured();
+    if ((!web && !app) || !ROOM.test(code)) return;
     const owner = owners.get(code);
     const ownerOpened = !!owner && owner === joinerSeat;
     const now = Date.now();
     for (const sub of load().values()) {
       const f = sub.rooms[code];
       if (!f || present.has(f.seat)) continue;
+      // Each kind of push address needs its own keys on the server.
+      if (sub.apns ? !app : (!web || !sub.keys)) continue;
       const isOwner = f.own && owner === f.seat;
       // A call card: its owner is told about anyone; its callers only when the owner opens it.
       // A private room of two (no owner): the other person is told.
@@ -260,8 +288,31 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
       if (now - (lastSent.get(key) ?? 0) < QUIET_MS) continue;
       lastSent.set(key, now);
       const body = sub.text.replace(/\{name\}/g, name);
+      if (sub.apns) {
+        // The iPhone app. A ringing call has its own sound and three answers on the notification
+        // ("CALL": the app holds the buttons and their words); otherwise a plain one ("WAIT").
+        const payload = {
+          aps: { alert: { title: "Simpatico", body }, sound: ring ? RING_SOUND : "default", category: ring ? "CALL" : "WAIT", "thread-id": code, "interruption-level": "active" },
+          url: `/r/${code}`,
+          ...(ring ? { token: ring.token } : {}),
+        };
+        void sendApns(sub.apns, payload, { collapseId: `wait-${code}`, ttl: 120 }).then((r) => {
+          if (r.kind === "ok") {
+            log("push_sent", { room: code });
+            ring?.onSent();
+            return;
+          }
+          // Gone: the app was removed from that phone.
+          if (r.kind === "gone") {
+            load().delete(sub.endpoint);
+            persist();
+          }
+          log("push_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
+        });
+        continue;
+      }
       webpush
-        .sendNotification({ endpoint: sub.endpoint, keys: sub.keys }, JSON.stringify({ title: "Simpatico", body, url: `/r/${code}`, tag: `wait-${code}`, ...(ring && sub.acts ? { token: ring.token, acts: sub.acts } : {}) }), { TTL: 120, urgency: "high" })
+        .sendNotification({ endpoint: sub.endpoint, keys: sub.keys! }, JSON.stringify({ title: "Simpatico", body, url: `/r/${code}`, tag: `wait-${code}`, ...(ring && sub.acts ? { token: ring.token, acts: sub.acts } : {}) }), { TTL: 120, urgency: "high" })
         .then(() => {
           log("push_sent", { room: code });
           ring?.onSent();

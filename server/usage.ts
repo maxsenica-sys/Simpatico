@@ -201,6 +201,11 @@ export function unlock(id: string, code: string, now = Date.now()): "owner" | Co
   return c.kind;
 }
 
+/** Is this the owner's phone (unlocked with the owner's code)? */
+export function isOwner(id: unknown): id is string {
+  return validDevice(id) && !!load()[id]?.owner;
+}
+
 /** The owner makes a code for other people. Null unless this phone is the owner's. */
 export function makeCode(ownerId: string, kind: CodeKind, max: number, now = Date.now()): string | null {
   if (!load()[ownerId]?.owner) return null;

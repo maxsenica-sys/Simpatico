@@ -14,6 +14,7 @@ What the shells add over the website:
 | Loudspeaker / headset audio routing for calls | ✓ | ✓ |
 | Native share sheet for call links | ✓ | ✓ |
 | Call links open straight in the app (after the domain steps below) | ✓ | ✓ |
+| Notifications: a call rings, with answers on the notification | ✓ | – |
 | Friendly offline screen | ✓ | ✓ |
 
 The web app recognises the shells by the `SimpaticoApp/1` user-agent suffix, so it never
@@ -71,6 +72,23 @@ SIMPATICO_URL=https://simpatico.app npx cap sync
    (Play Console › Setup › App signing).
 
 Send me the Team ID and the fingerprint and the server will serve both files.
+
+## Notifications (iPhone)
+
+A web view can't receive Web Push, so the iPhone app registers with Apple's push service and
+the server sends to it directly (`server/apns.ts`). A call arrives as a notification with three
+answers: Accept opens the app on that call; "Call you back soon" and "Can't talk" tell the
+caller so without opening it. The code is in `ios/App/App/AppDelegate.swift`; the ring is
+`ios/App/App/ring.wav` (made by `scripts/make-ring-sound.ts`).
+
+Two things are needed once:
+
+1. The build must carry the push entitlement (`ios/App/App/App.entitlements`) and the app's
+   identifier must have Push Notifications turned on. The TestFlight workflow does both.
+2. A push key, so the server may send: Apple Developer account › Certificates, Identifiers &
+   Profiles › Keys › **+**, tick *Apple Push Notifications service (APNs)*, download the `.p8`
+   file (once only) and note its Key ID. Then, on a phone unlocked with the owner's code:
+   Me page › **iPhone notifications key** › enter the Key ID, choose the file, save.
 
 ## Store review notes
 

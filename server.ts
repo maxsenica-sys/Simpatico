@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { allowance, listCodes, makeCode, unlock, validDevice } from "./server/usage";
+import { allowance, isOwner, listCodes, makeCode, unlock, validDevice } from "./server/usage";
 import { parse } from "node:url";
 import next from "next";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -9,7 +9,8 @@ import { clientError, dashboard, feedback, source } from "./server/admin";
 import { getIceServers } from "./server/ice";
 import { startPhrasebookSchedule } from "./server/phrasebook";
 import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
-import { cardOwner, noteSeat, notifyWaiting, wasSeated, pushKey, pushSubscribe, pushUnsubscribe, readBody } from "./server/push";
+import { cardOwner, limited, noteSeat, notifyWaiting, wasSeated, pushKey, pushSubscribe, pushUnsubscribe, readBody } from "./server/push";
+import { apnsConfigured, setApnsKey } from "./server/apns";
 import { getRoom } from "./server/rooms";
 import { ringEnd, ringIn, ringSeen, ringStart, roomOfToken, type RingState } from "./server/ring";
 import { saveUpload, serveMedia } from "./server/media";
@@ -79,6 +80,10 @@ const server = createServer((req, res) => {
   if (path === "/api/codes" && req.method === "GET") {
     const list = validDevice(url.query.device) ? listCodes(url.query.device as string) : null;
     return list ? json(res, 200, { codes: list }) : json(res, 403, { error: "not-owner" });
+  }
+  if (path === "/api/apns/key" && req.method === "POST") return void apnsKeyRoute(req, res);
+  if (path === "/api/apns/key" && req.method === "GET") {
+    return isOwner(url.query.device) ? json(res, 200, { configured: apnsConfigured() }) : json(res, 403, { error: "not-owner" });
   }
   if (path === "/api/rooms" && req.method === "POST") {
     const kind = url.query.kind === "group" ? "group" : "pair";
@@ -461,4 +466,17 @@ async function makeCodeRoute(req: import("node:http").IncomingMessage, res: impo
   if (!validDevice(b.device) || !kind) return json(res, 400, { error: "bad-request" });
   const code = makeCode(b.device, kind, typeof b.uses === "number" ? b.uses : 1);
   return code ? json(res, 201, { code }) : json(res, 403, { error: "not-owner" });
+}
+
+/**
+ * POST /api/apns/key { device, keyId, p8 }: the owner's phone adds the key that lets the server
+ * send notifications to the iPhone app (server/apns.ts). The key is only ever taken in, never
+ * given back: GET /api/apns/key?device= says just whether one is set, and only to the owner.
+ */
+async function apnsKeyRoute(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  if (limited(req)) return json(res, 429, { error: "slow-down" });
+  const b = (await readBody(req, 8192)) as { device?: unknown; keyId?: unknown; p8?: unknown } | null;
+  const r = await setApnsKey(b?.device, b?.keyId, b?.p8);
+  if (r === "ok" || r === "untried") return json(res, 200, { ok: true, configured: true, tried: r === "ok" });
+  return json(res, r === "not-owner" ? 403 : r === "failed" ? 500 : 400, { error: r });
 }

@@ -395,7 +395,7 @@ function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClo
                             });
                           }}
                         >
-                          <TickIcon /> {t("talkKeepThis")}
+                          {t("talkKeepThis")}
                         </button>
                       )}
                     </div>

@@ -786,7 +786,23 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
         />
       )}
       {transcript && (
-        <Transcript lines={s.transcript} names={s.names} prefs={prefs} onPrefs={changePrefs} onSave={save} onClose={() => setTranscript(false)} onReport={(id) => call.report(id)} onType={(text) => call.sendTyped(text)} onMedia={(file) => call.sendMedia(file)} />
+        <Transcript
+          lines={s.transcript}
+          names={s.names}
+          prefs={prefs}
+          onPrefs={changePrefs}
+          onSave={save}
+          onClose={() => setTranscript(false)}
+          onReport={(id) => call.report(id)}
+          onType={(text) => call.sendTyped(text)}
+          onMedia={(file) => call.sendMedia(file)}
+          // The video stays in view over the chat: whoever is on the main screen (their picture when
+          // there is no video, as there), and your own camera when it is on.
+          pip={{
+            them: connected && stage ? { stream: stage.stream, video: placeholder === null, name: stage.name, photo: stage.photo, speaking: stage.speaking, showName: group } : null,
+            self: s.camOn && s.selfVideo ? { stream: s.selfVideo, mirror: facingMirror(s) } : null,
+          }}
+        />
       )}
       {invite && (
         <div className="sheet invite-sheet" role="dialog" aria-modal="true" aria-label={t("inviteMore")} onClick={(e) => e.stopPropagation()}>

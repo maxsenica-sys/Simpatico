@@ -408,6 +408,30 @@ p { margin: 0; line-height: 1.5; }
 .tline.me { align-self: flex-end; text-align: end; color: var(--muted); }
 .tline.live p { opacity: 0.6; }
 .tline .who { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.7; }
+/* The call's video while the chat is open: the other person and you in one small tile over the
+   messages, between the chat's header and the text box (components/ChatPip.tsx puts it there).
+   Dragged to either side at any height; a tap changes its size. Sized from the phone's short side,
+   so it is the same upright and on its side. */
+.sheet-mid { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* While the tile rests at the top or the bottom the messages leave it that much room, and the
+   newest message stops above it. */
+.sheet-mid > .sheet-body { padding-top: calc(16px + var(--pip-top, 0px)); padding-bottom: calc(24px + var(--safe-b) + var(--pip-bottom, 0px)); scroll-padding-bottom: var(--pip-bottom, 0px); }
+.chat-pip-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; padding: 8px max(10px, env(safe-area-inset-right, 0px)) 8px max(10px, env(safe-area-inset-left, 0px)); }
+.chat-pip {
+  --pip-h: clamp(84px, 27vmin, 132px);
+  position: absolute; display: flex; gap: 3px; padding: 3px; border-radius: 16px; pointer-events: auto;
+  background: rgb(11, 13, 16); border: 1px solid rgba(255, 255, 255, 0.16); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55);
+  touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none;
+}
+.chat-pip.big { --pip-h: clamp(120px, 40vmin, 200px); }
+.chat-pip.dragging { cursor: grabbing; }
+.chat-pip:focus-visible { border-radius: 16px; }
+/* Never taller than the room between the header and the text box (a keyboard up, a phone on its side). */
+.chat-pip-tile { position: relative; flex: none; min-width: 0; height: min(var(--pip-h), calc(var(--pip-room, 100vh) - 8px)); aspect-ratio: 3 / 4; border-radius: 12px; overflow: hidden; background: radial-gradient(ellipse at center, #1a1f29, #0b0d10); display: grid; place-items: center; }
+.chat-pip-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; background: #111; }
+.chat-pip-avatar { width: 64%; aspect-ratio: 1; font-size: clamp(0.9rem, 7vmin, 1.5rem); }
+.chat-pip.big .chat-pip-avatar { font-size: clamp(1.2rem, 10vmin, 2.2rem); }
+.chat-pip-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 6px 4px; font-size: 0.68rem; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); }
 
 @media (min-width: 900px) {
   .join { max-width: 960px; display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: auto 1fr; align-items: center; column-gap: 32px; }
@@ -797,6 +821,8 @@ p { margin: 0; line-height: 1.5; }
 .switch:checked { background: #34c759; }
 .switch:checked::after { transform: translateX(20px); }
 [dir="rtl"] .switch:checked::after { transform: translateX(-20px); }
+/* Right to left: the knob starts at the right and slides left (it used to slide out of the switch). */
+[dir="rtl"] .switch:not(.mini)::after { left: auto; right: 3px; }
 .switch:focus-visible { outline: 3px solid rgba(91, 140, 255, 0.6); outline-offset: 2px; }
 
 /* after a call: keep Simpatico on the Home Screen */
@@ -1090,13 +1116,83 @@ p { margin: 0; line-height: 1.5; }
 .ip-stuck { position: absolute; inset: 0; z-index: 19; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.7); }
 .ip-stuck-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
 .ip-stuck-card p { margin: 0; font-weight: 600; }
-.talk-head { margin: 6px 0 0; font-size: 0.8rem; font-weight: 700; color: rgba(244, 245, 247, 0.6); }
-.talk-row.draft { border-style: dashed; }
-/* Saved conversations (Me page). */
+/* Saved conversations (Me page): one list, the newest first. A row says who (or which kind), when,
+   how long and how many lines; a recovery copy nobody has kept yet also says when it deletes itself. */
+.talk-switch { min-height: 44px; }
 .talk-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.talk-row { width: 100%; display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
-.talk-row span, .talk-sub { display: block; font-size: 0.8rem; font-weight: 500; color: var(--muted, rgba(244, 245, 247, 0.6)); }
-.talk-other { font-size: 0.95rem !important; opacity: 0.6; margin-top: 2px; }
+.talk-row { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; text-align: start; cursor: pointer; transition: border-color 0.15s ease; }
+.talk-row:hover { border-color: rgba(255, 255, 255, 0.2); }
+.talk-row.draft { border-color: rgba(255, 194, 75, 0.4); }
+.talk-kind { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(91, 140, 255, 0.16); color: #8fb0ff; }
+.talk-kind.inperson { background: rgba(95, 224, 189, 0.15); color: #5fe0bd; }
+.talk-main { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
+.talk-main b { font-size: 0.98rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Facts in a row that wraps between them, never inside one ("12 min" stays whole). Each has its
+   dot in front; the row starts one dot's width early and is cut off there, so no line begins with a dot. */
+.talk-facts { margin: 0; margin-inline-start: -14px; display: flex; flex-wrap: wrap; row-gap: 1px; font-size: 0.8rem; font-weight: 500; line-height: 1.35; color: var(--muted); }
+.talk-facts > span { position: relative; padding-inline-start: 14px; white-space: nowrap; }
+.talk-facts > span::before { content: "·"; position: absolute; inset-inline-start: 0; width: 14px; text-align: center; opacity: 0.7; }
+.talk-goes { margin: 0; font-size: 0.8rem; font-weight: 700; line-height: 1.35; color: #ffd27a; }
+.talk-chev { flex: none; width: 20px; text-align: center; font-size: 1.6rem; line-height: 1; color: var(--muted); }
+[dir="rtl"] .talk-chev { transform: scaleX(-1); }
+.talk-empty { margin: 0; padding: 16px 14px; border-radius: 14px; border: 1px dashed rgba(255, 255, 255, 0.18); color: var(--muted); font-size: 0.92rem; line-height: 1.45; text-align: center; }
+.talk-more { width: 100%; font-size: 0.92rem; }
+.talk-clear { background: transparent; color: #ff8f8a; border-color: rgba(255, 77, 79, 0.4); }
+/* The second step of deleting: the question, then Cancel and Delete for good side by side. */
+.talk-confirm { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 14px; border: 1px solid rgba(255, 77, 79, 0.45); background: rgba(255, 77, 79, 0.08); }
+.talk-confirm p { margin: 0; font-weight: 700; line-height: 1.35; text-align: center; }
+.talk-confirm-actions { display: flex; gap: 8px; }
+.talk-confirm-actions .btn { flex: 1 1 0; min-width: 0; padding: 6px 10px; line-height: 1.2; text-align: center; }
+
+/* A saved conversation, opened: over the whole screen. Who and when at the top, the words in the
+   middle (the only part that scrolls), one row of actions fixed at the bottom. */
+.talk-sheet { position: fixed; inset: 0; z-index: 60; background: rgb(11, 13, 16); display: flex; justify-content: center; animation: rise 0.22s ease; }
+.talk-sheet-in { width: 100%; max-width: 760px; min-height: 0; display: flex; flex-direction: column; padding-top: var(--safe-t); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.talk-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.talk-id { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+.talk-id h2 { margin: 0; font-size: 1.15rem; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.talk-date { margin: 0; font-size: 0.8rem; line-height: 1.35; color: var(--muted); }
+.talk-top .round-btn { flex: none; font-size: 1.5rem; font-weight: 500; }
+.talk-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 4px; user-select: text; -webkit-user-select: text; }
+.talk-body:focus-visible { outline-offset: -3px; }
+.talk-turn { max-width: 86%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; align-self: flex-start; }
+.talk-turn.me { align-self: flex-end; align-items: flex-end; }
+.talk-turn.lead:not(:first-child) { margin-top: 10px; }
+.talk-who { max-width: 100%; display: flex; gap: 4px; padding: 0 6px; font-size: 0.75rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.talk-who bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.talk-bubble { padding: 8px 13px; border-radius: 18px; background: var(--surface-2); border: 1px solid var(--line); }
+.talk-turn.me .talk-bubble { background: rgba(91, 140, 255, 0.2); border-color: rgba(91, 140, 255, 0.35); }
+.talk-bubble p { margin: 0; font-size: 1.05rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.talk-bubble .talk-other { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 0.9rem; color: rgba(244, 245, 247, 0.72); }
+.talk-bar { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px calc(8px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--surface); }
+/* A recovery copy: when it deletes itself, and the button that keeps it (or carries the conversation on). */
+.talk-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 4px 4px 0; }
+.talk-keep .talk-goes { flex: 1 1 100%; font-size: 0.88rem; }
+.talk-keep-actions { flex: 1 1 100%; display: flex; gap: 8px; }
+.talk-keep-actions .btn { flex: 1 1 0; min-width: 0; padding: 6px 12px; font-size: 0.95rem; line-height: 1.2; text-align: center; }
+.talk-keep-actions .btn svg { flex: none; }
+.talk-kept { flex: 1; margin: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; color: #7ee2a0; }
+/* The actions: a picture over a plain word each, the same width, Delete set apart at the end. */
+.talk-actions { display: flex; align-items: stretch; gap: 4px; }
+.talk-act { flex: 1 1 0; min-width: 0; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 6px 4px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 0.78rem; font-weight: 700; line-height: 1.2; text-align: center; cursor: pointer; transition: background 0.15s ease; }
+.talk-act span { max-width: 100%; overflow-wrap: anywhere; }
+.talk-act:hover, .talk-act:active { background: rgba(255, 255, 255, 0.07); }
+.talk-act.done { color: #7ee2a0; }
+.talk-act.danger { color: #ff8f8a; }
+.talk-act.danger:hover, .talk-act.danger:active { background: rgba(255, 77, 79, 0.12); }
+.talk-sep { flex: none; width: 1px; margin: 8px 4px; background: var(--line); }
+.talk-bar .talk-confirm { border: 0; background: none; padding: 4px 4px 2px; }
+/* A phone on its side: little height, so the keep line and the actions share one row. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .talk-top { padding-top: 6px; padding-bottom: 6px; }
+  .talk-bar { flex-direction: row; align-items: flex-end; gap: 12px; padding-top: 6px; padding-bottom: calc(6px + var(--safe-b)); }
+  .talk-keep { flex: 1.5 1 0; min-width: 0; padding: 0; }
+  .talk-actions { flex: 1 1 0; min-width: 0; }
+  .talk-act { min-height: 48px; }
+  .talk-bar .talk-confirm { flex: 1; flex-direction: row; align-items: center; }
+  .talk-bar .talk-confirm p { flex: 1; text-align: start; }
+  .talk-bar .talk-confirm-actions { flex: 1; }
+}
 .ip-mid { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; border-block: 1px solid var(--line); background: #111419; flex-wrap: wrap; }
 .ip-mid .pill { padding: 8px 13px; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
 .ip-mid .pill.end { background: var(--danger); }

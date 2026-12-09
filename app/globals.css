@@ -441,7 +441,17 @@ p { margin: 0; line-height: 1.5; }
 
 /* ---------------------------------------------------------------- legal pages */
 .legal article { max-width: 680px; margin: 0 auto; padding-bottom: 48px; }
-.legal h1 { font-size: 1.8rem; margin-top: 8px; }
+/* The title and Close stay in view while the text scrolls beneath them. */
+.legal-bar {
+  position: sticky; top: 0; z-index: 5;
+  display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px;
+  margin: calc(-16px - var(--safe-t)) -16px 8px; padding: calc(8px + var(--safe-t)) 16px 8px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.legal-bar h1 { grid-column: 2; margin: 0; font-size: 1.1rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legal-bar .round-btn { grid-column: 3; font-size: 1.5rem; font-weight: 500; }
+.legal-dated { margin-top: 28px; }
 .legal h2 { font-size: 1.2rem; margin: 28px 0 8px; }
 .legal h3 { font-size: 1rem; margin: 18px 0 6px; }
 .legal p, .legal li { line-height: 1.6; color: rgba(244, 245, 247, 0.88); }
@@ -1048,6 +1058,8 @@ p { margin: 0; line-height: 1.5; }
 .ip-langs-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
 .ip-langs-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: flex; flex-direction: column; }
 .ip-langs-list hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.ip-langs-label { margin: 8px 12px 2px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.ip-recent-label { margin-top: 6px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
 .ip-lang-item { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; font-size: 0.9rem; border-radius: 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .ip-lang-item b { font-weight: 650; }
 .ip-lang-item small { color: var(--muted); }
@@ -1227,7 +1239,7 @@ p { margin: 0; line-height: 1.5; }
 .ip-live.side .ip-pick-over .ip-langs { inset: calc(var(--st) + 10px) calc(var(--sr) + 14px) calc(var(--sb) + 10px) calc(var(--sl) + 14px); }
 .ip-live.side .ip-pick-over .ip-langs-head { padding-block: 6px; }
 .ip-live.side .ip-pick-over .ip-langs-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0 6px; }
-.ip-live.side .ip-pick-over .ip-langs-list hr, .ip-live.side .ip-pick-over .ip-lang-detect { grid-column: 1 / -1; }
+.ip-live.side .ip-pick-over .ip-langs-list hr, .ip-live.side .ip-pick-over .ip-langs-label, .ip-live.side .ip-pick-over .ip-lang-detect { grid-column: 1 / -1; }
 
 /* Caption box: the faint preview's own strip (two lines, fixed), under the settled text. */
 .cap-frame.with-preview .captions.cap-box-scroll { height: calc(var(--cap-size) * var(--cap-lh) * (var(--cap-lines) - 1)); }

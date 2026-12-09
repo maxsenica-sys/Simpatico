@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LegalBar } from "@/components/LegalBar";
 import { BRAND } from "@/shared/brand";
 
 export const metadata: Metadata = { title: `Terms of use · ${BRAND.appName}` };
@@ -7,12 +8,8 @@ export const metadata: Metadata = { title: `Terms of use · ${BRAND.appName}` };
 export default function Terms() {
   return (
     <main className="screen legal">
+      <LegalBar title="Terms of use" />
       <article>
-        <p className="muted small">
-          <Link href="/">← {BRAND.appName}</Link>
-        </p>
-        <h1>Terms of use</h1>
-        <p className="muted small">Last updated {BRAND.policyUpdated}</p>
 
         <h2>Who we are</h2>
         <p>
@@ -44,7 +41,7 @@ export default function Terms() {
 
         <h2>Your content</h2>
         <p>
-          What you say and send stays yours. You let us process it only to run the service as described in our <Link href="/privacy">privacy policy</Link>: we don&rsquo;t record
+          What you say and send stays yours. You let us process it only to run the service as described in our <Link href="/privacy" replace>privacy policy</Link>: we don&rsquo;t record
           calls, and photos and videos sent in a call are deleted once everyone has left.
         </p>
 
@@ -84,8 +81,9 @@ export default function Terms() {
         <p>These terms are governed by the laws of {BRAND.governingLaw}, and the courts of {BRAND.governingLaw} can decide any dispute about them.</p>
 
         <p className="muted small">
-          See also: <Link href="/privacy">Privacy policy</Link> · <Link href="/support">Support</Link>
+          See also: <Link href="/privacy" replace>Privacy policy</Link> · <Link href="/support" replace>Support</Link>
         </p>
+        <p className="muted small legal-dated">Last updated {BRAND.policyUpdated}</p>
       </article>
     </main>
   );

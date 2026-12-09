@@ -79,7 +79,7 @@ export function Contacts() {
           }}
         />
       )}
-      {showLink && myLink && <LinkSheet url={myLink} onClose={() => setShowLink(false)} onOpen={() => router.push(new URL(myLink).pathname)} />}
+      {showLink && myLink && <LinkSheet url={myLink} onClose={() => setShowLink(false)} />}
     </main>
   );
 }

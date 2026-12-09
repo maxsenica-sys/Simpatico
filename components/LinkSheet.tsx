@@ -5,8 +5,14 @@ import { useT } from "@/lib/i18n";
 import { canShareLink, shareLink } from "@/lib/native";
 import { loadProfile } from "@/lib/profile";
 
-/** "My call card": a bottom sheet with the QR code, Share / Copy, and Open my call room. */
-export function LinkSheet({ url, onClose, onOpen }: { url: string; onClose: () => void; onOpen: () => void }) {
+/**
+ * "My call card": a bottom sheet with the QR code and Share / Copy.
+ *
+ * It used to offer "Open my call room" as well. Sitting alone in your own room waits for a call
+ * nobody was asked to make; when someone does use the card, their call comes up on this phone as
+ * an incoming call to accept, so there is nothing to open ahead of time.
+ */
+export function LinkSheet({ url, onClose }: { url: string; onClose: () => void }) {
   const t = useT();
   const [svg, setSvg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -62,9 +68,6 @@ export function LinkSheet({ url, onClose, onOpen }: { url: string; onClose: () =
               {copied ? t("copied") : t("copyLink")}
             </button>
           )}
-          <button className="link" onClick={onOpen}>
-            {t("myLinkOpen")} →
-          </button>
         </div>
       </div>
     </div>

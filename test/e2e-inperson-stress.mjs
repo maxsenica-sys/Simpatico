@@ -370,7 +370,7 @@ try {
     });
     await wait(p, 500);
     await p.locator(".ip-half.them .ip-lang").click();
-    await p.locator(".ip-half.them .ip-lang-item", { hasText: "Türkçe" }).click();
+    await p.locator(".ip-half.them .ip-lang-item", { hasText: "Türkçe" }).first().click();
     await p.evaluate(() => (window.__wsFail = false));
     await p.waitForFunction(() => window.__sockets.at(-1).readyState === 1 && window.__sockets.at(-1).__got.some((m) => m.t === "ready"), null, { timeout: 15000 });
     start = await p.evaluate(() => window.__sockets.at(-1).__sent.map((x) => (typeof x === "string" ? JSON.parse(x) : null)).find((m) => m?.t === "start"));

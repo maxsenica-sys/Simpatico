@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { LegalBar } from "@/components/LegalBar";
 import { BRAND } from "@/shared/brand";
 import { KEEP_BY_DEFAULT, RECOVERY_DAYS } from "@/lib/saved";
 
@@ -17,12 +17,8 @@ const providers = [
 export default function Privacy() {
   return (
     <main className="screen legal">
+      <LegalBar title="Privacy policy" />
       <article>
-        <p className="muted small">
-          <Link href="/">← {BRAND.appName}</Link>
-        </p>
-        <h1>Privacy policy</h1>
-        <p className="muted small">Last updated {BRAND.policyUpdated}</p>
 
         <h2>In short</h2>
         <ul>
@@ -188,7 +184,8 @@ export default function Privacy() {
         <p>The service is not meant for children under 16 without a parent or guardian.</p>
 
         <h2>Changes</h2>
-        <p>If we change this policy we will update the date at the top. Material changes will be shown in the app.</p>
+        <p>If we change this policy we will update the date at the end of this page. Material changes will be shown in the app.</p>
+        <p className="muted small legal-dated">Last updated {BRAND.policyUpdated}</p>
       </article>
     </main>
   );

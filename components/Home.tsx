@@ -210,7 +210,7 @@ export function Home() {
         />
       )}
       <TabBar active="home" />
-      {showLink && myLink && <LinkSheet url={myLink} onClose={() => setShowLink(false)} onOpen={() => router.push(new URL(myLink).pathname)} />}
+      {showLink && myLink && <LinkSheet url={myLink} onClose={() => setShowLink(false)} />}
     </main>
   );
 }

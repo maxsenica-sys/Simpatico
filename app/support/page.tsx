@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { LegalBar } from "@/components/LegalBar";
 import { BRAND } from "@/shared/brand";
 
 export const metadata: Metadata = { title: `Support · ${BRAND.appName}`, description: `Help with ${BRAND.appName}: live translated calls.` };
@@ -7,11 +8,8 @@ export const metadata: Metadata = { title: `Support · ${BRAND.appName}`, descri
 export default function Support() {
   return (
     <main className="screen legal">
+      <LegalBar title="Support" />
       <article>
-        <p className="muted small">
-          <Link href="/">← {BRAND.appName}</Link>
-        </p>
-        <h1>Support</h1>
         <p>
           Questions, problems or ideas: email <a href={`mailto:${BRAND.contactEmail}`}>{BRAND.contactEmail}</a>. We usually reply within two working days. Tell us your phone
           model and roughly when it happened, and we can usually find what went wrong.
@@ -44,7 +42,7 @@ export default function Support() {
         </p>
 
         <p className="muted small">
-          <Link href="/privacy">Privacy policy</Link> · <Link href="/terms">Terms of use</Link>
+          <Link href="/privacy" replace>Privacy policy</Link> · <Link href="/terms" replace>Terms of use</Link>
         </p>
       </article>
     </main>

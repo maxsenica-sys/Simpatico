@@ -11,7 +11,7 @@ import { askMotion, watchHeld, type Held } from "@/lib/orientation";
 import { loadLang, noteSpoken } from "@/lib/prefs";
 import { learnedFor, learnedLanguages } from "@/lib/learned";
 import { loadProfile } from "@/lib/profile";
-import { loadRecent } from "@/lib/recent";
+import { langNameIn, noteLanguage, recentLanguages } from "@/lib/recentLangs";
 import { RECOVERY_DAYS, closeTalk, keepsTalks, setKeepTalks, stashTalk, talkText, unfinishedInPerson, type SavedTalk } from "@/lib/saved";
 import { saveTranscript } from "@/lib/transcriptFile";
 import { ScreenAwake } from "@/lib/wakeLock";
@@ -24,12 +24,13 @@ import { KeepSign } from "./KeepSign";
 import { FreeLine, LimitNotice } from "./FreeMinutes";
 import { deviceId } from "@/lib/usage";
 import { LanguageLine } from "./LanguageLine";
+import { useLang } from "./LangRoot";
 import { Logo } from "./Logo";
 import { AudioOutbox } from "@/lib/outbox";
 
 /** Languages people most often need face to face; the rest are under "More". */
-const COMMON = ["tr", "es", "zh", "ar", "hi", "fr", "pt", "ru", "ja", "ko", "de", "it", "id", "vi", "th", "en"];
-const SORTED = [...LANGUAGES].sort((a, b) => a.name.localeCompare(b.name));
+// People choosing their own language find it by its own name: alphabetical by that.
+const BY_NATIVE = [...LANGUAGES].sort((a, b) => a.native.localeCompare(b.native));
 // vmin: the width of a half, upright or (phone turned sideways) the height of a half on its side.
 const SIZES = ["clamp(20px, 5.4vmin, 28px)", "clamp(25px, 6.6vmin, 34px)", "clamp(30px, 8vmin, 42px)"];
 
@@ -63,14 +64,21 @@ export function InPerson() {
   const [phase, setPhase] = useState<"setup" | "starting" | "live">("setup");
   const [error, setError] = useState<"mic" | "unavailable" | "limit" | null>(null);
 
-  // The languages of people you talk to (Recent) come first, then the most common ones.
-  const [known, setKnown] = useState<string[]>([]);
+  // The last few languages used on this phone come first, then every language in alphabetical
+  // order, by its name in the language of the screen (the one the person choosing reads).
+  const { lang: uiLang } = useLang();
+  const ui = baseLang(uiLang.ui) ?? "en";
+  const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => {
-    setMine(loadLang().speaks);
-    setKnown(loadRecent().flatMap((r) => (baseLang(r.lang) ? [baseLang(r.lang)!] : [])));
+    const speaks = loadLang().speaks;
+    setMine(speaks);
+    setRecent(recentLanguages(speaks));
   }, []);
   const myBase = baseLang(mine);
-  const choices = [...new Set([...known, ...COMMON])].filter((c) => c !== myBase);
+  const choices = recent.filter((c) => c !== myBase);
+  const all = LANGUAGES.filter((l) => l.code !== myBase)
+    .map((l) => ({ code: l.code as string, native: l.native, label: langNameIn(l.code, ui, l.name) }))
+    .sort((a, b) => a.label.localeCompare(b.label, ui));
 
   // An In person conversation that stopped without End (the app was closed, iOS dropped the page,
   // the back gesture) in the last few hours: offer to carry it on. From the home screen's banner
@@ -91,6 +99,7 @@ export function InPerson() {
     setMine(myNow);
     // A new conversation instead: the unfinished one (already kept) is no longer offered.
     if (!prev && unfinished && !unfinished.draft) void closeTalk(unfinished.id);
+    noteLanguage(theirNow);
     const s = new Session(myNow, theirNow, () => setPhase("live"), prev);
     session.current = s;
     const r = await s.start();
@@ -171,8 +180,9 @@ export function InPerson() {
         </button>
         <div className={`ip-choice ${!detect ? "on" : ""}`}>
           <b>{t("ipPick")}</b>
+          {choices.length > 0 && <small className="ip-recent-label">{t("langRecent")}</small>}
           <div className="ip-chips">
-            {choices.slice(0, 9).map((c) => (
+            {choices.map((c) => (
               <button
                 key={c}
                 className={`chip ${!detect && baseLang(theirs) === c ? "on" : ""}`}
@@ -181,24 +191,24 @@ export function InPerson() {
                   setDetect(false);
                 }}
               >
-                {langInfo(c).native}
+                {langNameIn(c, ui, langInfo(c).name)}
               </button>
             ))}
           </div>
           <select
             className="ip-more"
-            aria-label={t("ipMore")}
-            value={!detect && theirs && !choices.slice(0, 9).includes(baseLang(theirs)!) ? baseLang(theirs)! : ""}
+            aria-label={t("langAll")}
+            value={!detect && theirs && !choices.includes(baseLang(theirs)!) ? baseLang(theirs)! : ""}
             onChange={(e) => {
               if (!e.target.value) return;
               setTheirs(e.target.value);
               setDetect(false);
             }}
           >
-            <option value="">{t("ipMore")}</option>
-            {SORTED.filter((l) => l.code !== myBase).map((l) => (
+            <option value="">{t("langAll")}</option>
+            {all.map((l) => (
               <option key={l.code} value={l.code}>
-                {l.native} · {l.name}
+                {l.label === l.native ? l.label : `${l.label} · ${l.native}`}
               </option>
             ))}
           </select>
@@ -486,7 +496,10 @@ class Session {
         this.settleFirst(m.code === "limit" ? "limit" : "unavailable");
       } else if (m.t === "usage") {
         this.usage = m.state;
-      } else if (m.t === "lang") this.theirs = m.theirs;
+      } else if (m.t === "lang") {
+        this.theirs = m.theirs;
+        noteLanguage(m.theirs);
+      }
       else if (m.t === "status") this.status = m.state;
       else if (m.t === "cap") {
         // Words are being recognised: someone is talking, however quietly. Keep sending everything.
@@ -776,6 +789,7 @@ class Session {
 
   setTheirs(lang: string) {
     this.theirs = lang;
+    noteLanguage(lang);
     this.send({ t: "theirs", lang });
     this.changed();
   }
@@ -1155,6 +1169,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
       {done && picking === "again" && (
         <div className="ip-pick-over" onClick={(e) => e.target === e.currentTarget && setPicking(null)}>
           <LangList
+            labels={{ recent: t("langRecent"), all: t("langAll") }}
             title={t("ipTheirLang")}
             current={againLang}
             exclude={s.mine}
@@ -1187,6 +1202,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
         <OwnHistory session={s} who="them" label={tt("ipYouSaid")} latest={tt("ownLatest")} />
         {picking === "them" && (
           <LangList
+            labels={{ recent: tt("langRecent"), all: tt("langAll") }}
             title={tt("ipYourLang")}
             current={s.theirs}
             exclude={s.mine}
@@ -1243,6 +1259,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
         <OwnHistory session={s} who="me" label={t("ipYouSaid")} latest={t("ownLatest")} />
         {picking === "me" && (
           <LangList
+            labels={{ recent: t("langRecent"), all: t("langAll") }}
             title={t("ipYourLang")}
             current={s.mine}
             exclude={s.theirs}
@@ -1353,13 +1370,17 @@ function OwnHistory({ session: s, who, label, latest }: { session: Session; who:
   );
 }
 
-function LangList({ title, current, exclude, onPick, onClose, detect }: { title: string; current: string | null; exclude: string | null; onPick: (code: string | null) => void; onClose: () => void; detect?: { label: string; on: boolean } }) {
+/**
+ * A language list inside the conversation: the last few used at the top, then every language in
+ * alphabetical order (all of them, so a language is always where the alphabet says it is).
+ */
+function LangList({ title, current, exclude, onPick, onClose, detect, labels }: { title: string; current: string | null; exclude: string | null; onPick: (code: string | null) => void; onClose: () => void; detect?: { label: string; on: boolean }; labels: { recent: string; all: string } }) {
   const cur = baseLang(current);
   const not = baseLang(exclude);
-  const first = [...new Set([...loadRecent().flatMap((r) => (baseLang(r.lang) ? [baseLang(r.lang)!] : [])), ...COMMON])].filter((c) => c !== not);
-  const rest = SORTED.filter((l) => l.code !== not && !first.includes(l.code));
-  const item = (code: string, native: string, name: string) => (
-    <button key={code} className={`ip-lang-item ${code === cur ? "on" : ""}`} onClick={() => onPick(code)}>
+  const first = recentLanguages(not);
+  const rest = BY_NATIVE.filter((l) => l.code !== not);
+  const item = (code: string, native: string, name: string, key = code) => (
+    <button key={key} className={`ip-lang-item ${code === cur ? "on" : ""}`} onClick={() => onPick(code)}>
       <b>{native}</b>
       {native !== name && <small>{name}</small>}
     </button>
@@ -1378,8 +1399,9 @@ function LangList({ title, current, exclude, onPick, onClose, detect }: { title:
             <b>{detect.label}</b>
           </button>
         )}
-        {first.map((c) => item(c, langInfo(c).native, langInfo(c).name))}
-        <hr />
+        {first.length > 0 && <p className="ip-langs-label">{labels.recent}</p>}
+        {first.map((c) => item(c, langInfo(c).native, langInfo(c).name, `recent-${c}`))}
+        <p className="ip-langs-label">{labels.all}</p>
         {rest.map((l) => item(l.code, l.native, l.name))}
       </div>
     </div>

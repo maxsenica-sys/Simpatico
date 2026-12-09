@@ -133,20 +133,20 @@ try {
   await page.locator(".ip-half.them .ip-langs").waitFor();
   const head = await page.locator(".ip-half.them .ip-langs-head b").textContent();
   if (head !== "Tu idioma") throw new Error("their list should be titled in Spanish, got " + head);
-  await page.locator(".ip-half.them .ip-lang-item", { hasText: "Türkçe" }).click();
+  await page.locator(".ip-half.them .ip-lang-item", { hasText: "Türkçe" }).first().click();
   await page.waitForFunction(() => /Türkçe/.test(document.querySelector(".ip-half.them .ip-lang")?.textContent ?? ""));
   await page.waitForFunction(() => /Senin için|Söylediğin|Kendi dilinde/.test(document.querySelector(".ip-half.them")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
 
   step("Flip, then change their language again: still works, no errors");
   await page.getByRole("button", { name: "Flip" }).click();
   await page.locator(".ip-half.them .ip-lang").click();
-  await page.locator(".ip-half.them .ip-lang-item", { hasText: "Español" }).click();
+  await page.locator(".ip-half.them .ip-lang-item", { hasText: "Español" }).first().click();
   await page.waitForFunction(() => /Español/.test(document.querySelector(".ip-half.them .ip-lang")?.textContent ?? ""));
   await page.getByRole("button", { name: "Flip" }).click();
 
   step("My language button: change mine (Français), then back to English");
   await page.locator(".ip-half.me .ip-lang").click();
-  await page.locator(".ip-half.me .ip-lang-item", { hasText: "Français" }).click();
+  await page.locator(".ip-half.me .ip-lang-item", { hasText: "Français" }).first().click();
   await page.waitForFunction(() => /Français/.test(document.querySelector(".ip-half.me .ip-lang")?.textContent ?? ""));
   await page.locator(".ip-half.me .ip-lang").click();
   await page.locator(".ip-half.me .ip-lang-item", { hasText: "English" }).first().click();
@@ -348,12 +348,14 @@ try {
   await page.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
   await page.locator(".talk-row").first().waitFor({ timeout: 5000 });
   await page.locator(".talk-row").first().click();
-  const sheet = page.getByRole("dialog").filter({ has: page.locator(".tline") });
-  await sheet.locator(".tline").first().waitFor();
-  const both = await sheet.locator(".tline .talk-other").count();
-  console.log("  saved lines:", await sheet.locator(".tline").count(), "| with both languages:", both);
+  const sheet = page.locator(".talk-sheet");
+  await sheet.locator(".talk-turn").first().waitFor();
+  const both = await sheet.locator(".talk-bubble .talk-other").count();
+  console.log("  saved lines:", await sheet.locator(".talk-turn").count(), "| with both languages:", both);
   if (!both) throw new Error("a saved line should carry both languages");
+  // Delete asks once more, on the same screen.
   await sheet.getByRole("button", { name: "Delete", exact: true }).click();
+  await sheet.getByRole("button", { name: "Delete for good" }).click();
   await page.locator(".talk-row").waitFor({ state: "detached", timeout: 5000 });
 
   step("Learned from your conversations: the phone learned from the one that ended (on the phone); the Me page lists the words, × removes one, Clear forgets them");
@@ -493,7 +495,18 @@ try {
     await list.waitFor();
     await inView(list, "the language list", 844, 390);
     await inView(lp.locator(".ip-pick-over .ip-langs-x"), "the × of the language list", 844, 390);
-    await inView(lp.locator(".ip-pick-over .ip-lang-item", { hasText: "Türkçe" }).first(), "Türkçe", 844, 390);
+    // The list is alphabetical now (after up to three recently used): its first language is in view.
+    await inView(lp.locator(".ip-pick-over .ip-lang-item:not(.ip-lang-detect)").first(), "the first language", 844, 390);
+    const names = await lp.locator(".ip-pick-over .ip-langs-label").last().evaluate((label) => {
+      const out = [];
+      for (let el = label.nextElementSibling; el; el = el.nextElementSibling) out.push(el.querySelector("b")?.textContent ?? "");
+      return out;
+    });
+    const sorted = [...names].sort((x, y) => x.localeCompare(y));
+    if (names.length < 50 || names.join("|") !== sorted.join("|")) throw new Error("every language should be listed in alphabetical order: " + names.slice(0, 8).join(", "));
+    const recentShown = await lp.locator(".ip-pick-over .ip-langs-label").count() === 2 ? await lp.locator(".ip-pick-over .ip-langs-label").first().evaluate((label) => { let n = 0; for (let el = label.nextElementSibling; el && !el.classList.contains("ip-langs-label"); el = el.nextElementSibling) n++; return n; }) : 0;
+    if (recentShown > 3) throw new Error("at most three recently used languages, got " + recentShown);
+    console.log("  languages:", names.length, "in alphabetical order | recently used:", recentShown);
     await lp.locator(".ip-pick-over .ip-lang-detect").waitFor();
     const cols = await lp.evaluate(() => new Set([...document.querySelectorAll(".ip-pick-over .ip-lang-item:not(.ip-lang-detect)")].slice(0, 9).map((e) => Math.round(e.getBoundingClientRect().left))).size);
     if (cols !== 3) throw new Error("on its side the languages should be in three columns, got " + cols);

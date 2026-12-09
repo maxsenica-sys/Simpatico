@@ -617,7 +617,8 @@ try {
   await crash.goto(BASE + "/profile");
   await crash.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
   await crash.locator(".talk-row:not(.draft)").first().click();
-  const rescued = await crash.locator(".sheet .tline").count();
+  await crash.locator(".talk-sheet .talk-turn").first().waitFor({ timeout: 5000 });
+  const rescued = await crash.locator(".talk-sheet .talk-turn").count();
   console.log("  rescued lines:", rescued);
   if (rescued < 2) throw new Error("the crashed conversation should have been rescued with its lines");
   await crash.context().close();

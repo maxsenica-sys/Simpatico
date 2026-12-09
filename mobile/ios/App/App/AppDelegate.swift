@@ -150,6 +150,8 @@ public class VoiceFocusPlugin: CAPPlugin, CAPBridgedPlugin {
 //   CALL  someone is calling: three answers. Accept opens the app on that call; "Call you back
 //         soon" and "Can't talk" tell the caller so without opening the app.
 //   WAIT  someone is waiting (or a note from the app itself): a tap opens the app there.
+//   ASK   "Are you free?" instead of a call: three answers, all sent without opening the app;
+//         a tap on the notification itself opens the app, which shows the question.
 
 /// Where the app lives: the address the web view loads. Read from the app's own copy of
 /// mobile/capacitor.config.ts (capacitor.config.json, written by `npx cap sync`), so the two
@@ -176,9 +178,9 @@ enum NotifyLabels {
     static let soon = "soon"
     static let busy = "busy"
 
-    static func save(accept: String?, soon: String?, busy: String?) {
+    static func save(accept: String?, soon: String?, busy: String?, askYes: String? = nil, askLater: String? = nil, askNo: String? = nil) {
         let defaults = UserDefaults.standard
-        let words: [(String, String?)] = [("notify.accept", accept), ("notify.soon", soon), ("notify.busy", busy)]
+        let words: [(String, String?)] = [("notify.accept", accept), ("notify.soon", soon), ("notify.busy", busy), ("notify.ask.yes", askYes), ("notify.ask.later", askLater), ("notify.ask.no", askNo)]
         for (key, value) in words {
             guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { continue }
             defaults.set(String(text.prefix(40)), forKey: key)
@@ -194,7 +196,30 @@ enum NotifyLabels {
         let busyAction = UNNotificationAction(identifier: busy, title: defaults.string(forKey: "notify.busy") ?? "Can't talk", options: [.destructive])
         let call = UNNotificationCategory(identifier: "CALL", actions: [acceptAction, soonAction, busyAction], intentIdentifiers: [], options: [])
         let wait = UNNotificationCategory(identifier: "WAIT", actions: [], intentIdentifiers: [], options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([call, wait])
+        UNUserNotificationCenter.current().setNotificationCategories([call, wait, AskAnswer.category()])
+    }
+}
+
+/// "Are you free?" (server/ask.ts): the three answers on the question's notification ("ASK").
+/// None of them opens the app: the answer is sent from the background, also from a locked phone.
+enum AskAnswer {
+    /// The button's id is the answer the server takes ("yes", "later", "no").
+    static let replies = ["yes", "later", "no"]
+
+    static func category() -> UNNotificationCategory {
+        let defaults = UserDefaults.standard
+        let english = ["yes": "Yes, call me", "later": "In 10 minutes", "no": "Not now"]
+        let actions = replies.map { reply in
+            UNNotificationAction(identifier: "ask.\(reply)", title: defaults.string(forKey: "notify.ask.\(reply)") ?? english[reply]!, options: [])
+        }
+        return UNNotificationCategory(identifier: "ASK", actions: actions, intentIdentifiers: [], options: [])
+    }
+
+    /// The answer a button stands for, or nil for anything else.
+    static func reply(for action: String) -> String? {
+        guard action.hasPrefix("ask.") else { return nil }
+        let reply = String(action.dropFirst(4))
+        return replies.contains(reply) ? reply : nil
     }
 }
 
@@ -253,15 +278,16 @@ final class RingAnswer {
     private var task: UIBackgroundTaskIdentifier = .invalid
     private var done: (() -> Void)?
 
-    static func send(token: String, reply: String, done: @escaping () -> Void) {
+    /// `path`: where the answer goes; "Are you free?" answers go to /api/ask/reply the same way.
+    static func send(token: String, reply: String, path: String = "/api/ring/reply", done: @escaping () -> Void) {
         let answer = RingAnswer()
         answer.done = done
-        DispatchQueue.main.async { answer.start(token: token, reply: reply) }
+        DispatchQueue.main.async { answer.start(token: token, reply: reply, path: path) }
     }
 
-    private func start(token: String, reply: String) {
+    private func start(token: String, reply: String, path: String) {
         task = UIApplication.shared.beginBackgroundTask(withName: "ring-answer") { self.finish() }
-        guard let url = URL(string: SimpaticoServer.origin + "/api/ring/reply"),
+        guard let url = URL(string: SimpaticoServer.origin + path),
               let body = try? JSONSerialization.data(withJSONObject: ["token": token, "reply": reply]) else {
             finish()
             return
@@ -299,6 +325,15 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
         let action = response.actionIdentifier
+        // An answer to "Are you free?": sent in the background, like a call's quick answers.
+        if let reply = AskAnswer.reply(for: action) {
+            if let token = info["token"] as? String {
+                RingAnswer.send(token: token, reply: reply, path: "/api/ask/reply", done: completionHandler)
+            } else {
+                completionHandler()
+            }
+            return
+        }
         if action == NotifyLabels.soon || action == NotifyLabels.busy {
             if let token = info["token"] as? String {
                 RingAnswer.send(token: token, reply: action, done: completionHandler)
@@ -318,7 +353,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 /// Notifications, for the web app: `Capacitor.Plugins.SimpaticoNotify` (see lib/native.ts).
 ///   register()   asks the person if they haven't been asked, then resolves { granted, token }
 ///   status()     { permission: "granted" | "denied" | "default", token } without asking
-///   setLabels()  the words on a call's answers, in the person's language
+///   setLabels()  the words on a call's answers (and on "Are you free?"'s), in the person's language
 ///   notify()     a notification from the app itself, now (seen only while the app isn't in front)
 ///   "open"       event { url, at }: a notification was tapped; the web app goes to that page
 @objc(SimpaticoNotifyPlugin)
@@ -392,7 +427,8 @@ public class SimpaticoNotifyPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func setLabels(_ call: CAPPluginCall) {
-        NotifyLabels.save(accept: call.getString("accept"), soon: call.getString("soon"), busy: call.getString("busy"))
+        NotifyLabels.save(accept: call.getString("accept"), soon: call.getString("soon"), busy: call.getString("busy"),
+                          askYes: call.getString("askYes"), askLater: call.getString("askLater"), askNo: call.getString("askNo"))
         call.resolve()
     }
 

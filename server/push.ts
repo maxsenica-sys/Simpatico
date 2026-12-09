@@ -39,8 +39,13 @@ type Sub = {
   text: string;
   /** The words on the notification's two quick-answer buttons, in this phone's language. */
   acts?: { busy: string; soon: string };
+  /** "Are you free?" (server/ask.ts) in this phone's language: the question, how an answer reads, the three answers. */
+  ask?: AskWords;
   at: number;
 };
+type AskWords = { text: string; answer: string; yes: string; later: string; no: string };
+/** Until a phone has sent its own words (an older app), English. */
+const ASK_EN: AskWords = { text: "{name}: Are you free?", answer: "{name}: {answer}", yes: "Yes, call me", later: "In 10 minutes", no: "Not now" };
 type Saved = { subs: Sub[]; owners: Record<string, string>; seen?: Record<string, string[]> };
 
 const FILE = () => dataFile("push.json");
@@ -203,7 +208,7 @@ const APNS_TOKEN = /^[0-9a-f]{64,200}$/i;
  */
 export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
   if (limited(req)) return json(res, 429, { error: "slow-down" });
-  const b = (await readBody(req)) as { subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }; apns?: unknown; rooms?: Record<string, unknown>; text?: unknown; acts?: { busy?: unknown; soon?: unknown } } | null;
+  const b = (await readBody(req)) as { subscription?: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }; apns?: unknown; rooms?: Record<string, unknown>; text?: unknown; acts?: { busy?: unknown; soon?: unknown }; ask?: Record<string, unknown> } | null;
   // The iPhone app. Its token is kept even before the owner has added the push key, so the
   // phone is told as soon as the key is there.
   const apns = typeof b?.apns === "string" && APNS_TOKEN.test(b.apns) ? b.apns.toLowerCase() : null;
@@ -228,6 +233,10 @@ export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
   const busy = label(b?.acts?.busy);
   const soon = label(b?.acts?.soon);
   if (busy && soon) sub.acts = { busy, soon };
+  // The question and how an answer reads are whole lines (with {name}), so a little longer.
+  const line = (x: unknown) => (typeof x === "string" && x.trim() && x.length <= 100 ? x.replace(/[\u0000-\u001f<>]/g, "").trim() : null);
+  const ask = { text: line(b?.ask?.text), answer: line(b?.ask?.answer), yes: label(b?.ask?.yes), later: label(b?.ask?.later), no: label(b?.ask?.no) };
+  if (ask.text?.includes("{name}") && ask.answer?.includes("{name}") && ask.answer.includes("{answer}") && ask.yes && ask.later && ask.no) sub.ask = ask as AskWords;
   sub.at = Date.now();
   for (const [code, raw] of Object.entries(b?.rooms ?? {})) {
     const f = raw as { seat?: unknown; own?: unknown };
@@ -329,5 +338,121 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
     if (lastSent.size > 50_000) for (const [k, t] of lastSent) if (now - t > QUIET_MS) lastSent.delete(k);
   } catch (err) {
     log("push_notify_failed", { error: String(err) });
+  }
+}
+
+/** A template's {name} and {answer}, filled in (names are taken as they are, never as patterns). */
+function fill(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (all, k: string) => vars[k] ?? all);
+}
+
+/**
+ * One notification to one phone, whichever kind of push address it has. Resolves true when the
+ * phone's push service took it. A phone that no longer has the app is forgotten. Logs the kind
+ * and status code only.
+ */
+function sendTo(sub: Sub, kind: string, apns: { payload: object; collapseId: string; ttl: number }, web: { payload: object; ttl: number }): Promise<boolean> {
+  const gone = () => {
+    load().delete(sub.endpoint);
+    persist();
+  };
+  if (sub.apns) {
+    return sendApns(sub.apns, apns.payload, { collapseId: apns.collapseId, ttl: apns.ttl }).then((r) => {
+      if (r.kind === "ok") return true;
+      if (r.kind === "gone") gone();
+      log("push_failed", { kind, status: r.kind === "gone" ? 410 : r.status || r.reason });
+      return false;
+    });
+  }
+  return webpush
+    .sendNotification({ endpoint: sub.endpoint, keys: sub.keys! }, JSON.stringify(web.payload), { TTL: web.ttl, urgency: "high" })
+    .then(() => true)
+    .catch((err: { statusCode?: number }) => {
+      if (err?.statusCode === 404 || err?.statusCode === 410) gone();
+      log("push_failed", { kind, status: err?.statusCode ?? "error" });
+      return false;
+    });
+}
+
+/** The phones that follow room `code` and that `pick` chooses (by the seat they follow it from). */
+function phonesIn(code: string, pick: (f: Follow, owner: string | undefined) => boolean): Sub[] {
+  const web = pushConfigured();
+  const app = apnsConfigured();
+  if ((!web && !app) || !ROOM.test(code)) return [];
+  const owner = owners.get(code);
+  const out: Sub[] = [];
+  for (const sub of load().values()) {
+    const f = sub.rooms[code];
+    // Each kind of push address needs its own keys on the server.
+    if (!f || (sub.apns ? !app : !web || !sub.keys)) continue;
+    if (pick(f, owner)) out.push(sub);
+  }
+  return out;
+}
+
+/** How long a question's notification may wait for a phone that is off (a question lasts half an hour). */
+const ASK_TTL = 30 * 60;
+
+/**
+ * "Are you free?" (server/ask.ts): `name` (seat `from`) asks the other person of room `code`. A
+ * private room of two: the other phone(s) that follow it. A call card: only its owner (the server
+ * refuses a question from the owner, which would go to everyone who has called the card). The
+ * notification carries the one-time `token` and three answers ("ASK": the iPhone app holds the
+ * buttons and their words; browsers get the words with it). Returns how many phones it went to.
+ * Never throws: a notification problem must not affect anything else.
+ */
+export function notifyAsk(code: string, from: string, name: string, token: string): number {
+  try {
+    const phones = phonesIn(code, (f, owner) => f.seat !== from && (!owner || (f.own && owner === f.seat)));
+    for (const sub of phones) {
+      const w = sub.ask ?? ASK_EN;
+      const body = fill(w.text, { name });
+      void sendTo(
+        sub,
+        "ask",
+        {
+          payload: { aps: { alert: { title: "Simpatico", body }, sound: "default", category: "ASK", "thread-id": `ask-${code}`, "interruption-level": "active" }, url: "/", token },
+          collapseId: `ask-${code}`,
+          ttl: ASK_TTL,
+        },
+        { payload: { title: "Simpatico", body, url: "/", tag: `ask-${code}`, kind: "ask", token, acts: { yes: w.yes, later: w.later, no: w.no } }, ttl: ASK_TTL },
+      );
+    }
+    return phones.length;
+  } catch (err) {
+    log("push_notify_failed", { kind: "ask", error: String(err) });
+    return 0;
+  }
+}
+
+/**
+ * The answer goes back to whoever asked: the phones that follow room `code` from the asker's seat
+ * `from`, in their language ("Ezgi: Yes, call me", `to` being the name the asker knows them by).
+ * "Yes, call me" opens that room (one tap to call); "Not now" arrives quietly, without a sound.
+ * Returns how many phones it went to. Never throws.
+ */
+export function notifyAnswer(code: string, from: string, to: string, reply: "yes" | "later" | "no"): number {
+  try {
+    const phones = phonesIn(code, (f) => f.seat === from);
+    for (const sub of phones) {
+      const w = sub.ask ?? ASK_EN;
+      const body = to ? fill(w.answer, { name: to, answer: w[reply] }) : w[reply];
+      const url = reply === "yes" ? `/r/${code}` : "/";
+      const quiet = reply === "no";
+      void sendTo(
+        sub,
+        "answer",
+        {
+          payload: { aps: { alert: { title: "Simpatico", body }, ...(quiet ? {} : { sound: "default" }), category: "WAIT", "thread-id": `ask-${code}`, "interruption-level": quiet ? "passive" : "active" }, url },
+          collapseId: `ask-${code}`,
+          ttl: ASK_TTL,
+        },
+        { payload: { title: "Simpatico", body, url, tag: `ask-${code}`, ...(quiet ? { silent: true } : {}) }, ttl: ASK_TTL },
+      );
+    }
+    return phones.length;
+  } catch (err) {
+    log("push_notify_failed", { kind: "answer", error: String(err) });
+    return 0;
   }
 }

@@ -135,6 +135,13 @@ export default function Privacy() {
           random seat IDs that have been in each call card&rsquo;s room (no names). Phones that haven&rsquo;t opened Simpatico for 120 days are forgotten. Turn it off any time on the Me page (&ldquo;Tell me when someone&rsquo;s waiting&rdquo;), which deletes the address from our
           server; it is also deleted automatically if your device stops accepting notifications.
         </p>
+        <h3>&ldquo;Are you free?&rdquo;</h3>
+        <p>
+          Instead of ringing someone you share a private room with, you can ask them &ldquo;Are you free?&rdquo;; they answer &ldquo;Yes, call me&rdquo;, &ldquo;In
+          10 minutes&rdquo; or &ldquo;Not now&rdquo;. The question carries only names and the choice: our server keeps your first name, the name you know them by, the
+          room code and their answer, in memory only, and forgets them after 30 minutes or as soon as you are in a call together. Nothing from any conversation is
+          involved. The question and the answer reach the other phone the same way as the notifications above (or, with Simpatico open, as a small card in the app).
+        </p>
         <h3>Free minutes</h3>
         <p>
           To give each phone its free trial and free minutes, your phone makes up a random ID for itself (it says nothing about you) and sends it when you start a

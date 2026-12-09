@@ -28,8 +28,8 @@ export type NativeNotify = {
   register(): Promise<{ granted: boolean; token: string | null }>;
   /** Where things stand, without asking. */
   status(): Promise<{ permission: "granted" | "denied" | "default"; token: string | null }>;
-  /** The words on a ringing call's three answers, in this phone's language. */
-  setLabels(o: { accept: string; soon: string; busy: string }): Promise<unknown>;
+  /** The words on a ringing call's three answers (and on "Are you free?"'s), in this phone's language. */
+  setLabels(o: { accept: string; soon: string; busy: string; askYes?: string; askLater?: string; askNo?: string }): Promise<unknown>;
   /** A notification from the app itself, now (only seen while the app isn't in front). */
   notify(o: { body: string; url: string }): Promise<unknown>;
   /** A notification was tapped (or its Accept): `url` is the page to show, `at` when (ms). */

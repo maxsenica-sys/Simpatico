@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { I18nProvider } from "@/lib/i18n";
 import { CrashGuard } from "./Crash";
 import { IncomingCall } from "./IncomingCall";
+import { AskCard } from "./AskCard";
 import { installErrorReporter } from "@/lib/errors";
 import { captureSource } from "@/lib/source";
 import { installNativeLinks } from "@/lib/native";
@@ -37,6 +38,7 @@ export function LangRoot({ children }: { children: ReactNode }) {
       <I18nProvider code={uiCode(lang)}>
         <CrashGuard>{children}</CrashGuard>
         <IncomingCall />
+        <AskCard />
       </I18nProvider>
     </LangCtx.Provider>
   );

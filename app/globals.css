@@ -788,6 +788,19 @@ p { margin: 0; line-height: 1.5; }
 .pc-facts span { padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); font-size: 0.86rem; color: var(--muted); }
 .pc-note { font-size: 0.84rem; color: var(--muted); max-width: 32ch; margin-top: 2px; }
 .bsheet-actions .pc-remove { color: var(--muted); }
+/* "Are you free?" in a person's sheet: a quieter second way to reach them, under Call */
+.btn.pc-ask { width: 100%; min-height: 50px; font-size: 1.02rem; background: rgba(91, 140, 255, 0.12); border-color: rgba(91, 140, 255, 0.35); color: #cfdcff; margin-top: 4px; }
+.pc-ask-sent { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px; margin-top: 4px; border-radius: 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); }
+.pc-ask-sent > p:first-child { margin: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-weight: 600; font-size: 0.92rem; }
+.pc-ask-sent svg { color: #7ee2a0; flex: none; }
+.pc-ask-sent .pc-note { margin: 0; }
+.pc-ask-notify { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.btn.pc-ask-on { min-height: 44px; padding: 0 22px; }
+.pc-ask-answer { width: 100%; margin: 4px 0 0; padding: 12px 14px; border-radius: 16px; font-weight: 700; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); color: var(--text); overflow-wrap: anywhere; }
+.pc-ask-answer.yes { background: rgba(52, 199, 89, 0.12); border-color: rgba(52, 199, 89, 0.4); color: #a6f0bd; }
+.rp.asked small, .rp.active.asked small { color: #9db7ff; font-weight: 600; }
+.rp.ask-yes small, .rp.active.ask-yes small { color: #7ee2a0; font-weight: 700; }
+.rp.ask-later small, .rp.ask-no small, .rp.active.ask-later small, .rp.active.ask-no small { color: var(--text); font-weight: 600; }
 
 /* With Recent showing, everything tightens so it all fits on one screen */
 .home2.has-recent { gap: 16px; }
@@ -1623,4 +1636,32 @@ button, input, select, textarea { font-family: inherit; }
   .incoming-actions { flex: 1; gap: 5vh; }
 }
 @media (prefers-reduced-motion: reduce) { .avatar.incoming-av { animation: none; } }
+
+/* "Are you free?" while the app is open (components/AskCard.tsx): a small card at the top, under
+   an incoming call's full screen. Three answers: yes across the top, the other two side by side;
+   one row where there is room. */
+.askcard {
+  position: fixed; z-index: 70; top: calc(var(--safe-t) + 10px); left: 50%; transform: translateX(-50%);
+  width: min(calc(100% - 24px), 460px); padding: 14px; border-radius: 22px;
+  background: var(--surface-2); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  display: flex; flex-direction: column; gap: 12px; animation: askcard-in 0.26s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+@keyframes askcard-in { from { opacity: 0; transform: translate(-50%, -16px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.askcard-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.askcard-av { width: 42px; height: 42px; flex: none; border-radius: 50%; display: grid; place-items: center; overflow: hidden; font-weight: 750; font-size: 0.95rem; color: #0b0d10; }
+.askcard-av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.askcard-text { margin: 0; flex: 1; min-width: 0; font-size: 1.04rem; line-height: 1.3; overflow-wrap: anywhere; }
+.askcard-text b { font-weight: 750; }
+.askcard-close { flex: none; }
+.askcard-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.askcard-actions .btn { min-height: 46px; padding: 0 10px; font-size: 0.95rem; line-height: 1.15; text-align: center; }
+.askcard-actions .askcard-yes { grid-column: 1 / -1; }
+.askcard.answer.yes { border-color: rgba(52, 199, 89, 0.45); }
+.askcard.answer.yes .askcard-text { color: #c9f5d6; }
+.btn.askcard-call { width: 100%; min-height: 50px; font-size: 1.04rem; background: #2fb574; color: #fff; }
+@media (min-width: 560px) {
+  .askcard-actions { grid-template-columns: repeat(3, 1fr); }
+  .askcard-actions .askcard-yes { grid-column: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .askcard { animation: none; } }
 .ring-hint { margin-top: 6px; max-width: 320px; }

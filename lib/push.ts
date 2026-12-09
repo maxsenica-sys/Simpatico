@@ -137,9 +137,28 @@ export async function notifyOffer(): Promise<"app" | "card" | null> {
 let acts: { busy: string; soon: string } | null = null;
 export function setPushActs(a: { busy: string; soon: string; accept: string }) {
   acts = { busy: a.busy, soon: a.soon };
+  accept = a.accept;
+  sendLabels();
+}
+
+/**
+ * "Are you free?" in this phone's language: the question ("{name}: Are you free?"), how an
+ * answer reads ("{name}: {answer}") and the three answers. The server words this phone's
+ * notifications with them (a question to me, an answer to my question); the iPhone app also
+ * keeps the three answers for the buttons on a question's notification.
+ */
+export type AskWords = { text: string; answer: string; yes: string; later: string; no: string };
+let askWords: AskWords | null = null;
+let accept = "";
+export function setAskWords(w: AskWords) {
+  askWords = w;
+  sendLabels();
+}
+
+function sendLabels() {
   const n = app();
-  if (!n) return;
-  void n.setLabels({ accept: a.accept, soon: a.soon, busy: a.busy }).catch(() => {});
+  if (!n || !acts) return;
+  void n.setLabels({ accept, soon: acts.soon, busy: acts.busy, askYes: askWords?.yes, askLater: askWords?.later, askNo: askWords?.no }).catch(() => {});
   void refreshPushPermission();
 }
 
@@ -179,7 +198,7 @@ export async function followCards(text: string, opts: { ask: boolean; extra?: st
       await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apns: r.token, rooms, text, acts: acts ?? undefined }),
+        body: JSON.stringify({ apns: r.token, rooms, text, acts: acts ?? undefined, ask: askWords ?? undefined }),
       });
       localStorage.setItem(APP_TOKEN_KEY, r.token);
     } catch {}
@@ -204,17 +223,20 @@ export async function followCards(text: string, opts: { ask: boolean; extra?: st
     await fetch("/api/push/subscribe", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), rooms, text, acts: acts ?? undefined }),
+      body: JSON.stringify({ subscription: sub.toJSON(), rooms, text, acts: acts ?? undefined, ask: askWords ?? undefined }),
     });
   } catch {}
 }
 
-/** The Me page switch. Turning it on asks the phone (from that tap) if it hasn't been asked. */
-export async function setNotify(on: boolean, text: string) {
+/**
+ * The Me page switch. Turning it on asks the phone (from that tap) if it hasn't been asked.
+ * `extra`: rooms to follow as well (the private rooms of people I've asked "Are you free?").
+ */
+export async function setNotify(on: boolean, text: string, extra?: string[]) {
   try {
     localStorage.setItem(OFF_KEY, on ? "on" : "off");
   } catch {}
-  if (on) return followCards(text, { ask: true });
+  if (on) return followCards(text, { ask: true, extra });
   if (!pushSupported()) return;
   const n = app();
   if (n) return unfollowApp(n).catch(() => {});

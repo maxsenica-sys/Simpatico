@@ -255,7 +255,7 @@ export function ProfileScreen() {
   };
 
   return (
-    <main className="screen profile me with-tabs">
+    <main className="screen profile me-tab with-tabs">
       {page ? (
         <SubPage key={page} name={page} title={pageTitle[page]} saved={saved} onBack={back}>
           {body(page)}

@@ -1415,7 +1415,7 @@ html:not([data-splash]) .splash-slogan[data-l="en"] { display: block; }
    (components/ProfileScreen.tsx, components/me/). The whole list fits one screen above the bar at the
    bottom; a row opens its own page, pushed in from the end side. Sizes follow the phone's width (390
    wide is the reference), within limits, and get a little tighter on short phones. */
-.me {
+.me-tab {
   --me-row: clamp(44px, 13.3vw, 56px);
   --me-fs: clamp(14.5px, 4vw, 17px);
   --me-fs-s: clamp(12.5px, 3.4vw, 14.5px);
@@ -1425,10 +1425,10 @@ html:not([data-splash]) .splash-slogan[data-l="en"] { display: block; }
   gap: 0; font-size: var(--me-fs); overflow-x: clip;
   padding: calc(8px + var(--safe-t)) max(var(--me-pad), env(safe-area-inset-right, 0px)) 0 max(var(--me-pad), env(safe-area-inset-left, 0px));
 }
-@media (max-height: 700px) { .me { --me-row: clamp(44px, 12.3vw, 46px); --me-gap: clamp(8px, 2.7vw, 10px); } }
+@media (max-height: 700px) { .me-tab { --me-row: clamp(44px, 12.3vw, 46px); --me-gap: clamp(8px, 2.7vw, 10px); } }
 .me-top, .me-page, .me-page-body { display: flex; flex-direction: column; gap: var(--me-gap); }
-.me .profile-head { min-height: 48px; }
-.me .profile-head h1, .me-bar h1 { margin: 0; font-size: clamp(18px, 5.1vw, 22px); font-weight: 700; line-height: 1.2; text-align: center; }
+.me-tab .profile-head { min-height: 48px; }
+.me-tab .profile-head h1, .me-bar h1 { margin: 0; font-size: clamp(18px, 5.1vw, 22px); font-weight: 700; line-height: 1.2; text-align: center; }
 .me-svg { display: block; flex: none; width: 20px; height: 20px; }
 
 /* Inset cards of rows with hairlines between them (from the label on, under the icons). */
@@ -1465,8 +1465,8 @@ button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05
 .me-idrow .me-lbl small { margin-top: 1px; }
 /* The shortest phones (320x568): a little less air at the top, so every row clears the Call button. */
 @media (max-height: 600px) {
-  .me { padding-top: calc(4px + var(--safe-t)); --me-gap: 7px; }
-  .me .profile-head { min-height: 44px; }
+  .me-tab { padding-top: calc(4px + var(--safe-t)); --me-gap: 7px; }
+  .me-tab .profile-head { min-height: 44px; }
   .me-idrow { min-height: 56px; }
   .avatar.me-idav { width: 40px; height: 40px; }
 }
@@ -1541,16 +1541,16 @@ button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05
 .me-check .me-svg { stroke-width: 2.4; }
 .me-blocked .me-row { cursor: default; }
 /* The cards on the pages, a finger tall throughout. */
-.me .pcard { padding: 14px; gap: 10px; }
-.me .pcard h2 { font-size: var(--me-fs); }
-.me .btn.small, .me .topic, .me .add-row input, .me .move-manual textarea { min-height: 44px; }
-.me .topic { min-width: 44px; }
-.me .chips .chip { min-height: 36px; padding-block: 2px; }
-.me .chip button { position: relative; width: 30px; height: 30px; }
-.me .chip button::after { content: ""; position: absolute; inset: -7px; }
-.me .talks { display: flex; flex-direction: column; gap: 10px; }
-.me .talk-switch { min-height: var(--me-row); padding: 6px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
-.me .talks > p.muted { margin: 0; padding: 0 4px; font-size: var(--me-fs-s); line-height: 1.4; }
+.me-tab .pcard { padding: 14px; gap: 10px; }
+.me-tab .pcard h2 { font-size: var(--me-fs); }
+.me-tab .btn.small, .me-tab .topic, .me-tab .add-row input, .me-tab .move-manual textarea { min-height: 44px; }
+.me-tab .topic { min-width: 44px; }
+.me-tab .chips .chip { min-height: 36px; padding-block: 2px; }
+.me-tab .chip button { position: relative; width: 30px; height: 30px; }
+.me-tab .chip button::after { content: ""; position: absolute; inset: -7px; }
+.me-tab .talks { display: flex; flex-direction: column; gap: 10px; }
+.me-tab .talk-switch { min-height: var(--me-row); padding: 6px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.me-tab .talks > p.muted { margin: 0; padding: 0 4px; font-size: var(--me-fs-s); line-height: 1.4; }
 /* Your profile: the picture (tap to change it), then the fields. */
 .me-photo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 4px; }
 .me-photo .photo-pick { border-radius: 50%; }
@@ -1563,7 +1563,7 @@ button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05
 .me-fields .field input, .me-fields .gender-select { min-height: 46px; background-color: var(--surface-2); }
 /* Menus in right-to-left languages: the arrow at the other end, with room kept for it, so it never
    sits on the words. */
-[dir="rtl"] .me .gender-select { padding-left: 34px; padding-right: 14px; background-position: 12px 50%, 18px 50%; }
+[dir="rtl"] .me-tab .gender-select { padding-left: 34px; padding-right: 14px; background-position: 12px 50%, 18px 50%; }
 
 /* Buttons, fields and menus use the app font too (browsers give them the system font by default). */
 button, input, select, textarea { font-family: inherit; }

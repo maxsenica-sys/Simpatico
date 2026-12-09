@@ -230,155 +230,148 @@ export function SavedTalks() {
   const shown = talks ? (all ? talks : talks.slice(0, 5)) : [];
   const anyDraft = !!talks?.some((x) => x.draft);
   return (
-    <details className="pgroup">
-      <summary>
-        <span>
-          {t("savedTalks")}
-          <small>{talks && talks.length ? `${t("savedTalksSub")} · ${talks.length}` : t("savedTalksSub")}</small>
-        </span>
-      </summary>
-      <div className="pgroup-body" ref={body}>
-        <label className="switch-row talk-switch">
-          <span>{t("keepTalks")}</span>
-          <input
-            type="checkbox"
-            role="switch"
-            className="switch"
-            checked={keep}
-            onChange={(e) => {
-              setKeep(e.target.checked);
-              setKeepTalks(e.target.checked);
-            }}
-          />
-        </label>
-        <p className="muted small">{t("keepTalksHint")}</p>
-        {talks && talks.length === 0 && <p className="talk-empty">{t("noSavedTalks")}</p>}
-        {shown.length > 0 && (
-          <ul className="talk-list">
-            {shown.map((x) => (
-              <li
-                key={x.id}
-                className={`talk-item ${swiped === x.id ? "open" : ""}`}
-                onPointerDown={(e) => onSwipeDown(e, x)}
-                onPointerMove={onSwipeMove}
-                onPointerUp={(e) => onSwipeEnd(e)}
-                onPointerCancel={(e) => onSwipeEnd(e, true)}
+    // Its own page of the Me tab (Me > Saved conversations), which gives it its title.
+    <div className="talks" ref={body}>
+      <label className="switch-row talk-switch">
+        <span>{t("keepTalks")}</span>
+        <input
+          type="checkbox"
+          role="switch"
+          className="switch"
+          checked={keep}
+          onChange={(e) => {
+            setKeep(e.target.checked);
+            setKeepTalks(e.target.checked);
+          }}
+        />
+      </label>
+      <p className="muted small">{t("keepTalksHint")}</p>
+      {talks && talks.length === 0 && <p className="talk-empty">{t("noSavedTalks")}</p>}
+      {shown.length > 0 && (
+        <ul className="talk-list">
+          {shown.map((x) => (
+            <li
+              key={x.id}
+              className={`talk-item ${swiped === x.id ? "open" : ""}`}
+              onPointerDown={(e) => onSwipeDown(e, x)}
+              onPointerMove={onSwipeMove}
+              onPointerUp={(e) => onSwipeEnd(e)}
+              onPointerCancel={(e) => onSwipeEnd(e, true)}
+            >
+              {/* Behind the row, seen only while it is slid aside (out of reach of the keyboard and screen readers until then). */}
+              <button
+                className="talk-del"
+                aria-label={`${t("talkDelete")}: ${titleOf(t, x)}`}
+                onClick={(e) => {
+                  if (Date.now() < noClickUntil.current) return;
+                  const li = e.currentTarget.closest<HTMLElement>(".talk-item");
+                  if (li) slideAway(li, x);
+                }}
               >
-                {/* Behind the row, seen only while it is slid aside (out of reach of the keyboard and screen readers until then). */}
-                <button
-                  className="talk-del"
-                  aria-label={`${t("talkDelete")}: ${titleOf(t, x)}`}
-                  onClick={(e) => {
-                    if (Date.now() < noClickUntil.current) return;
-                    const li = e.currentTarget.closest<HTMLElement>(".talk-item");
-                    if (li) slideAway(li, x);
-                  }}
-                >
-                  <span className="talk-del-in">
-                    <TrashIcon />
-                    <span>{t("talkDelete")}</span>
+                <span className="talk-del-in">
+                  <TrashIcon />
+                  <span>{t("talkDelete")}</span>
+                </span>
+              </button>
+              <button
+                className={`talk-row ${x.draft ? "draft" : ""}`}
+                onClick={(e) => {
+                  if (Date.now() < noClickUntil.current) return;
+                  // A tap on a row that stands open (or while another does) only closes it.
+                  if (swiped) return setSwiped(null);
+                  opener.current = e.currentTarget;
+                  setOpen(x);
+                }}
+              >
+                <span className={`talk-kind ${x.kind}`} aria-hidden="true">
+                  <KindIcon kind={x.kind} />
+                </span>
+                <span className="talk-main">
+                  <b dir="auto">{titleOf(t, x)}</b>
+                  <span className="talk-facts">
+                    <span>{whenOf(x)}</span>
+                    {x.with.length > 0 && <span>{kindName(t, x.kind)}</span>}
+                    <span>{lengthOf(t, x)}</span>
+                    <span>{t("talkLines", { n: String(x.lines.length) })}</span>
                   </span>
-                </button>
-                <button
-                  className={`talk-row ${x.draft ? "draft" : ""}`}
-                  onClick={(e) => {
-                    if (Date.now() < noClickUntil.current) return;
-                    // A tap on a row that stands open (or while another does) only closes it.
-                    if (swiped) return setSwiped(null);
-                    opener.current = e.currentTarget;
-                    setOpen(x);
-                  }}
-                >
-                  <span className={`talk-kind ${x.kind}`} aria-hidden="true">
-                    <KindIcon kind={x.kind} />
-                  </span>
-                  <span className="talk-main">
-                    <b dir="auto">{titleOf(t, x)}</b>
-                    <span className="talk-facts">
-                      <span>{whenOf(x)}</span>
-                      {x.with.length > 0 && <span>{kindName(t, x.kind)}</span>}
-                      <span>{lengthOf(t, x)}</span>
-                      <span>{t("talkLines", { n: String(x.lines.length) })}</span>
-                    </span>
-                    {x.draft && <span className="talk-goes">{goesOf(t, x)}</span>}
-                  </span>
-                  <span className="talk-chev" aria-hidden="true">
-                    ›
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {talks && talks.length > 5 && !all && (
-          <button className="btn talk-more" onClick={() => setAll(true)}>
-            {t("talkShowAll", { n: String(talks.length) })}
-          </button>
-        )}
-        {anyDraft && <p className="muted small">{t("talkNotKeptHelp", { n: String(RECOVERY_DAYS) })}</p>}
-        {talks && talks.length > 0 && (
-          // Two steps, here on the page: the first tap only asks.
-          askAll ? (
-            <div className="talk-confirm" role="group" aria-label={t("talkDeleteAll")}>
-              <p>{t("talkDeleteAllAsk")}</p>
-              <div className="talk-confirm-actions">
-                <button className="btn" autoFocus onClick={() => setAskAll(false)}>
-                  {t("cancel")}
-                </button>
-                <button
-                  className="btn danger"
-                  onClick={() => {
-                    setAskAll(false);
-                    // Everything goes, a conversation still on offer under Undo included.
-                    if (goneTimer.current) clearTimeout(goneTimer.current);
-                    goneTimer.current = null;
-                    goneNow.current = null;
-                    setGone(null);
-                    void clearTalks().then(refresh);
-                  }}
-                >
-                  {t("talkDeleteForGood")}
-                </button>
-              </div>
+                  {x.draft && <span className="talk-goes">{goesOf(t, x)}</span>}
+                </span>
+                <span className="talk-chev" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {talks && talks.length > 5 && !all && (
+        <button className="btn talk-more" onClick={() => setAll(true)}>
+          {t("talkShowAll", { n: String(talks.length) })}
+        </button>
+      )}
+      {anyDraft && <p className="muted small">{t("talkNotKeptHelp", { n: String(RECOVERY_DAYS) })}</p>}
+      {talks && talks.length > 0 && (
+        // Two steps, here on the page: the first tap only asks.
+        askAll ? (
+          <div className="talk-confirm" role="group" aria-label={t("talkDeleteAll")}>
+            <p>{t("talkDeleteAllAsk")}</p>
+            <div className="talk-confirm-actions">
+              <button className="btn" autoFocus onClick={() => setAskAll(false)}>
+                {t("cancel")}
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  setAskAll(false);
+                  // Everything goes, a conversation still on offer under Undo included.
+                  if (goneTimer.current) clearTimeout(goneTimer.current);
+                  goneTimer.current = null;
+                  goneNow.current = null;
+                  setGone(null);
+                  void clearTalks().then(refresh);
+                }}
+              >
+                {t("talkDeleteForGood")}
+              </button>
             </div>
-          ) : (
-            <button className="btn talk-more talk-clear" onClick={() => setAskAll(true)}>
-              {t("talkDeleteAll")}
-            </button>
-          )
+          </div>
+        ) : (
+          <button className="btn talk-more talk-clear" onClick={() => setAskAll(true)}>
+            {t("talkDeleteAll")}
+          </button>
+        )
+      )}
+      <p className="muted small">
+        {t("savedStorageNote")}
+        {native ? ` ${t("savedFilesNote")}` : ""}
+      </p>
+      {open &&
+        createPortal(
+          <TalkSheet
+            talk={open}
+            onClose={() => close()}
+            onKept={() => void refresh()}
+            onDelete={() => {
+              const id = open.id;
+              void deleteTalk(id)
+                .then(refresh)
+                .then(() => close(true));
+            }}
+          />,
+          document.body,
         )}
-        <p className="muted small">
-          {t("savedStorageNote")}
-          {native ? ` ${t("savedFilesNote")}` : ""}
-        </p>
-        {open &&
-          createPortal(
-            <TalkSheet
-              talk={open}
-              onClose={() => close()}
-              onKept={() => void refresh()}
-              onDelete={() => {
-                const id = open.id;
-                void deleteTalk(id)
-                  .then(refresh)
-                  .then(() => close(true));
-              }}
-            />,
-            document.body,
-          )}
-        {/* Above the bar at the bottom of the screen, and on the page itself so it stays when this group is folded. */}
-        {gone &&
-          createPortal(
-            <div className="undo-bar">
-              <div className="undo-bar-in" role="status">
-                <span>{t("talkDeleted")}</span>
-                <button onClick={undo}>{t("undo")}</button>
-              </div>
-            </div>,
-            document.body,
-          )}
-      </div>
-    </details>
+      {/* Above the bar at the bottom of the screen, on top of everything else on the page. */}
+      {gone &&
+        createPortal(
+          <div className="undo-bar">
+            <div className="undo-bar-in" role="status">
+              <span>{t("talkDeleted")}</span>
+              <button onClick={undo}>{t("undo")}</button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
   );
 }
 

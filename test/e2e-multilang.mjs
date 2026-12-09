@@ -28,6 +28,7 @@ const caps = (p) => p.$$eval(".cap", (els) => els.map((e) => e.textContent.trim(
 try {
   step("Ayşe turns on \"Detect my language automatically\" on the Me page");
   await ayse.goto(BASE + "/profile");
+  await ayse.locator('[data-open="speak"]').click();
   const sw = ayse.getByRole("switch", { name: "Dilimi otomatik algıla" });
   if (await sw.isChecked()) throw new Error("detection should be off by default");
   await sw.check();

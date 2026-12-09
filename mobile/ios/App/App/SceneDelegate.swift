@@ -15,6 +15,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window?.makeKeyAndVisible()
 
         SceneDelegateProxy.shared.scene(scene, willConnectTo: session, options: connectionOptions)
+        // Started by a tap on a Simpatico call in the Phone app's Recents (PhoneCalls.swift): call back.
+        for activity in connectionOptions.userActivities { _ = PhoneCalls.shared.open(activity) }
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -22,6 +24,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        // A Simpatico call in the Phone app's Recents was tapped (PhoneCalls.swift): call back.
+        if PhoneCalls.shared.open(userActivity) { return }
         SceneDelegateProxy.shared.scene(scene, continue: userActivity)
     }
 }

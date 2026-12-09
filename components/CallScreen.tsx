@@ -22,6 +22,7 @@ import { MAX_WORDS, loadProfile, myCallCode, saveProfile } from "@/lib/profile";
 import { followCards, noteWhenHidden, notifyEnabled, pushPermission } from "@/lib/push";
 import { loadRecent, noteCall, notePair, notePhoto, noteTime } from "@/lib/recent";
 import { myKey, pairCode } from "@/lib/pair";
+import { usePhoneCall } from "@/lib/phoneCalls";
 import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
 import { OwnWords } from "./OwnWords";
@@ -33,6 +34,9 @@ const NO_VIDEO_GRACE_MS = 4000;
 export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController; shareUrl: string; onRejoin: () => void }) {
   const t = useT();
   const s = useSyncExternalStore(call.subscribe, call.getState, call.getState);
+  // Phone app calls (lib/phoneCalls.ts, an experiment): the phone's own call system knows this
+  // call while it lasts. Does nothing unless the owner turned it on in the iPhone app.
+  usePhoneCall(call);
   // Someone joined (first connection) or left: chime, buzz, and say so in the tab title when
   // the page is in the background, so a phone left on the table tells you the call started.
   const announced = useRef(new Set<string>());

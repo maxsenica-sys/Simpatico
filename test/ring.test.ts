@@ -1,6 +1,6 @@
 // Ringing: a call waiting alone, the other phone reached once, quick answers by token.
 import assert from "node:assert/strict";
-import { resetRingsForTests, ringEnd, ringIn, ringSeen, ringStart, roomOfToken } from "../server/ring";
+import { resetRingsForTests, ringEnd, ringFrom, ringIn, ringSeen, ringStart, roomOfToken } from "../server/ring";
 
 resetRingsForTests();
 const t0 = 1_000_000;
@@ -31,6 +31,8 @@ assert.equal(roomOfToken(c.token), null);
 
 // Answered by joining.
 const d = ringStart("dddddddddd", "seat-max-1", t0);
+assert.equal(ringFrom("dddddddddd"), "seat-max-1", "who is calling");
 ringEnd("dddddddddd");
 assert.equal(roomOfToken(d.token), null);
+assert.equal(ringFrom("dddddddddd"), null);
 console.log("ring: ok");

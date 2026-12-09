@@ -90,6 +90,66 @@ Two things are needed once:
    file (once only) and note its Key ID. Then, on a phone unlocked with the owner's code:
    Me page › **iPhone notifications key** › enter the Key ID, choose the file, save.
 
+## Phone app calls (iPhone, an experiment, off by default)
+
+**What it does.** With it on, Simpatico calls are told to iOS's own call system (CallKit):
+
+- they are listed in the Phone app's **Recents** (incoming, outgoing, missed), with the
+  person's name and "Simpatico" beneath; tapping one opens the app on the room that calls that
+  person back (your private room with them, or their call card), as "Call again" does;
+- a call to this phone **rings full screen**, also when the app is closed or the phone is locked:
+  the server sends a VoIP push instead of the ringing notification. Accept opens the app and
+  joins the call; Decline tells the caller "can't talk"; it stops ringing when the caller hangs
+  up or the call is answered elsewhere, and after a minute it is listed as missed;
+- End and Mute on the phone's call screen end and mute the call in the app.
+
+Code: `ios/App/App/PhoneCalls.swift` (CallKit, PushKit, the `SimpaticoCalls` plugin),
+`lib/phoneCalls.ts` (the web side; one hook each in `CallScreen`, `IncomingCall`, `JoinScreen`),
+`components/PhoneCallsSwitch.tsx` (the switch), `server/push.ts` (`/api/push/voip`, the VoIP
+ring and "stop ringing" pushes), `server/apns.ts` (push type `voip`, topic `app.simpatico.voip`).
+
+**Who gets it.** Only the owner's phone (unlocked with the owner's code): the switch is shown
+only there, and the server accepts a VoIP token only from the owner's phone. Nothing changes for
+anyone else, and nothing changes on the owner's phone until the switch is turned on. It is not
+offered in mainland China (Apple does not allow CallKit there). It needs the push key above, and
+notifications allowed in the app.
+
+**The risk.** The call's sound runs in the web view; CallKit also takes over the app's audio
+session when a call is answered or started. Apple's engineers say the two weren't designed to
+work together, and the typical symptom is a call that connects with no sound, or a microphone
+that stops. The native code keeps the audio settings the app always uses, never activates or
+deactivates the session itself, switches the web view's microphone back on when CallKit takes the
+session over, and, if it stays off, lets go of CallKit for that call (the Recents entry stays and
+the call carries on in the app as it does with the switch off). Whether that is enough can only be
+found out on a real phone.
+
+**Turn it on.** The switch sits with the owner's tools (*Phone app calls (experiment)*). Turning
+it on registers for VoIP pushes and gives the server the VoIP token.
+
+**What to test** (a second phone or a browser as the other person):
+
+1. Turn it on. Close the app (swipe it away). Call this phone: it rings full screen with the
+   caller's name.
+2. Lock the phone and call again: the lock screen rings. Accept: unlock if asked; the app opens
+   and joins the call. Check you hear them and they hear you, for a few minutes, also after
+   locking the phone and switching apps.
+3. Call from this phone to someone in Recent: the call shows the phone's green call indicator.
+   Again check sound both ways, mute from the lock screen, and End from the phone's call screen.
+4. Phone app › Recents: the calls are there, named, with "Simpatico" beneath; a missed one (call
+   this phone and don't answer for a minute) is red. Tap one: the app opens on that person's room.
+5. Decline a call: the caller sees "can't talk". Let the caller hang up while it rings: it stops.
+
+**Turn it off** with the same switch (or if a call has no sound). The app stops registering for
+VoIP pushes and the server forgets the token, so calls ring as notifications again, exactly as
+before. Entries already in Recents stay until deleted there.
+
+**Roll back completely:** turn the switch off on the phone first (so the server forgets the VoIP
+token), then revert the commit, deploy the site and ship a new build. A reverted server sends no
+VoIP pushes at all (it ignores the stored token), so deploying the reverted site first is always
+safe; a reverted app on a phone whose token the new server still has would be sent pushes it
+can't show, which is why the switch goes off first (or turn notifications off and on again on the
+Me page, which also makes the server forget the VoIP token).
+
 ## Store review notes
 
 - Apple rejects apps that are only a website in a frame (guideline 4.2). This one adds the

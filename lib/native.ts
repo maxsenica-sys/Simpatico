@@ -13,6 +13,7 @@ type Plugins = {
   Share?: { share(o: { url?: string; title?: string; text?: string }): Promise<unknown> };
   VoiceFocus?: { showMicModes(): Promise<{ shown: boolean }>; status(): Promise<{ mode: string; available: boolean }> };
   SimpaticoNotify?: NativeNotify;
+  SimpaticoCalls?: NativeCalls;
   Filesystem?: {
     writeFile(o: { path: string; data: string; directory: string; encoding: string; recursive?: boolean }): Promise<unknown>;
     deleteFile(o: { path: string; directory: string }): Promise<unknown>;
@@ -35,6 +36,28 @@ export type NativeNotify = {
   /** A notification was tapped (or its Accept): `url` is the page to show, `at` when (ms). */
   addListener(event: "open", cb: (e: { url: string; at?: number }) => void): Promise<unknown>;
 };
+
+/**
+ * iPhone app only: "Phone app calls", the owner's experiment (mobile/ios/App/App/PhoneCalls.swift,
+ * lib/phoneCalls.ts). Calls are told to the phone's own call system, so they show in the Phone
+ * app's Recents and ring full screen. `id` is the call's room code; `handle` the room that calls
+ * the person back.
+ */
+export type NativeCalls = {
+  status(): Promise<{ available: boolean; on: boolean; token: string | null }>;
+  setOn(o: { on: boolean }): Promise<{ available: boolean; on: boolean; token: string | null }>;
+  outgoing(o: { id: string; name: string; handle: string; video: boolean }): Promise<unknown>;
+  incoming(o: { id: string; name: string; handle: string; video: boolean }): Promise<unknown>;
+  connected(o: { id: string; name?: string; handle?: string }): Promise<unknown>;
+  muted(o: { id: string; muted: boolean }): Promise<unknown>;
+  end(o: { id: string; reason: "local" | "remote" | "answeredElsewhere" | "declinedElsewhere" | "unanswered" | "failed" }): Promise<unknown>;
+  addListener(event: "answer" | "end" | "mute" | "open" | "ringing" | "ended" | "released" | "audio" | "token", cb: (e: { id?: string; muted?: boolean; declined?: boolean; at?: number; active?: boolean; token?: string | null }) => void): unknown;
+};
+
+/** The iPhone app's phone-call bridge, or null anywhere else (browsers, Android, an older app). */
+export function nativeCalls(): NativeCalls | null {
+  return plugins()?.SimpaticoCalls ?? null;
+}
 
 function plugins(): Plugins | null {
   const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: Plugins } }).Capacitor;

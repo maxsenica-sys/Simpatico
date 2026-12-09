@@ -37,6 +37,11 @@ export function ringEnd(code: string) {
   drop(code);
 }
 
+/** Who is calling in this room (their seat), whether or not they are still there. */
+export function ringFrom(code: string): string | null {
+  return rings.get(code)?.from ?? null;
+}
+
 /** The ring in this room, if the caller (`alone`: the only seat there now) is still waiting. */
 export function ringIn(code: string, alone: string | null, now = Date.now()): Ring | null {
   const r = rings.get(code);

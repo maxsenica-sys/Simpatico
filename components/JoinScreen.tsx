@@ -10,6 +10,7 @@ import type { Gender } from "@/shared/protocol";
 import { LanguageLine } from "./LanguageLine";
 import { Logo } from "./Logo";
 import { initials } from "./ProfileScreen";
+import { joinsFromPhone } from "@/lib/phoneCalls";
 
 const NAME_KEY = "talk.name";
 const GENDER_KEY = "talk.gender";
@@ -108,6 +109,13 @@ export function JoinScreen({
       gender: gender === "x" ? undefined : gender,
     });
   };
+
+  // Phone app calls (lib/phoneCalls.ts): Accept was pressed on the phone's own call screen, so
+  // join as soon as the camera and microphone are ready (name and gender already known).
+  useEffect(() => {
+    if (stream?.getAudioTracks().length && !editing && joinsFromPhone()) join(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stream, editing]);
 
   return (
     <main className="screen join">

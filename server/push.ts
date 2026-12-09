@@ -6,6 +6,7 @@ import webpush from "web-push";
 import { apnsConfigured, sendApns } from "./apns";
 import { log } from "./log";
 import { dataFile } from "./store";
+import { isOwner } from "./usage";
 
 /**
  * "Tell me when someone's waiting": Web Push for call cards (personal links) only.
@@ -25,16 +26,30 @@ import { dataFile } from "./store";
  * else is the same: the same cards, the same rules about who is told. One difference: that
  * service has no end-to-end encryption for an ordinary notification, so the short message
  * travels encrypted to the service, which can read it while delivering it (the privacy page says so).
+ *
+ * "Phone app calls" (an experiment, the owner's phone only, off unless turned on there): the app
+ * also registers a VoIP push token, kept as "voip:<token>" beside that phone's "apns:" entry. A
+ * call ringing for that phone then goes as a VoIP push (the app shows the phone's own full-screen
+ * call screen and the call lands in the Phone app's Recents) instead of the ringing notification,
+ * and a second VoIP push stops it when the ring ends. It carries what the ringing notification
+ * carries: the room, the caller's name and the one-time answer token. Nothing else changes, and
+ * any phone without a VoIP token gets exactly what it got before.
  */
 
 type Follow = { seat: string; own: boolean };
 type Sub = {
-  /** The Web Push address, or "apns:<device token>" for the iPhone app. */
+  /**
+   * The Web Push address, or "apns:<device token>" for the iPhone app, or "voip:<token>" for the
+   * iPhone app's call screen (the owner's "Phone app calls" experiment, see below).
+   */
   endpoint: string;
   /** Web Push only. */
   keys?: { p256dh: string; auth: string };
   /** The iPhone app only: its device token (lower-case hex). */
   apns?: string;
+  /** "voip:" entries only: the app's VoIP push token, and the "apns:" entry (same phone) it rings for. */
+  voip?: string;
+  of?: string;
   rooms: Record<string, Follow>;
   text: string;
   /** The words on the notification's two quick-answer buttons, in this phone's language. */
@@ -257,8 +272,83 @@ export async function pushSubscribe(req: IncomingMessage, res: ServerResponse) {
 export async function pushUnsubscribe(req: IncomingMessage, res: ServerResponse) {
   const b = (await readBody(req)) as { endpoint?: unknown; apns?: unknown } | null;
   const key = typeof b?.apns === "string" ? `apns:${b.apns.toLowerCase()}` : b?.endpoint;
-  if (typeof key === "string" && load().delete(key)) persist();
+  if (typeof key === "string" && load().delete(key)) {
+    // Its call screen rings only for the cards that phone follows: nothing left to ring for.
+    for (const s of load().values()) if (s.voip && s.of === key) load().delete(s.endpoint);
+    persist();
+  }
   return json(res, 200, { ok: true });
+}
+
+/**
+ * POST /api/push/voip { device, apns, token, on } — "Phone app calls" (the owner's experiment):
+ * the iPhone app's VoIP push token, for the phone whose notification token is `apns`. Only the
+ * owner's phone may turn it on; `on: false` forgets the token (whoever has it may do that).
+ */
+export async function pushVoip(req: IncomingMessage, res: ServerResponse) {
+  if (limited(req)) return json(res, 429, { error: "slow-down" });
+  const b = (await readBody(req, 2048)) as { device?: unknown; apns?: unknown; token?: unknown; on?: unknown } | null;
+  const token = typeof b?.token === "string" && APNS_TOKEN.test(b.token) ? b.token.toLowerCase() : null;
+  if (!token) return json(res, 400, { error: "bad-request" });
+  const all = load();
+  const key = `voip:${token}`;
+  if (b?.on !== true) {
+    if (all.delete(key)) persist();
+    return json(res, 200, { ok: true, on: false });
+  }
+  if (!isOwner(b.device)) return json(res, 403, { error: "not-owner" });
+  const apns = typeof b.apns === "string" && APNS_TOKEN.test(b.apns) ? b.apns.toLowerCase() : null;
+  if (!apns) return json(res, 400, { error: "bad-request" });
+  const of = `apns:${apns}`;
+  // One call screen per phone: a token the phone has since replaced is no use.
+  for (const s of all.values()) if (s.voip && s.of === of && s.endpoint !== key) all.delete(s.endpoint);
+  if (!all.has(key) && all.size >= MAX_SUBS) return json(res, 503, { error: "busy" });
+  all.set(key, { endpoint: key, voip: token, of, rooms: {}, text: "", at: Date.now() });
+  persist();
+  // `linked`: that phone's notifications are registered, so it will ring for the cards it follows.
+  return json(res, 200, { ok: true, on: true, linked: all.has(of) });
+}
+
+/** The VoIP entry that rings for this "apns:" entry, if the owner turned that on for it. */
+function voipFor(endpoint: string): Sub | null {
+  for (const s of load().values()) if (s.voip && s.of === endpoint) return s;
+  return null;
+}
+
+/** Rooms whose ring went to a phone as a VoIP push: VoIP entry -> that phone's seat in the room. */
+const voipRung = new Map<string, Map<string, string>>();
+
+/**
+ * The ring in `code` is over: someone answered (`joinerSeat` joined), or the caller left. Each
+ * phone it rang full screen is told to stop ringing, except the one that answered. A phone that
+ * isn't told keeps ringing until its own time runs out.
+ */
+export function notifyRingEnded(code: string, why: "answered" | "left", joinerSeat?: string) {
+  try {
+    const rung = voipRung.get(code);
+    if (!rung) return;
+    voipRung.delete(code);
+    for (const [endpoint, seat] of rung) {
+      if (why === "answered" && seat === joinerSeat) continue;
+      const v = load().get(endpoint);
+      if (!v?.voip) continue;
+      void sendApns(v.voip, { kind: "end", room: code, reason: why }, { voip: true, ttl: 30 }).then((r) => {
+        if (r.kind === "gone") {
+          load().delete(endpoint);
+          persist();
+        }
+        log(r.kind === "ok" ? "voip_end_sent" : "voip_end_failed", { room: code, ...(r.kind === "failed" ? { status: r.status || r.reason } : {}) });
+      });
+    }
+  } catch (err) {
+    log("voip_end_error", { error: String(err) });
+  }
+}
+
+/** That phone answered the ring itself (Decline on its call screen): it needs no "stop ringing". */
+export function voipAnswered(code: string, token: unknown) {
+  if (typeof token !== "string" || !APNS_TOKEN.test(token)) return;
+  voipRung.get(code)?.delete(`voip:${token.toLowerCase()}`);
 }
 
 /**
@@ -285,7 +375,13 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
       // A private room of two (no owner): the other person is told.
       if (owner && !isOwner && !ownerOpened) continue;
       const key = `${sub.endpoint}|${code}`;
-      if (now - (lastSent.get(key) ?? 0) < QUIET_MS) continue;
+      // "Phone app calls" (the owner's experiment): this phone rings full screen instead. Every
+      // new ring is sent (a phone call rings each time it's made), but each ring only once.
+      const voip = ring && sub.apns ? voipFor(sub.endpoint) : null;
+      if (voip) {
+        if (lastSent.get(`${voip.endpoint}|${ring!.token}`)) continue;
+        lastSent.set(`${voip.endpoint}|${ring!.token}`, now);
+      } else if (now - (lastSent.get(key) ?? 0) < QUIET_MS) continue;
       lastSent.set(key, now);
       const body = sub.text.replace(/\{name\}/g, name);
       if (sub.apns) {
@@ -296,18 +392,42 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
           url: `/r/${code}`,
           ...(ring ? { token: ring.token } : {}),
         };
-        void sendApns(sub.apns, payload, { collapseId: `wait-${code}`, ttl: 120 }).then((r) => {
+        const alert = () =>
+          void sendApns(sub.apns!, payload, { collapseId: `wait-${code}`, ttl: 120 }).then((r) => {
+            if (r.kind === "ok") {
+              log("push_sent", { room: code });
+              ring?.onSent();
+              return;
+            }
+            // Gone: the app was removed from that phone.
+            if (r.kind === "gone") {
+              load().delete(sub.endpoint);
+              persist();
+            }
+            log("push_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
+          });
+        if (!voip || !ring) {
+          alert();
+          continue;
+        }
+        // The phone's own call screen, for half a minute (a ring nobody can answer is no use later).
+        // If it can't be sent, the ringing notification goes instead, as for everyone else.
+        const rung = voipRung.get(code) ?? new Map<string, string>();
+        rung.set(voip.endpoint, f.seat);
+        voipRung.set(code, rung);
+        void sendApns(voip.voip!, { kind: "ring", room: code, name, token: ring.token, video: true }, { voip: true, ttl: 30 }).then((r) => {
           if (r.kind === "ok") {
-            log("push_sent", { room: code });
-            ring?.onSent();
+            log("voip_sent", { room: code });
+            ring.onSent();
             return;
           }
-          // Gone: the app was removed from that phone.
+          rung.delete(voip.endpoint);
           if (r.kind === "gone") {
-            load().delete(sub.endpoint);
+            load().delete(voip.endpoint);
             persist();
           }
-          log("push_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
+          log("voip_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
+          alert();
         });
         continue;
       }

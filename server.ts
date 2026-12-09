@@ -9,10 +9,10 @@ import { clientError, dashboard, feedback, source } from "./server/admin";
 import { getIceServers } from "./server/ice";
 import { startPhrasebookSchedule } from "./server/phrasebook";
 import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
-import { cardOwner, limited, noteSeat, notifyWaiting, wasSeated, pushKey, pushSubscribe, pushUnsubscribe, readBody } from "./server/push";
+import { cardOwner, limited, noteSeat, notifyRingEnded, notifyWaiting, voipAnswered, wasSeated, pushKey, pushSubscribe, pushUnsubscribe, pushVoip, readBody } from "./server/push";
 import { apnsConfigured, setApnsKey } from "./server/apns";
 import { getRoom } from "./server/rooms";
-import { ringEnd, ringIn, ringSeen, ringStart, roomOfToken, type RingState } from "./server/ring";
+import { ringEnd, ringFrom, ringIn, ringSeen, ringStart, roomOfToken, type RingState } from "./server/ring";
 import { saveUpload, serveMedia } from "./server/media";
 import { InPersonSession } from "./server/inperson";
 import type { InPersonClientMsg } from "./shared/protocol";
@@ -70,6 +70,7 @@ const server = createServer((req, res) => {
   if (path === "/api/waiting" && req.method === "GET") return presence(typeof url.query.codes === "string" ? url.query.codes : "", res);
   if (path === "/api/push/subscribe" && req.method === "POST") return void pushSubscribe(req, res);
   if (path === "/api/push/unsubscribe" && req.method === "POST") return void pushUnsubscribe(req, res);
+  if (path === "/api/push/voip" && req.method === "POST") return void pushVoip(req, res);
   if (path === "/api/usage" && req.method === "GET") {
     const id = url.query.device;
     if (!validDevice(id)) return json(res, 400, { error: "bad-request" });
@@ -245,7 +246,7 @@ wss.on("connection", (ws, req) => {
         const present = new Set([...room.peers.values()].filter((p) => p.ws).map((p) => p.id));
         // Alone here: this is a call ringing. Someone was already here: the ring is answered.
         const code = room.code;
-        const ring = present.size === 1 ? ringStart(code, peer.id) : (ringEnd(code), null);
+        const ring = present.size === 1 ? ringStart(code, peer.id) : (endRing(code, "answered", peer.id), null);
         notifyWaiting(code, peer.name, peer.id, present, ring ? { token: ring.token, onSent: () => tellCaller(code, "seen") } : undefined);
       }
       log("peer_joined", { room: room.code, kind: room.kind, peer: peer.label, fresh: result.fresh, speaks: lang.speaks, reads: lang.reads, auto: !!lang.auto, known: lang.known?.length ?? 0, inRoom: peer.inRoom, others: rest.length });
@@ -289,12 +290,18 @@ wss.on("connection", (ws, req) => {
       }
       case "leave":
         removePeer(room, peer, "left");
+        callerGone(room.code, peer.id);
         break;
     }
   });
 
   ws.on("close", () => {
-    if (room && peer) disconnect(room, peer, ws);
+    if (!room || !peer) return;
+    disconnect(room, peer, ws);
+    // The caller's connection dropped while ringing: if they haven't come back in a few seconds,
+    // they've hung up (the app was closed, the phone went offline).
+    const code = room.code, id = peer.id;
+    if (ringFrom(code) === id) setTimeout(() => !getRoom(code)?.peers.get(id)?.ws && callerGone(code, id), 5_000).unref();
   });
 });
 
@@ -321,10 +328,27 @@ async function leaveBeacon(req: import("node:http").IncomingMessage, res: import
   if (typeof b?.room === "string" && typeof b.peerId === "string" && /^[\w-]{8,64}$/.test(b.peerId)) {
     const room = getRoom(b.room);
     const peer = room?.peers.get(b.peerId);
-    if (room && peer) removePeer(room, peer, "left");
+    if (room && peer) {
+      removePeer(room, peer, "left");
+      callerGone(room.code, peer.id);
+    }
   }
   res.writeHead(204);
   res.end();
+}
+
+/** Nothing rings in this room any more (answered: `seat` joined). Phones ringing full screen stop. */
+function endRing(code: string, why: "answered" | "left", seat?: string) {
+  ringEnd(code);
+  notifyRingEnded(code, why, seat);
+}
+
+/**
+ * `seat` left room `code`: if they were the one calling, phones ringing full screen stop. (The
+ * ring itself is left as it was: it ends by itself once the caller is gone, as it always has.)
+ */
+function callerGone(code: string, seat: string) {
+  if (ringFrom(code) === seat) notifyRingEnded(code, "left");
 }
 
 /**
@@ -421,7 +445,7 @@ function tellCaller(code: string, state: RingState) {
  * a seat that has really been there). From a notification's buttons: the one-time token it carried.
  */
 async function ringReply(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
-  const b = (await readBody(req, 2048)) as { room?: unknown; seat?: unknown; token?: unknown; reply?: unknown } | null;
+  const b = (await readBody(req, 2048)) as { room?: unknown; seat?: unknown; token?: unknown; reply?: unknown; voip?: unknown } | null;
   const reply = b?.reply === "busy" || b?.reply === "soon" ? b.reply : null;
   let code: string | null = null;
   if (typeof b?.token === "string" && b.token.length < 64) code = roomOfToken(b.token);
@@ -431,6 +455,8 @@ async function ringReply(req: import("node:http").IncomingMessage, res: import("
     if (ring && mayAnswer(b.room, ring.from, b.seat)) code = b.room;
   }
   if (!reply || !code) return json(res, 200, { ok: false });
+  // From the iPhone app's own call screen (Decline): that phone has stopped ringing already.
+  voipAnswered(code, b?.voip);
   tellCaller(code, reply);
   return json(res, 200, { ok: true });
 }

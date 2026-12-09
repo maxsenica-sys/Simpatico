@@ -425,6 +425,8 @@
   "pushKeyReplace": "Replace key",
   "pushKeySaved": "Saved. Apple accepted the key.",
   "pushKeySavedUntried": "Saved. Apple couldn't be reached to check it.",
+  "phoneCallsTitle": "Phone app calls (experiment)",
+  "phoneCallsHint": "Calls show in the Phone app's Recents and ring full screen. If a call has no sound, turn this off.",
   "pushKeyBad": "That isn't a push key file, or the Key ID isn't 10 letters and digits.",
   "pushKeyRejected": "Apple didn't accept this key. Check the Key ID, and that the key has push notifications turned on.",
   "pushKeyFailed": "Couldn't save the key. Try again.",

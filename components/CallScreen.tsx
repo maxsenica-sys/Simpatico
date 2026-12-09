@@ -19,7 +19,7 @@ import { Transcript } from "./Transcript";
 import { detectEnv } from "@/lib/env";
 import { suggestNames } from "@/lib/suggest";
 import { MAX_WORDS, loadProfile, myCallCode, saveProfile } from "@/lib/profile";
-import { followCards, noteWhenHidden, notifyEnabled, pushPermission } from "@/lib/push";
+import { followCards, markNotifyAsked, noteWhenHidden, notifyEnabled, pushPermission } from "@/lib/push";
 import { loadRecent, noteCall, notePair, notePhoto, noteTime } from "@/lib/recent";
 import { myKey, pairCode } from "@/lib/pair";
 import { Avatar } from "./Avatar";
@@ -1169,12 +1169,20 @@ function NotifyCard({ room, fold }: { room: string; fold: Fold }) {
           className="btn small primary"
           onClick={() => {
             void followCards(text, { ask: true, extra: room });
+            // Answered here: the home screen does not ask the same thing again by itself.
+            markNotifyAsked();
             setShow(false);
           }}
         >
           {t("notifyTurnOn")}
         </button>
-        <button className="link a2hs-later" onClick={() => setShow(false)}>
+        <button
+          className="link a2hs-later"
+          onClick={() => {
+            markNotifyAsked();
+            setShow(false);
+          }}
+        >
           {t("notNow")}
         </button>
       </div>

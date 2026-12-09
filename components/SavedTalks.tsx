@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n";
 import { isNativeApp } from "@/lib/env";
 import { canShareLink, shareText } from "@/lib/native";
-import { RECOVERY_DAYS, canContinue, clearTalks, deleteTalk, keepTalk, keepsTalks, listDrafts, listTalks, setKeepTalks, talkText, type SavedTalk } from "@/lib/saved";
+import { RECOVERY_DAYS, canContinue, clearTalks, deleteLater, deleteTalk, finishDeletes, keepTalk, keepsTalks, listDrafts, listTalks, setKeepTalks, talkText, undoDelete, type SavedTalk } from "@/lib/saved";
 import { saveTranscript } from "@/lib/transcriptFile";
 import { langInfo } from "@/shared/lang";
 
@@ -37,11 +37,46 @@ const goesOf = (t: T, x: SavedTalk) => {
   return n <= 0 ? t("talkGoesToday") : n === 1 ? t("talkGoesTomorrow") : t("talkGoesDays", { n: String(n) });
 };
 
+/** How long "Conversation deleted · Undo" stays after a swipe. */
+const UNDO_MS = 6000;
+/** A row swiped this far across (of its width) is deleted on letting go, without tapping Delete. */
+const SWIPE_AWAY = 0.6;
+/** The row sliding off before it leaves the list (keep in step with .talk-item[data-gone] in globals.css). */
+const SLIDE_MS = 180;
+
+/** One finger on one row, from touching down to letting go. */
+type Swipe = {
+  talk: SavedTalk;
+  pointer: number;
+  li: HTMLElement;
+  x0: number;
+  y0: number;
+  /** How far the row already stood open when the finger came down. */
+  base: number;
+  /** The width of the Delete action behind the row: how far an open row stands. */
+  reveal: number;
+  width: number;
+  /** Which way the row slides: left (-1), or right (1) in right-to-left languages. */
+  dir: 1 | -1;
+  /** "wait": not yet clear which way the finger is going. "no": it is scrolling the page. */
+  mode: "wait" | "drag" | "no";
+  pull: number;
+  /** This touch closed another row: it does nothing else. */
+  quiet: boolean;
+};
+
 /**
  * Me page: the switch for keeping conversations on this phone, and every conversation on it, the
  * newest first: the kept ones, and the recovery copies nobody has kept yet (each says when it
  * deletes itself). Tapping one opens it to read, with everything that can be done to it in one row
  * at the bottom.
+ *
+ * A row also swipes sideways (towards the start of the line: left, or right in right-to-left
+ * languages) to show a red Delete behind it; swiped most of the way across, it is deleted on
+ * letting go. Either way the conversation only leaves the list: "Conversation deleted · Undo"
+ * shows for a few seconds, and it is really deleted when that goes away or the page is left
+ * (lib/saved.ts, deleteLater). With a keyboard or a screen reader, deleting stays where it was:
+ * open the conversation, Delete.
  */
 export function SavedTalks() {
   const t = useT();
@@ -51,14 +86,139 @@ export function SavedTalks() {
   const [all, setAll] = useState(false);
   const [askAll, setAskAll] = useState(false);
   const [native, setNative] = useState(false);
+  /** The row left open with its Delete showing (one at a time). */
+  const [swiped, setSwiped] = useState<string | null>(null);
+  /** Just swiped away: out of the list, Undo on offer. */
+  const [gone, setGone] = useState<SavedTalk | null>(null);
+  const goneNow = useRef<SavedTalk | null>(null);
+  const goneTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const swipe = useRef<Swipe | null>(null);
+  const noClickUntil = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const refresh = () => Promise.all([listTalks(), listDrafts()]).then(([kept, drafts]) => setTalks([...kept, ...drafts].sort((a, b) => b.startedAt - a.startedAt)));
+  /** The Undo offer is over (its time ran out, another row was deleted, the page is being left): really delete. */
+  const settle = () => {
+    if (goneTimer.current) clearTimeout(goneTimer.current);
+    goneTimer.current = null;
+    if (!goneNow.current) return;
+    goneNow.current = null;
+    setGone(null);
+    void finishDeletes();
+  };
   useEffect(() => {
     setKeep(keepsTalks());
     setNative(isNativeApp());
-    void refresh();
+    // A page closed with Undo still showing never got to delete: do it now, before listing.
+    void finishDeletes().then(refresh);
+    // Leaving (another page, the app put away, the tab closed) ends the Undo offer: nothing is
+    // left half deleted. If the phone gives no time for it, the line above finishes it next time.
+    const onHide = () => document.visibilityState === "hidden" && settle();
+    window.addEventListener("pagehide", settle);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", settle);
+      document.removeEventListener("visibilitychange", onHide);
+      settle();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // An open row closes on a touch anywhere else on the page, and on Escape.
+  useEffect(() => {
+    if (!swiped) return;
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as Element | null)?.closest?.(".talk-item")) setSwiped(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setSwiped(null);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [swiped]);
+
+  /** Out of the list at once, with Undo; deleted for real when the offer ends (see settle). */
+  const remove = (x: SavedTalk) => {
+    settle();
+    setSwiped(null);
+    // A phone that cannot write the note down gets no Undo: deleted straight away.
+    if (!deleteLater(x.id)) return void deleteTalk(x.id).then(refresh);
+    setTalks((list) => list?.filter((y) => y.id !== x.id) ?? list);
+    goneNow.current = x;
+    setGone(x);
+    goneTimer.current = setTimeout(settle, UNDO_MS);
+  };
+  /** Back exactly where it was: the list is in time order, and nothing of it was thrown away. */
+  const undo = () => {
+    const x = goneNow.current;
+    if (!x) return;
+    if (goneTimer.current) clearTimeout(goneTimer.current);
+    goneTimer.current = null;
+    goneNow.current = null;
+    setGone(null);
+    void undoDelete(x).then(refresh);
+  };
+  /** The row slides off the side, then leaves the list. */
+  const slideAway = (li: HTMLElement, x: SavedTalk) => {
+    if (li.dataset.gone) return;
+    li.dataset.gone = "1";
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    window.setTimeout(() => remove(x), still ? 0 : SLIDE_MS);
+  };
+
+  // Swiping. The finger's movement is followed on the row itself (no redraw per movement); only
+  // where it comes to rest (open or closed) is kept as state. Up-and-down movement is left to the
+  // page (touch-action: pan-y on the row), so the list scrolls as before: a swipe only begins once
+  // the finger has clearly gone sideways.
+  const onSwipeDown = (e: React.PointerEvent<HTMLLIElement>, x: SavedTalk) => {
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const li = e.currentTarget;
+    if (li.dataset.gone) return;
+    const quiet = !!swiped && swiped !== x.id;
+    if (quiet) setSwiped(null);
+    const reveal = li.querySelector<HTMLElement>(".talk-del-in")?.offsetWidth || 88;
+    swipe.current = { talk: x, pointer: e.pointerId, li, x0: e.clientX, y0: e.clientY, base: swiped === x.id ? reveal : 0, reveal, width: li.offsetWidth, dir: getComputedStyle(li).direction === "rtl" ? 1 : -1, mode: "wait", pull: 0, quiet };
+  };
+  const onSwipeMove = (e: React.PointerEvent<HTMLLIElement>) => {
+    const s = swipe.current;
+    if (!s || e.pointerId !== s.pointer || s.mode === "no") return;
+    // A mouse let go somewhere else: that press is over.
+    if (e.pointerType === "mouse" && e.buttons === 0) return void (swipe.current = null);
+    const dx = e.clientX - s.x0;
+    const dy = e.clientY - s.y0;
+    if (s.mode === "wait") {
+      if (Math.abs(dy) > 8 && Math.abs(dy) >= Math.abs(dx)) return void (s.mode = "no");
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      s.mode = "drag";
+      try {
+        s.li.setPointerCapture(s.pointer);
+      } catch {}
+      s.li.style.setProperty("--reveal", `${s.reveal}px`);
+      s.li.dataset.drag = "1";
+    }
+    s.pull = Math.max(0, Math.min(s.width, s.base + dx * s.dir));
+    s.li.style.setProperty("--pull", `${s.pull * s.dir}px`);
+    s.li.toggleAttribute("data-full", s.pull > s.width * SWIPE_AWAY);
+  };
+  const onSwipeEnd = (e: React.PointerEvent<HTMLLIElement>, cancelled = false) => {
+    const s = swipe.current;
+    if (!s || e.pointerId !== s.pointer) return;
+    swipe.current = null;
+    // The tap that ends a swipe, or that closed another row, opens nothing.
+    if (s.quiet || s.mode === "drag") noClickUntil.current = Date.now() + 400;
+    if (s.mode !== "drag") return;
+    delete s.li.dataset.drag;
+    s.li.removeAttribute("data-full");
+    s.li.style.removeProperty("--pull");
+    // The phone took the touch back (it became a scroll): the row goes back to where it was.
+    if (cancelled) return;
+    if (s.pull > s.width * SWIPE_AWAY) return slideAway(s.li, s.talk);
+    // Open from a short pull; an open row closes once it is pushed a little way back.
+    const stays = s.pull > s.reveal * (s.base ? 0.6 : 0.4);
+    setSwiped((now) => (stays ? s.talk.id : now === s.talk.id ? null : now));
+  };
+
   /** Back to the list: to the row that was opened, or (it was deleted) to the first thing left. */
   const close = (gone = false) => {
     setOpen(null);
@@ -96,10 +256,35 @@ export function SavedTalks() {
         {shown.length > 0 && (
           <ul className="talk-list">
             {shown.map((x) => (
-              <li key={x.id}>
+              <li
+                key={x.id}
+                className={`talk-item ${swiped === x.id ? "open" : ""}`}
+                onPointerDown={(e) => onSwipeDown(e, x)}
+                onPointerMove={onSwipeMove}
+                onPointerUp={(e) => onSwipeEnd(e)}
+                onPointerCancel={(e) => onSwipeEnd(e, true)}
+              >
+                {/* Behind the row, seen only while it is slid aside (out of reach of the keyboard and screen readers until then). */}
+                <button
+                  className="talk-del"
+                  aria-label={`${t("talkDelete")}: ${titleOf(t, x)}`}
+                  onClick={(e) => {
+                    if (Date.now() < noClickUntil.current) return;
+                    const li = e.currentTarget.closest<HTMLElement>(".talk-item");
+                    if (li) slideAway(li, x);
+                  }}
+                >
+                  <span className="talk-del-in">
+                    <TrashIcon />
+                    <span>{t("talkDelete")}</span>
+                  </span>
+                </button>
                 <button
                   className={`talk-row ${x.draft ? "draft" : ""}`}
                   onClick={(e) => {
+                    if (Date.now() < noClickUntil.current) return;
+                    // A tap on a row that stands open (or while another does) only closes it.
+                    if (swiped) return setSwiped(null);
                     opener.current = e.currentTarget;
                     setOpen(x);
                   }}
@@ -144,6 +329,11 @@ export function SavedTalks() {
                   className="btn danger"
                   onClick={() => {
                     setAskAll(false);
+                    // Everything goes, a conversation still on offer under Undo included.
+                    if (goneTimer.current) clearTimeout(goneTimer.current);
+                    goneTimer.current = null;
+                    goneNow.current = null;
+                    setGone(null);
                     void clearTalks().then(refresh);
                   }}
                 >
@@ -174,6 +364,17 @@ export function SavedTalks() {
                   .then(() => close(true));
               }}
             />,
+            document.body,
+          )}
+        {/* Above the bar at the bottom of the screen, and on the page itself so it stays when this group is folded. */}
+        {gone &&
+          createPortal(
+            <div className="undo-bar">
+              <div className="undo-bar-in" role="status">
+                <span>{t("talkDeleted")}</span>
+                <button onClick={undo}>{t("undo")}</button>
+              </div>
+            </div>,
             document.body,
           )}
       </div>

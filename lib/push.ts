@@ -7,6 +7,9 @@
  * The iPhone app is a web view without any of that: there the app itself registers with the
  * phone's push service (lib/native.ts) and the server is given its device token instead of a
  * Web Push address. Everything a browser does below is unchanged.
+ *
+ * Nobody has to go looking for the setting: the home screen offers it once by itself (see
+ * notifyOffer below). Whoever allows it is on, with nothing more to set up.
  */
 import { isNativeApp } from "./env";
 import { nativeNotify, type NativeNotify } from "./native";
@@ -83,6 +86,48 @@ export function pushPermission(): NotificationPermission | "unsupported" {
     return lastPerm();
   }
   return pushSupported() ? Notification.permission : "unsupported";
+}
+
+/**
+ * Notifications are offered by the app itself once, on the home screen (components/NotifyAsk.tsx),
+ * so nobody has to find the setting. After that one time, whatever the answer, only the Me page's
+ * switch (or the end of a call) brings it up again.
+ */
+const ASKED_KEY = "talk.notify.asked";
+export function notifyAsked(): boolean {
+  try {
+    return localStorage.getItem(ASKED_KEY) === "1";
+  } catch {
+    // A phone that cannot remember would be asked on every open: better never.
+    return true;
+  }
+}
+export function markNotifyAsked() {
+  try {
+    localStorage.setItem(ASKED_KEY, "1");
+  } catch {}
+}
+/**
+ * What the home screen may do about notifications by itself, right now:
+ *  - "app": the iPhone app, and the phone has never been asked: its own question can be shown
+ *    (followCards with `ask`);
+ *  - "card": a browser that can notify and has not been asked: a small card with Turn on and
+ *    Not now (a browser only shows its question after a tap);
+ *  - null: nothing. Already answered (allowed or not), switched off on the Me page, offered here
+ *    before, or this phone cannot notify (an iPhone browser before Simpatico is on the Home Screen).
+ */
+export async function notifyOffer(): Promise<"app" | "card" | null> {
+  if (typeof window === "undefined" || notifyAsked() || !notifyEnabled()) return null;
+  const n = app();
+  if (n) {
+    try {
+      // The phone could not say: leave it for the next time the app is opened.
+      return notePerm((await n.status()).permission) === "default" ? "app" : null;
+    } catch {
+      return null;
+    }
+  }
+  return pushSupported() && Notification.permission === "default" ? "card" : null;
 }
 
 /**

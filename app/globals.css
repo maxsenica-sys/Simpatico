@@ -616,6 +616,10 @@ p { margin: 0; line-height: 1.5; }
 .profile-head .round-btn { text-decoration: none; color: var(--text); font-size: 1.3rem; }
 .saved { justify-self: end; font-size: 0.82rem; color: #3ddc84; opacity: 0; transition: opacity 0.2s ease; }
 .saved.on { opacity: 1; }
+/* Me: the title in the very middle of the screen. The two sides are the same width whatever is in
+   them ("Saved" before the title, the free-minutes chip after it), so neither can push it off centre. */
+.profile-head.me-head { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; min-height: 44px; }
+.me-head .saved { justify-self: start; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .profile-hero { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 6px 12px; }
 .profile-hero p { margin: 0; max-width: 34ch; }
 .pcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -1122,6 +1126,19 @@ p { margin: 0; line-height: 1.5; }
 .unsaved { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 18px; background: rgba(255, 194, 75, 0.12); border: 1px solid rgba(255, 194, 75, 0.45); }
 .unsaved span { font-size: 0.85rem; color: rgba(244, 245, 247, 0.75); }
 .unsaved-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
+/* Home: call notifications offered once (components/NotifyAsk.tsx). A small card: why on one line
+   beside a bell, Turn on and Not now beneath, each a finger tall. */
+.notify-ask { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.7rem 0.75rem; padding: 0.8rem 0.9rem; border-radius: 18px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); backdrop-filter: blur(12px); animation: rise 0.25s ease; }
+.notify-ask-icon { width: 2.5rem; height: 2.5rem; border-radius: 0.75rem; display: grid; place-items: center; background: rgba(91, 140, 255, 0.16); color: #8fb0ff; }
+.notify-ask p { margin: 0; font-size: 0.95rem; font-weight: 700; line-height: 1.3; text-wrap: balance; }
+.notify-ask-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+.notify-ask-actions .btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 4px 10px; line-height: 1.2; text-align: center; }
+/* A phone on its side has little height: everything on one row. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .notify-ask { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .notify-ask-actions { grid-column: auto; }
+  .notify-ask-actions .btn { flex: none; padding-inline: 16px; }
+}
 /* In person, back in the app: carrying on (setup screen), reconnecting, and the Continue button. */
 .ip-continue { margin-bottom: 6px; }
 .ip-reconnecting { position: absolute; z-index: 15; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(17, 20, 25, 0.9); border: 1px solid var(--line); color: var(--text); font-size: 0.85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
@@ -1135,6 +1152,34 @@ p { margin: 0; line-height: 1.5; }
 .talk-row { width: 100%; min-height: 60px; display: flex; align-items: center; gap: 10px; padding: 10px 8px 10px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; text-align: start; cursor: pointer; transition: border-color 0.15s ease; }
 .talk-row:hover { border-color: rgba(255, 255, 255, 0.2); }
 .talk-row.draft { border-color: rgba(255, 194, 75, 0.4); }
+/* A row swipes sideways to delete (components/SavedTalks.tsx): the row slides towards the start of
+   the line and a red Delete shows behind it, at the end. Up-and-down movement stays the page's
+   (pan-y), so the list scrolls as before. --pull is where the finger has taken the row, --reveal
+   the width of the Delete action; both are set by the component while a finger is on the row. */
+.talk-item { position: relative; border-radius: 14px; overflow: hidden; touch-action: pan-y; }
+.talk-item .talk-row { position: relative; transition: transform 0.22s ease, border-color 0.15s ease; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* The row's focus ring is drawn inside it: outside, it would be cut off with the Delete behind. */
+.talk-item .talk-row:focus-visible, .talk-del:focus-visible { outline-offset: -3px; border-radius: 14px; }
+.talk-item.open .talk-row { transform: translateX(calc(var(--reveal, 5.5rem) * -1)); }
+[dir="rtl"] .talk-item.open .talk-row { transform: translateX(var(--reveal, 5.5rem)); }
+.talk-list .talk-item[data-drag] .talk-row { transition: none; transform: translateX(var(--pull, 0px)); }
+.talk-list .talk-item[data-gone] .talk-row { transition: transform 0.18s ease-in; transform: translateX(-100%); }
+[dir="rtl"] .talk-list .talk-item[data-gone] .talk-row { transform: translateX(100%); }
+/* Delete fills the space behind the row, its picture and word at the end. Hidden (from the eye,
+   the keyboard and screen readers) until the row moves; it stays until the row has slid back. */
+.talk-del { position: absolute; inset: 0; display: flex; justify-content: flex-end; padding: 0; border: 0; border-radius: 14px; background: #d63a3f; color: #fff; font: inherit; cursor: pointer; visibility: hidden; transition: visibility 0s linear 0.22s, background 0.15s ease; }
+.talk-item.open .talk-del, .talk-item[data-drag] .talk-del, .talk-item[data-gone] .talk-del { visibility: visible; transition-delay: 0s; }
+.talk-del-in { min-width: 5.5rem; padding: 0 1rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 0.8rem; font-weight: 700; line-height: 1.2; white-space: nowrap; transition: transform 0.15s ease; }
+/* Pulled far enough to delete on letting go: brighter, and the word follows the row's edge. */
+.talk-item[data-full] .talk-del, .talk-item[data-gone] .talk-del { background: var(--danger); }
+.talk-item[data-full] .talk-del-in { transform: translateX(calc(var(--pull, 0px) + var(--reveal, 5.5rem))); }
+[dir="rtl"] .talk-item[data-full] .talk-del-in { transform: translateX(calc(var(--pull, 0px) - var(--reveal, 5.5rem))); }
+/* "Conversation deleted · Undo": a few seconds, just above the bar at the bottom (clear of its raised Call button). */
+.undo-bar { position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(118px + var(--safe-b)); display: flex; justify-content: center; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); pointer-events: none; }
+.undo-bar-in { pointer-events: auto; max-width: 100%; min-height: 52px; display: flex; align-items: center; gap: 0.25rem; padding-block: 4px; padding-inline: 1rem 4px; border-radius: 16px; background: #272c36; border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); color: var(--text); font-size: 0.95rem; font-weight: 600; line-height: 1.3; animation: rise 0.2s ease; }
+.undo-bar-in span { min-width: 0; overflow-wrap: anywhere; }
+.undo-bar-in button { flex: none; min-width: 44px; min-height: 44px; padding: 0 0.9rem; border: 0; border-radius: 12px; background: none; color: #9dbaff; font: inherit; font-weight: 800; cursor: pointer; }
+.undo-bar-in button:hover, .undo-bar-in button:active { background: rgba(255, 255, 255, 0.08); }
 .talk-kind { flex: none; width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(91, 140, 255, 0.16); color: #8fb0ff; }
 .talk-kind.inperson { background: rgba(95, 224, 189, 0.15); color: #5fe0bd; }
 .talk-main { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; }
@@ -1444,6 +1489,33 @@ button, input, select, textarea { font-family: inherit; }
 .free-line.none { color: #ffc24b; }
 .home-free { margin-top: 2px; }
 .free-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0; }
+/* Me page: the chip beside the title (components/FreeMinutes.tsx). The button is a finger tall; the
+   pill drawn inside it is smaller. "Free" and "14 min" share a line where they fit and stack where
+   they do not (long words on a narrow phone), so nothing is ever cut off. */
+.free-chip { justify-self: end; max-width: 100%; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: flex-end; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.free-chip-in { max-width: 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; column-gap: 0.35em; padding: 0.4em 0.8em; border-radius: 1.1em; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.06); font-size: 0.8rem; line-height: 1.25; text-align: center; transition: background 0.15s ease, border-color 0.15s ease; }
+.free-chip-in span { font-weight: 600; color: var(--muted); white-space: nowrap; }
+.free-chip-in b { font-weight: 800; color: var(--text); white-space: nowrap; }
+.free-chip:hover .free-chip-in, .free-chip:active .free-chip-in { background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.2); }
+/* The narrowest phones: always one above the other, as wide as the longer of the two. */
+@media (max-width: 359px) {
+  .free-chip-in { flex-direction: column; align-items: center; padding-block: 0.3em; }
+}
+.free-chip.none .free-chip-in { border-color: rgba(255, 194, 75, 0.45); }
+.free-chip.none .free-chip-in b { color: #ffc24b; }
+/* Its details, in a sheet from the bottom: the same blocks the card on the page used to hold,
+   with buttons a finger can hit. */
+.free-sheet { overscroll-behavior: contain; }
+.free-sheet .bsheet-close { top: 8px; right: auto; inset-inline-end: 8px; width: 44px; height: 44px; }
+.free-sheet h2 { padding: 0 44px; }
+.free-sheet .free-card { width: 100%; gap: 10px; padding-bottom: 6px; }
+.free-sheet .free-line { font-size: 1rem; font-weight: 600; line-height: 1.4; color: var(--text); text-wrap: balance; }
+.free-sheet .free-line.none { color: #ffc24b; }
+.free-sheet .btn.small, .free-sheet .give-codes .chip, .free-sheet .link-btn { min-height: 44px; }
+.free-sheet .give-codes .chip { min-width: 44px; padding-inline: 14px; }
+.free-sheet .link-btn { padding: 0 12px; font-size: 0.9rem; }
+.free-sheet .free-code input, .free-sheet .push-key-body input[type="text"] { min-height: 44px; }
+.free-sheet .push-key > summary { min-height: 44px; text-align: start; }
 .free-code { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .free-code input { width: 150px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; }
 .free-bad { font-size: 0.8rem; color: #ff8a80; }

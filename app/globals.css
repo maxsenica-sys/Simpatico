@@ -1551,6 +1551,9 @@ button, input, select, textarea { font-family: inherit; }
 .push-key-body p { margin: 0; text-align: center; }
 .push-key-body input[type="text"] { width: 150px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; text-align: center; letter-spacing: 0.04em; }
 .push-key-body label.btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* The owner's "Phone app calls" switch (components/PhoneCallsSwitch.tsx), beside the push key. */
+.phone-calls { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); font-size: 0.9rem; }
+.phone-calls p { margin: 6px 0 0; }
 .push-key-ok { font-size: 0.8rem; color: #3ddc84; text-align: center; }
 .push-key-body .free-bad { text-align: center; }
 .code-added { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 600; color: #3ddc84; }

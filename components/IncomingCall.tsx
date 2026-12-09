@@ -6,6 +6,7 @@ import { peerIdFor } from "@/lib/prefs";
 import { loadProfile } from "@/lib/profile";
 import { setPushActs } from "@/lib/push";
 import { loadRecent, type RecentPerson } from "@/lib/recent";
+import { installPhoneCalls, ringsOnPhone, usePhoneRings } from "@/lib/phoneCalls";
 import { startRingtone } from "@/lib/ringtone";
 import { usePresence, type Waiting } from "@/lib/waiting";
 import { Avatar } from "./Avatar";
@@ -42,6 +43,7 @@ export function IncomingCall() {
   const t = useT();
   useEffect(() => {
     setPushActs({ busy: t("incomingDecline"), soon: t("incomingSoon"), accept: t("incomingAccept") });
+    installPhoneCalls(); // Phone app calls (lib/phoneCalls.ts): does nothing unless the owner turned it on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return busyHere ? null : <Watch />;
@@ -63,7 +65,9 @@ function Watch() {
   }, []);
   const { waiting } = usePresence(people, me);
   const done = answered();
-  const ring = waiting.find((w) => w.ringAt && !done.includes(`${w.room}:${w.ringAt}`));
+  // Phone app calls (lib/phoneCalls.ts): a ring the phone's own call screen has shown isn't shown twice.
+  usePhoneRings();
+  const ring = waiting.find((w) => w.ringAt && !done.includes(`${w.room}:${w.ringAt}`) && !ringsOnPhone(w.room, w.ringAt));
   return ring ? <Card key={`${ring.room}:${ring.ringAt}`} ring={ring} onDone={() => (markAnswered(`${ring.room}:${ring.ringAt}`), setTick((n) => n + 1))} /> : null;
 }
 

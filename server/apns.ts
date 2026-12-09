@@ -19,6 +19,11 @@ import { isOwner } from "./usage";
 const TEAM_ID = process.env.APNS_TEAM_ID ?? "P5C9YZ5CFB";
 /** The app's bundle id (mobile/capacitor.config.ts). */
 const TOPIC = process.env.APNS_TOPIC ?? "app.simpatico";
+/**
+ * "Phone app calls" (the owner's experiment, see server/push.ts): a call ringing full screen is a
+ * VoIP push, sent to the bundle id with ".voip" on the end. The same key signs it.
+ */
+const VOIP_TOPIC = `${TOPIC}.voip`;
 /** TestFlight and App Store builds use the production service. Tests point this at a local mock. */
 const host = () => process.env.APNS_HOST ?? "https://api.push.apple.com";
 
@@ -140,11 +145,13 @@ function post(s: ClientHttp2Session, path: string, headers: Record<string, strin
 /** What became of one notification. "gone": that phone no longer has the app (forget its token). */
 export type ApnsResult = { kind: "ok" } | { kind: "gone" } | { kind: "failed"; status: number; reason: string };
 
-async function deliver(auth: string, deviceToken: string, payload: unknown, opts: { collapseId?: string; ttl?: number }): Promise<ApnsResult> {
+type SendOpts = { collapseId?: string; ttl?: number; voip?: boolean };
+
+async function deliver(auth: string, deviceToken: string, payload: unknown, opts: SendOpts): Promise<ApnsResult> {
   const headers: Record<string, string> = {
     authorization: `bearer ${auth}`,
-    "apns-topic": TOPIC,
-    "apns-push-type": "alert",
+    "apns-topic": opts.voip ? VOIP_TOPIC : TOPIC,
+    "apns-push-type": opts.voip ? "voip" : "alert",
     "apns-priority": "10",
     "apns-expiration": String(Math.floor(Date.now() / 1000) + (opts.ttl ?? 120)),
     "content-type": "application/json",
@@ -177,9 +184,11 @@ async function deliver(auth: string, deviceToken: string, payload: unknown, opts
 /**
  * Send one notification to an iPhone. `payload` is the whole JSON body (`aps` and our own keys);
  * `collapseId` makes a newer notification replace an older one; `ttl`: seconds the service may
- * keep trying if the phone is unreachable. Never throws: a notification problem must not affect calls.
+ * keep trying if the phone is unreachable; `voip`: a VoIP push for the app's own call screen
+ * instead of a notification (its own topic and push type). Never throws: a notification problem
+ * must not affect calls.
  */
-export async function sendApns(deviceToken: string, payload: unknown, opts: { collapseId?: string; ttl?: number } = {}): Promise<ApnsResult> {
+export async function sendApns(deviceToken: string, payload: unknown, opts: SendOpts = {}): Promise<ApnsResult> {
   try {
     const k = loadKey();
     if (!k) return { kind: "failed", status: 0, reason: "off" };

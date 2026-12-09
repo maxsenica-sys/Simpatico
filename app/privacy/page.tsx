@@ -133,7 +133,9 @@ export default function Privacy() {
           encrypted so that only your device can read it. In the iPhone app it travels over encrypted connections to Apple&rsquo;s push service, which delivers it to
           your phone and can read that short message while doing so. To make sure only real callers can follow a card, our server also keeps the
           random seat IDs that have been in each call card&rsquo;s room (no names). Phones that haven&rsquo;t opened Simpatico for 120 days are forgotten. Turn it off any time on the Me page (&ldquo;Tell me when someone&rsquo;s waiting&rdquo;), which deletes the address from our
-          server; it is also deleted automatically if your device stops accepting notifications.
+          server; it is also deleted automatically if your device stops accepting notifications. (On the app owner&rsquo;s own iPhone only, an experimental setting rings
+          calls on the phone&rsquo;s own call screen instead: it uses a second address from Apple&rsquo;s push service, stored the same way, and sends the same short
+          message.)
         </p>
         <h3>&ldquo;Are you free?&rdquo;</h3>
         <p>

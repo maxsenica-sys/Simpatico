@@ -4,13 +4,42 @@ import { peerIdFor } from "./prefs";
 import { myCallCode } from "./profile";
 import { samePerson, type RecentPerson } from "./recent";
 import { isBlockedName } from "./blocks";
+import { noteMyAsks, PRESENCE_NOW, type AskIn, type MyAsk } from "./ask";
 
 /** `ringAt`: they are alone in the room, calling (when the ring began, to tell one ring from the next). */
 export type Waiting = { name: string; room: string; person: RecentPerson | null; ringAt?: number };
-export type Presence = { waiting: Waiting[]; active: RecentPerson[] };
+/** `asks`: "Are you free?" questions waiting for my answer (lib/ask.ts). */
+export type Presence = { waiting: Waiting[]; active: RecentPerson[]; asks: AskIn[] };
 
 const CHECK_MS = 8_000;
 const ACTIVE_MS = 20_000;
+
+type Answer = {
+  waiting: Record<string, string[]>;
+  active?: Record<string, string[]>;
+  ringing?: Record<string, number>;
+  asks?: Record<string, { name: string; token: string; at: number }>;
+  answers?: Record<string, MyAsk>;
+};
+
+/**
+ * Several parts of a screen check at once (the home screen's list, the incoming call, the
+ * "Are you free?" card): the same question asked within a moment shares one request.
+ */
+let shared: { query: string; at: number; answer: Promise<Answer> } | null = null;
+function ask(query: string): Promise<Answer> {
+  const now = Date.now();
+  if (shared && shared.query === query && now - shared.at < 2_500) return shared.answer;
+  const answer = fetch(`/api/waiting?codes=${query}`, { cache: "no-store" }).then((r) => r.json() as Promise<Answer>);
+  const mine = (shared = { query, at: now, answer });
+  answer.catch(() => {
+    if (shared === mine) shared = null;
+  });
+  return answer;
+}
+// A question was just sent or answered: the next check asks the server afresh. (Added before any
+// screen's own listener, so it runs first; those then check at once and share one request.)
+if (typeof window !== "undefined") window.addEventListener(PRESENCE_NOW, () => (shared = null));
 
 /**
  * While the home screen is open:
@@ -20,8 +49,9 @@ const ACTIVE_MS = 20_000;
  *    our private rooms, right now.
  * Only room codes this phone already holds are asked about; nothing is stored on the server.
  */
-export function usePresence(recent: RecentPerson[], me: string): Presence {
-  const [state, setState] = useState<Presence>({ waiting: [], active: [] });
+export function usePresence(recent: RecentPerson[], me: string, opts: { announce?: boolean } = {}): Presence {
+  const announce = opts.announce ?? true;
+  const [state, setState] = useState<Presence>({ waiting: [], active: [], asks: [] });
   const sig = recent.map((r) => `${r.name}|${r.room ?? ""}|${r.pair ?? ""}`).join(",");
   useEffect(() => {
     let live = true;
@@ -33,7 +63,7 @@ export function usePresence(recent: RecentPerson[], me: string): Presence {
     const query = [`${mine}:${peerIdFor(mine)}`, ...cards.map((c) => `${c}:${peerIdFor(c)}`), ...pairs.map((p) => `${p.code}:${p.seat}`)].slice(0, 50).join(",");
 
     const sayActive = (gone = false) => {
-      if (!pairs.length || (!me && !gone)) return;
+      if (!announce || !pairs.length || (!me && !gone)) return;
       const body = JSON.stringify({ name: me, rooms: pairs, gone: gone || undefined });
       try {
         if (gone && navigator.sendBeacon?.("/api/active", new Blob([body], { type: "application/json" }))) return;
@@ -44,8 +74,7 @@ export function usePresence(recent: RecentPerson[], me: string): Presence {
     const check = async () => {
       if (document.visibilityState === "visible") {
         try {
-          const r = await fetch(`/api/waiting?codes=${query}`, { cache: "no-store" });
-          const res = (await r.json()) as { waiting: Record<string, string[]>; active?: Record<string, string[]>; ringing?: Record<string, number> };
+          const res = await ask(query);
           const waiting: Waiting[] = [];
           for (const [room, names] of Object.entries(res.waiting)) {
             const pairPerson = recent.find((p) => p.pair === room) ?? null;
@@ -58,7 +87,15 @@ export function usePresence(recent: RecentPerson[], me: string): Presence {
             }
           }
           const active = recent.filter((p) => p.pair && res.active?.[p.pair]?.length);
-          if (live) setState({ waiting: waiting.filter((w) => !isBlockedName(w.name)), active: active.filter((p) => !isBlockedName(p.name)) });
+          // "Are you free?": questions to me (from the person of that private room, or someone on my card).
+          const asks: AskIn[] = [];
+          for (const [room, a] of Object.entries(res.asks ?? {})) {
+            const person = recent.find((p) => p.pair === room) ?? recent.find((p) => samePerson(p.name, a.name)) ?? null;
+            if (room !== mine && !recent.some((p) => p.pair === room)) continue;
+            asks.push({ room, name: person?.name ?? a.name, token: a.token, at: a.at, person });
+          }
+          noteMyAsks(res.answers ?? {});
+          if (live) setState({ waiting: waiting.filter((w) => !isBlockedName(w.name)), active: active.filter((p) => !isBlockedName(p.name)), asks: asks.filter((a) => !isBlockedName(a.name)) });
         } catch {}
       }
       if (live) checkTimer = setTimeout(check, CHECK_MS);
@@ -75,16 +112,23 @@ export function usePresence(recent: RecentPerson[], me: string): Presence {
       if (document.visibilityState === "visible") start();
       else sayActive(true);
     };
+    // A question was just sent or answered here: check now rather than in a few seconds.
+    const onNow = () => {
+      if (checkTimer) clearTimeout(checkTimer);
+      void check();
+    };
     start();
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener(PRESENCE_NOW, onNow);
     return () => {
       live = false;
       if (checkTimer) clearTimeout(checkTimer);
       if (activeTimer) clearInterval(activeTimer);
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener(PRESENCE_NOW, onNow);
       sayActive(true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, me]);
+  }, [sig, me, announce]);
   return state;
 }

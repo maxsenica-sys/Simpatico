@@ -47,3 +47,33 @@ export function startRingtone(): () => void {
   }
   return stop;
 }
+
+/**
+ * One gentle tone, once: "Are you free?" arrived while the app is open. Not a ring. Silent where
+ * the browser won't play sound without a tap.
+ */
+export function playChime() {
+  try {
+    const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) return;
+    const ac = new AC();
+    void ac
+      .resume()
+      .then(() => {
+        if (ac.state !== "running") return void ac.close();
+        const at = ac.currentTime + 0.02;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 880;
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(0.06, at + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, at + 0.6);
+        osc.connect(gain).connect(ac.destination);
+        osc.start(at);
+        osc.stop(at + 0.62);
+        osc.onended = () => void ac.close().catch(() => {});
+      })
+      .catch(() => void ac.close().catch(() => {}));
+  } catch {}
+}

@@ -1,10 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { loadStrings, type Strings } from "@/i18n";
+import { REPLY_KEY, sendAsk, useMyAsks, type AskResult } from "@/lib/ask";
 import { useT } from "@/lib/i18n";
 import { canShareLink, shareLink } from "@/lib/native";
 import { loadProfile } from "@/lib/profile";
-import { forgetRecent, samePerson, type RecentPerson } from "@/lib/recent";
+import { notifyEnabled, pushPermission, refreshPushPermission, setNotify } from "@/lib/push";
+import { forgetRecent, loadRecent, samePerson, type RecentPerson } from "@/lib/recent";
 import type { Waiting } from "@/lib/waiting";
 import { baseLang } from "@/shared/lang";
 import { Avatar } from "./Avatar";
@@ -61,7 +63,7 @@ function languageName(tag: string) {
 
 /** The home screen's row of the last five people you called. Tap: call them. Hold: details. */
 /** The same colour for the same person on every screen. */
-function colorFor(name: string) {
+export function colorFor(name: string) {
   let h = 0;
   for (const ch of name.trim().toLocaleLowerCase()) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
   return gradient(h);
@@ -97,6 +99,8 @@ export function RecentRow({
   const t = useT();
   const held = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // "Are you free?" questions I've sent, and their answers (lib/ask.ts).
+  const asked = useMyAsks();
   return (
     <section className="recent" aria-label={title ?? t("recentTitle")}>
       <div className="recent-head">
@@ -108,11 +112,15 @@ export function RecentRow({
           const isWaiting = waiting.some((w) => w.person && samePerson(w.person.name, p.name));
           const isActive = !isWaiting && active.some((a) => samePerson(a.name, p.name));
           const color = colorFor(p.name);
-          const sub = isWaiting ? t("waitingNow") : isActive ? t("activeNow") : when(p.at);
+          const ask = p.pair ? asked[p.pair] : undefined;
+          // After "Waiting now": their answer (a yes is the moment to call), else a quiet "Asked"
+          // (the green dot still says they're active now).
+          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : when(p.at);
+          const askClass = isWaiting || !ask ? "" : ask.reply ? `ask-${ask.reply}` : "asked";
           return (
             <button
               key={p.name}
-              className={`rp ${isWaiting ? "waiting" : ""} ${isActive ? "active" : ""}`}
+              className={`rp ${isWaiting ? "waiting" : ""} ${isActive ? "active" : ""} ${askClass}`}
               onPointerDown={() => {
                 held.current = false;
                 timer.current = setTimeout(() => {
@@ -212,6 +220,7 @@ export function PersonSheet({ person, color, link, onClose, onCalling, onRemoved
             <PhoneGlyph /> {t("callPerson", { name: person.name })}
           </button>
           <p className="pc-note">{person.pair ? t("callPairHint", { name: person.name }) : t("callPersonHint", { name: person.name })}</p>
+          <AskRow person={person} />
           <button
             className="link pc-remove"
             onClick={() => {
@@ -227,6 +236,108 @@ export function PersonSheet({ person, color, link, onClose, onCalling, onRemoved
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * "Are you free?" for someone I share a private room with: a light question instead of ringing
+ * (lib/ask.ts). Then, for the next half hour, a quiet "Asked", then their answer when it comes.
+ * Their answer reaches a closed app only by notification: if mine are off, one line says so,
+ * with the same "Turn on" as elsewhere.
+ */
+function AskRow({ person }: { person: RecentPerson }) {
+  const t = useT();
+  const asked = useMyAsks();
+  const [result, setResult] = useState<AskResult | "sending" | null>(null);
+  const [perm, setPerm] = useState<ReturnType<typeof pushPermission>>("default");
+  const [on, setOn] = useState(true);
+  const [me, setMe] = useState("");
+  useEffect(() => {
+    setMe(loadProfile().name.trim());
+    setOn(notifyEnabled());
+    setPerm(pushPermission());
+    void refreshPushPermission().then(setPerm);
+  }, []);
+  if (!person.pair || !me) return null;
+  const ask = asked[person.pair];
+
+  const askButton = (
+    <>
+      <button
+        className="btn pc-ask"
+        disabled={result === "sending"}
+        onClick={async () => {
+          setResult("sending");
+          setResult(await sendAsk(person));
+        }}
+      >
+        <AskGlyph /> {t("askFree")}
+      </button>
+      <p className="pc-note">{result === "too-soon" || result === "too-many" ? t("askTooSoon") : result === "failed" ? t("askFailed") : t("askHint", { name: person.name })}</p>
+    </>
+  );
+
+  // Answered: their answer (a yes: Call, above, is the next step); otherwise they can be asked again later.
+  if (ask?.reply) {
+    const words = t(REPLY_KEY[ask.reply]);
+    return (
+      <>
+        <p className={`pc-ask-answer ${ask.reply}`} role="status">
+          {t("askAnswer", { name: person.name, answer: words })}
+        </p>
+        {ask.reply !== "yes" && askButton}
+      </>
+    );
+  }
+  if (ask) {
+    const text = t("waitingPush", { name: "{name}" });
+    const pairs = loadRecent().flatMap((r) => (r.pair ? [r.pair] : []));
+    return (
+      <div className="pc-ask-sent" role="status">
+        <p>
+          <CheckGlyph /> {t("askWaiting", { name: person.name })}
+        </p>
+        {perm === "unsupported" ? (
+          <p className="pc-note">{t("askAppOnly")}</p>
+        ) : perm === "denied" ? (
+          <p className="pc-note">{t("notifyBlocked")}</p>
+        ) : perm !== "granted" || !on ? (
+          <div className="pc-ask-notify">
+            <p className="pc-note">{t("askNotifyOff")}</p>
+            <button
+              className="btn primary pc-ask-on"
+              onClick={() =>
+                void setNotify(true, text, pairs).then(() => {
+                  setOn(notifyEnabled());
+                  setPerm(pushPermission());
+                })
+              }
+            >
+              {t("notifyTurnOn")}
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  return askButton;
+}
+
+function AskGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z" />
+      <path d="M9.8 8a2.3 2.3 0 0 1 4.4.9c0 1.5-2.2 1.9-2.2 3" />
+      <path d="M12 13.6h.01" />
+    </svg>
+  );
+}
+
+function CheckGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
   );
 }
 

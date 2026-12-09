@@ -10,6 +10,7 @@ import { getIceServers } from "./server/ice";
 import { startPhrasebookSchedule } from "./server/phrasebook";
 import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
 import { cardOwner, limited, noteSeat, notifyWaiting, wasSeated, pushKey, pushSubscribe, pushUnsubscribe, readBody } from "./server/push";
+import { askEnd, askFor, askReplyRoute, askRoute, type AskReply } from "./server/ask";
 import { apnsConfigured, setApnsKey } from "./server/apns";
 import { getRoom } from "./server/rooms";
 import { ringEnd, ringIn, ringSeen, ringStart, roomOfToken, type RingState } from "./server/ring";
@@ -67,6 +68,8 @@ const server = createServer((req, res) => {
   if (path === "/api/report-person" && req.method === "POST") return void reportRoute(req, res);
   if (path === "/api/active" && req.method === "POST") return void markActive(req, res);
   if (path === "/api/ring/reply" && req.method === "POST") return void ringReply(req, res);
+  if (path === "/api/ask" && req.method === "POST") return void askRoute(req, res);
+  if (path === "/api/ask/reply" && req.method === "POST") return void askReplyRoute(req, res);
   if (path === "/api/waiting" && req.method === "GET") return presence(typeof url.query.codes === "string" ? url.query.codes : "", res);
   if (path === "/api/push/subscribe" && req.method === "POST") return void pushSubscribe(req, res);
   if (path === "/api/push/unsubscribe" && req.method === "POST") return void pushUnsubscribe(req, res);
@@ -247,6 +250,9 @@ wss.on("connection", (ws, req) => {
         const code = room.code;
         const ring = present.size === 1 ? ringStart(code, peer.id) : (ringEnd(code), null);
         notifyWaiting(code, peer.name, peer.id, present, ring ? { token: ring.token, onSent: () => tellCaller(code, "seen") } : undefined);
+        // "Are you free?": once both are here, the question is done. One of them calling instead
+        // of waiting for an answer ends a question nobody has answered yet.
+        askEnd(code, present.size === 1);
       }
       log("peer_joined", { room: room.code, kind: room.kind, peer: peer.label, fresh: result.fresh, speaks: lang.speaks, reads: lang.reads, auto: !!lang.auto, known: lang.known?.length ?? 0, inRoom: peer.inRoom, others: rest.length });
       return;
@@ -367,6 +373,9 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
   const waiting: Record<string, string[]> = {};
   const here: Record<string, string[]> = {};
   const ringing: Record<string, number> = {};
+  // "Are you free?": a question waiting for me (with the token to answer it), or my own question and its answer.
+  const asks: Record<string, { name: string; token: string; at: number }> = {};
+  const answers: Record<string, { at: number; reply: AskReply | null }> = {};
   const now = Date.now();
   for (const item of codes.split(",").slice(0, 50)) {
     const [code, seat] = item.split(":");
@@ -380,10 +389,13 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
       ringing[code] = ring.at;
       tellCaller(code, "seen");
     }
+    const a = askFor(code, seat ?? "", now);
+    if (a?.answer) answers[code] = a.answer;
+    if (a?.ask) asks[code] = a.ask;
     const on = [...(active.get(code)?.entries() ?? [])].filter(([s, x]) => s !== seat && now - x.at < ACTIVE_MS).map(([, x]) => x.name);
     if (on.length) here[code] = on;
   }
-  return json(res, 200, { waiting, active: here, ringing });
+  return json(res, 200, { waiting, active: here, ringing, asks, answers });
 }
 
 /** The one person connected to this room (they are calling whoever shares it), else null. */

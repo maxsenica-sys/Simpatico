@@ -47,6 +47,8 @@ export type SavedTalk = {
 
 const KEEP = "talk.keep";
 const FALLBACK = "talk.saved.fallback";
+/** Conversations deleted with a way back (the Me page's swipe): gone from every list, not yet from storage. */
+const GOING = "talk.saved.going";
 const DB = "simpatico";
 const STORE = "talks";
 /** The most conversations kept; the oldest go first. */
@@ -226,10 +228,12 @@ async function everything(): Promise<SavedTalk[]> {
     if (!had || t.lines.length >= had.lines.length) byId.set(t.id, t);
   }
   const now = Date.now();
+  const going = goingIds();
   const live: SavedTalk[] = [];
   for (const t of byId.values()) {
     if (t.draft && (t.expires ?? 0) < now) void deleteTalk(t.id);
-    else live.push(t);
+    // Deleted with Undo still on offer: it shows nowhere, as if already gone.
+    else if (!going.includes(t.id)) live.push(t);
   }
   return live.sort((a, b) => b.startedAt - a.startedAt);
 }
@@ -276,6 +280,49 @@ export async function deleteTalk(id: string): Promise<void> {
     fallbackWrite(fb);
   }
   if (t && !t.draft) void removeTalkFile(t);
+  unmarkGoing(id);
+}
+
+/**
+ * Deleting with a way back (swiping a row on the Me page, then "Undo" for a few seconds).
+ * `deleteLater` only writes the id down, at once and in a way that survives the page closing: from
+ * that moment no list shows the conversation, and nothing has been thrown away yet. `undoDelete`
+ * crosses the id out again. `finishDeletes` really deletes whatever is written down: when the
+ * Undo offer ends, when the page is left, and the next time the list is opened (for a page that
+ * was closed before it got the chance).
+ */
+function goingIds(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(GOING) ?? "[]") as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function unmarkGoing(id: string) {
+  try {
+    const left = goingIds().filter((x) => x !== id);
+    if (left.length) localStorage.setItem(GOING, JSON.stringify(left));
+    else localStorage.removeItem(GOING);
+  } catch {}
+}
+/** False: this phone could not write the id down (the caller deletes straight away instead). */
+export function deleteLater(id: string): boolean {
+  try {
+    localStorage.setItem(GOING, JSON.stringify([...goingIds().filter((x) => x !== id), id]));
+    return goingIds().includes(id);
+  } catch {
+    return false;
+  }
+}
+/** Undo: the conversation is back exactly as it was (written again if it was deleted meanwhile, e.g. by another tab). */
+export async function undoDelete(talk: SavedTalk): Promise<boolean> {
+  unmarkGoing(talk.id);
+  if (await getTalk(talk.id)) return true;
+  return saveTalk(talk);
+}
+export async function finishDeletes(): Promise<void> {
+  await Promise.all(goingIds().map((id) => deleteTalk(id)));
 }
 /** Everything: kept conversations and recovery copies. */
 export async function clearTalks(): Promise<void> {
@@ -283,6 +330,7 @@ export async function clearTalks(): Promise<void> {
   await run("readwrite", (s) => s.clear());
   try {
     localStorage.removeItem(FALLBACK);
+    localStorage.removeItem(GOING);
   } catch {}
 }
 

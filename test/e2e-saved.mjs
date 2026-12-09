@@ -1,6 +1,8 @@
 // Two screens, checked upright and on its side from the smallest phone up:
 //  1. Saved conversations (Me page): the list, a conversation opened, and every action on it
-//     (save as a file, copy, keep, delete in two steps with a way back, delete everything).
+//     (save as a file, copy, keep, delete in two steps with a way back, delete everything); and
+//     swiping a row to delete it, with real touches: the red Delete behind the row, Undo, a long
+//     swipe, the page still scrolling up and down, right to left the other way.
 //  2. The chat during a real two-person call: the call's video stays in a small tile over the
 //     messages, can be dragged, never sits on the text box, and the call itself is untouched.
 // Against a running server wired to test/mock-soniox.ts.
@@ -146,6 +148,77 @@ const fits = async (page, scope, label) => {
   if (bad.length) fail(`${label}:\n  - ${[...new Set(bad)].join("\n  - ")}`);
 };
 const inSheet = (page) => page.evaluate(() => !!document.activeElement?.closest(".talk-sheet"));
+
+/**
+ * A finger on the screen: real touches sent through the browser, so its own scrolling and the
+ * page's touch-action take part (a mouse drag would prove nothing about either).
+ */
+const finger = async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: Math.round(x), y: Math.round(y), id: 1 }] });
+  return {
+    /** Down at one point, across to another in small movements, and (unless `hold`) up. */
+    async drag(x0, y0, x1, y1, { hold = false, steps = 12 } = {}) {
+      await send("touchStart", x0, y0);
+      for (let i = 1; i <= steps; i++) {
+        await page.waitForTimeout(16);
+        await send("touchMove", x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps);
+      }
+      if (!hold) await send("touchEnd");
+    },
+    up: () => send("touchEnd"),
+    async tap(x, y) {
+      await send("touchStart", x, y);
+      await page.waitForTimeout(40);
+      await send("touchEnd");
+    },
+  };
+};
+/** A row of the list, brought to the middle of the screen: where it is, to put a finger on it. */
+const rowBox = async (page, item) => {
+  await item.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(120);
+  const b = await item.boundingBox();
+  return { ...b, midY: b.y + b.height / 2 };
+};
+/** How one row stands: slid aside or not, and where its Delete is. Distances are from the row's own edges. */
+const itemState = (item) =>
+  item.evaluate((li) => {
+    const box = li.getBoundingClientRect();
+    const row = li.querySelector(".talk-row").getBoundingClientRect();
+    const del = li.querySelector(".talk-del");
+    const word = li.querySelector(".talk-del-in").getBoundingClientRect();
+    return {
+      open: li.classList.contains("open"),
+      full: li.hasAttribute("data-full"),
+      shift: Math.round(row.left - box.left),
+      delShown: getComputedStyle(del).visibility === "visible",
+      red: getComputedStyle(del).backgroundColor,
+      width: box.width,
+      word: { fromLeft: word.left - box.left, fromRight: box.right - word.right, width: word.width, height: word.height, x: word.left + word.width / 2, y: word.top + word.height / 2 },
+      rowLeft: row.left,
+      rowRight: row.right,
+      wordLeft: word.left,
+      wordRight: word.right,
+      still: parseFloat(getComputedStyle(li.querySelector(".talk-row")).transitionDuration) < 0.01,
+    };
+  });
+/** Swipe a row a short way towards the start of the line (left, or right when `rtl`) and let go: it should stay open. */
+const swipeOpen = async (page, touch, item, rtl = false) => {
+  const b = await rowBox(page, item);
+  if (rtl) await touch.drag(b.x + 30, b.midY, b.x + 150, b.midY);
+  else await touch.drag(b.x + b.width - 30, b.midY, b.x + b.width - 150, b.midY);
+  await page.waitForTimeout(350);
+  return itemState(item);
+};
+const waitUntil = async (what, check, ms = 4000) => {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  fail(what);
+};
 const openGroup = async (page) => {
   const group = page.locator("details.pgroup").filter({ has: page.locator(".talk-list, .talk-empty, .switch-row") }).filter({ hasText: /Saved conversations|Kayıtlı konuşmalar|المحادثات/ }).first();
   if (!(await group.evaluate((d) => d.open))) await group.locator("summary").click();
@@ -316,6 +389,224 @@ try {
   await p.waitForTimeout(100);
   if (!(await p.evaluate(() => !!document.activeElement?.closest(".pgroup")))) fail("after deleting, focus should be back in the list");
 
+  // ---------------------------------------------------------------------------------- swipe to delete
+  {
+  const touch = await finger(p);
+  const item = (text) => group.locator(".talk-item").filter({ hasText: text }).first();
+  const order = () => group.locator(".talk-row b").evaluateAll((els) => els.map((e) => e.textContent));
+  const stored = async (id) => (await readTalks(p)).find((t) => t.id === id);
+  const noSheet = async (why) => {
+    if (await p.locator(".talk-sheet").count()) fail(why);
+  };
+  const going = () => p.evaluate(() => localStorage.getItem("talk.saved.going"));
+
+  step("A plain tap with a finger still opens the conversation; the Delete behind a row is out of reach until it is swiped");
+  if (await group.locator(".talk-del").evaluateAll((els) => els.some((e) => getComputedStyle(e).visibility !== "hidden"))) fail("at rest no Delete should be showing, or reachable with Tab or a screen reader");
+  let b = await rowBox(p, item("Tomás"));
+  await touch.tap(b.x + b.width / 2, b.midY);
+  const tsheet = p.getByRole("dialog", { name: "Tomás" });
+  await tsheet.waitFor();
+  await tsheet.getByRole("button", { name: "Close" }).tap();
+  await tsheet.waitFor({ state: "detached" });
+
+  step("Swiping a row left slides it with the finger and shows a red Delete behind it; let go and it stays open");
+  b = await rowBox(p, item("Tomás"));
+  await touch.drag(b.x + b.width - 30, b.midY, b.x + b.width - 150, b.midY, { hold: true });
+  let st = await itemState(item("Tomás"));
+  if (Math.abs(st.shift + 120) > 12) fail(`the row should follow the finger (moved 120 to the left), is at ${st.shift}`);
+  if (!st.delShown) fail("Delete should show behind the row while it is being swiped");
+  await touch.up();
+  await p.waitForTimeout(350);
+  st = await itemState(item("Tomás"));
+  if (!st.open) fail("let go past a short way, the row should stay open");
+  if (Math.abs(st.shift + st.word.width) > 1) fail(`an open row should stand aside by the width of Delete (${Math.round(st.word.width)}), stands at ${st.shift}`);
+  if (st.rowRight > st.wordLeft + 1 || st.word.fromRight < -1) fail("Delete should be wholly in view beside the open row");
+  if (st.word.width < 44 || st.word.height < 44) fail(`Delete is too small to tap (${Math.round(st.word.width)}x${Math.round(st.word.height)})`);
+  if (!/^rgb\((2[0-9]{2}), (\d{1,2}), (\d{1,2})\)$/.test(st.red)) fail("Delete should be red: " + st.red);
+  if ((await group.getByRole("button", { name: "Delete: Tomás" }).count()) !== 1) fail("the open row's Delete should be a button that says what it deletes");
+  await noSheet("a swipe should not open the conversation");
+  if (await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail("an open row should not make the page scroll sideways");
+  await p.screenshot({ path: OUT + "swipe-open.png" });
+
+  step("Only one row open at a time; a tap on another row, on the row itself or anywhere else closes it, and so does swiping back");
+  st = await swipeOpen(p, touch, item("Wei"));
+  if (!st.open) fail("the second row should open");
+  if ((await itemState(item("Tomás"))).open) fail("opening a second row should close the first");
+  if ((await group.locator(".talk-item.open").count()) !== 1) fail("only one row may be open");
+  // A tap on another row only closes the open one: it opens nothing.
+  b = await rowBox(p, item("Tomás"));
+  await touch.tap(b.x + b.width / 2, b.midY);
+  await p.waitForTimeout(350);
+  if (await group.locator(".talk-item.open").count()) fail("a tap on another row should close the open one");
+  await noSheet("the tap that closes an open row should not open a conversation");
+  // A tap on the open row's own visible part.
+  st = await swipeOpen(p, touch, item("Wei"));
+  b = await rowBox(p, item("Wei"));
+  await touch.tap(b.x + 40, b.midY);
+  await p.waitForTimeout(350);
+  if ((await itemState(item("Wei"))).open) fail("a tap on the open row should close it");
+  await noSheet("closing a row with a tap should not open it");
+  // Anywhere else on the page.
+  await swipeOpen(p, touch, item("Wei"));
+  const hint = group.locator("p.muted").first();
+  const hb = await rowBox(p, hint);
+  if (!(await itemState(item("Wei"))).open) fail("scrolling the page by itself should leave the row as it is");
+  await touch.tap(hb.x + hb.width / 2, hb.midY);
+  await p.waitForTimeout(350);
+  if ((await itemState(item("Wei"))).open) fail("a tap elsewhere on the page should close the open row");
+  // Swiping it back.
+  await swipeOpen(p, touch, item("Wei"));
+  b = await rowBox(p, item("Wei"));
+  await touch.drag(b.x + 40, b.midY, b.x + 150, b.midY);
+  await p.waitForTimeout(350);
+  st = await itemState(item("Wei"));
+  if (st.open || st.shift !== 0) fail("swiping an open row back should close it");
+  // The other way does nothing on a closed row.
+  await touch.drag(b.x + 40, b.midY, b.x + 180, b.midY);
+  await p.waitForTimeout(350);
+  st = await itemState(item("Wei"));
+  if (st.open || st.shift !== 0) fail("swiping a closed row to the right should do nothing");
+  await noSheet("a swipe the wrong way should open nothing");
+
+  step("Up and down still scrolls the page: a finger moving vertically never grabs a row");
+  for (const [dx, name] of [[8, "straight"], [-70, "slanted"]]) {
+    b = await rowBox(p, item("Ayşe"));
+    const from = await p.evaluate(() => ({ y: window.scrollY, room: document.documentElement.scrollHeight - window.innerHeight - window.scrollY }));
+    // Whichever way the page has room to move.
+    const dy = from.room > 220 ? -200 : 200;
+    await touch.drag(b.x + b.width / 2, b.midY, b.x + b.width / 2 + dx, b.midY + dy, { steps: 14 });
+    await p.waitForTimeout(500);
+    const moved = (await p.evaluate(() => window.scrollY)) - from.y;
+    console.log(`  a ${name} drag of ${dy}px over a row scrolled the page by ${Math.round(moved)}px`);
+    if (!(Math.abs(moved) > 100 && Math.sign(moved) === -Math.sign(dy))) fail(`a ${name} vertical drag over a row should scroll the page (scrolled ${Math.round(moved)})`);
+    st = await itemState(item("Ayşe"));
+    if (st.open || st.shift !== 0 || (await group.locator(".talk-item.open, .talk-item[data-drag]").count())) fail(`a ${name} vertical drag should not move a row`);
+    await noSheet("scrolling should not open a conversation");
+  }
+
+  step("Tapping Delete takes the row out of the list at once, with Undo; nothing is thrown away yet");
+  const before = await order();
+  const tomas = JSON.stringify(await stored("call-more-1"));
+  st = await swipeOpen(p, touch, item("Tomás"));
+  await touch.tap(st.word.x, st.word.y);
+  const undoBar = p.locator(".undo-bar");
+  await undoBar.getByText("Conversation deleted").waitFor();
+  await waitUntil("the deleted row should leave the list", async () => !(await order()).includes("Tomás"));
+  if ((await order()).join("|") !== before.filter((x) => x !== "Tomás").join("|")) fail("only the deleted row should leave the list: " + (await order()).join(" | "));
+  if (JSON.stringify(await stored("call-more-1")) !== tomas) fail("while Undo is on offer the conversation must still be on the phone, untouched");
+  if ((await going()) !== '["call-more-1"]') fail("the pending delete should be written down so a closed page cannot forget it: " + (await going()));
+  await noSheet("Delete from a swipe should not open the conversation");
+  const place = await p.evaluate(() => {
+    const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const bar = r(".undo-bar-in"), tab = r(".tabbar"), call = r(".tab-call-circle"), btn = r(".undo-bar-in button");
+    const at = document.elementFromPoint(bar.left + 20, bar.top + bar.height / 2);
+    return { top: bar.top, bottom: bar.bottom, left: bar.left, right: bar.right, tabTop: Math.min(tab.top, call.top), btn: [btn.width, btn.height], onTop: !!at?.closest(".undo-bar-in"), W: window.innerWidth, live: document.querySelector(".undo-bar-in").getAttribute("role") };
+  });
+  if (place.bottom > place.tabTop) fail(`the Undo bar should sit above the bar at the bottom, not on it (${Math.round(place.bottom)} > ${Math.round(place.tabTop)})`);
+  if (place.tabTop - place.bottom > 60) fail("the Undo bar should sit just above the bar at the bottom");
+  if (place.left < 0 || place.right > place.W || !place.onTop) fail("the Undo bar should be wholly on the screen, on top");
+  if (place.btn[0] < 44 || place.btn[1] < 44) fail("Undo is too small to tap: " + place.btn.join("x"));
+  if (place.live !== "status") fail("the Undo bar should be announced to a screen reader");
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: OUT + "swipe-undo.png" });
+
+  step("Undo puts it back exactly where it was");
+  await undoBar.getByRole("button", { name: "Undo" }).click();
+  await undoBar.waitFor({ state: "detached" });
+  await waitUntil("Undo should bring the row back", async () => (await order()).includes("Tomás"));
+  if ((await order()).join("|") !== before.join("|")) fail("Undo should put the row back in the same place: " + (await order()).join(" | "));
+  if (JSON.stringify(await stored("call-more-1")) !== tomas) fail("Undo should leave the conversation exactly as it was");
+  if ((await going()) !== null) fail("after Undo nothing should be waiting to be deleted");
+  if ((await itemState(item("Tomás"))).open) fail("the row should come back closed");
+
+  step("Left alone, the Undo offer goes after about 6 seconds and only then is the conversation deleted");
+  st = await swipeOpen(p, touch, item("Tomás"));
+  await touch.tap(st.word.x, st.word.y);
+  await undoBar.waitFor();
+  const shownAt = Date.now();
+  await p.waitForTimeout(4000);
+  if (!(await undoBar.count()) || !(await stored("call-more-1"))) fail("after 4 seconds Undo should still be on offer and nothing deleted");
+  await undoBar.waitFor({ state: "detached", timeout: 6000 });
+  const stayed = (Date.now() - shownAt) / 1000;
+  console.log(`  the Undo bar stayed ${stayed.toFixed(1)}s`);
+  if (stayed < 5 || stayed > 8.5) fail(`the Undo bar should stay about 6 seconds, stayed ${stayed.toFixed(1)}`);
+  await waitUntil("once the Undo offer is over the conversation should be deleted from the phone", async () => !(await stored("call-more-1")));
+  if ((await going()) !== null) fail("nothing should be left waiting to be deleted");
+  if ((await order()).includes("Tomás")) fail("the deleted row should stay gone");
+
+  step("A long swipe deletes without a tap on Delete; closing the page at once still carries the delete out");
+  b = await rowBox(p, item("Wei"));
+  await touch.drag(b.x + b.width - 20, b.midY, b.x + b.width * 0.22, b.midY, { hold: true, steps: 16 });
+  // The word takes a moment to catch up with the row's edge.
+  await p.waitForTimeout(300);
+  st = await itemState(item("Wei"));
+  if (!st.full) fail("swiped most of the way across, the row should show it will be deleted on letting go");
+  if (st.wordLeft < st.rowRight - 1 || st.wordLeft - st.rowRight > 24) fail("on a long swipe the word Delete should follow the row's edge");
+  await p.screenshot({ path: OUT + "swipe-long.png" });
+  await touch.up();
+  await undoBar.getByText("Conversation deleted").waitFor();
+  await waitUntil("a long swipe should take the row out of the list", async () => !(await order()).includes("Wei"));
+  if (!(await stored("call-more-2"))) fail("a long swipe also keeps the conversation until Undo is over");
+  await noSheet("a long swipe should not open the conversation");
+  await p.reload();
+  await openGroup(p);
+  await group.locator(".talk-row").first().waitFor();
+  await waitUntil("a page closed with Undo still showing should finish the delete", async () => !(await stored("call-more-2")));
+  if (await undoBar.count()) fail("a reopened page should not offer Undo for what is gone");
+  if ((await going()) !== null) fail("the reopened page should have nothing left waiting to be deleted");
+  if (await group.locator(".talk-row").filter({ hasText: "Wei" }).count()) fail("the deleted conversation should not come back after a reload");
+
+  step("Going to another tab of the app also carries the delete out");
+  b = await rowBox(p, item("Coach Demir"));
+  await touch.drag(b.x + b.width - 20, b.midY, b.x + b.width * 0.22, b.midY, { steps: 16 });
+  await undoBar.waitFor();
+  if (!(await stored("group-old"))) fail("still on the phone while Undo shows");
+  await p.locator(".tabbar").getByRole("link", { name: "Home" }).click();
+  await p.locator(".home2").waitFor();
+  await undoBar.waitFor({ state: "detached" });
+  await waitUntil("leaving the Me tab should finish the delete", async () => !(await stored("group-old")));
+  await p.goto(BASE + "/profile");
+  await openGroup(p);
+  await group.locator(".talk-row").first().waitFor();
+  if (await group.locator(".talk-row").filter({ hasText: "Coach Demir" }).count()) fail("the conversation deleted before leaving should be gone");
+
+  step("The smallest phone and a phone on its side: the swipe opens with Delete wholly on the screen");
+  for (const [name, W, H] of [SIZES[0], SIZES[2]]) {
+    await p.setViewportSize({ width: W, height: H });
+    await p.waitForTimeout(250);
+    st = await swipeOpen(p, touch, item("Ayşe"));
+    if (!st.open || st.rowRight > st.wordLeft + 1 || st.wordRight > W + 1) fail(`at ${name} the open row should show Delete wholly on the screen`);
+    if (await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) fail(`at ${name} an open row should not make the page scroll sideways`);
+    await p.screenshot({ path: OUT + `swipe-open-${name}.png` });
+    await touch.tap(st.word.x, st.word.y);
+    await undoBar.waitFor();
+    await p.waitForTimeout(300);
+    const fit = await p.evaluate(() => {
+      const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+      const bar = r(".undo-bar-in");
+      return { left: bar.left, right: bar.right, bottom: bar.bottom, top: bar.top, tabTop: Math.min(r(".tabbar").top, r(".tab-call-circle").top), W: window.innerWidth };
+    });
+    if (fit.left < 0 || fit.right > fit.W || fit.top < 0 || fit.bottom > fit.tabTop) fail(`at ${name} the Undo bar should be on the screen, above the bar at the bottom`);
+    await p.screenshot({ path: OUT + `swipe-undo-${name}.png` });
+    await undoBar.getByRole("button", { name: "Undo" }).click();
+    await undoBar.waitFor({ state: "detached" });
+    await waitUntil(`at ${name} Undo should bring the row back`, async () => (await order()).includes("Ayşe"));
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForTimeout(250);
+
+  step("People who turn animations off: nothing slides, the swipe and Undo still work");
+  await p.emulateMedia({ reducedMotion: "reduce" });
+  st = await swipeOpen(p, touch, item("Ayşe"));
+  if (!st.open || !st.still) fail("with animations off the row should open without sliding");
+  await touch.tap(st.word.x, st.word.y);
+  await undoBar.waitFor();
+  await undoBar.getByRole("button", { name: "Undo" }).click();
+  await waitUntil("with animations off Undo should bring the row back", async () => (await order()).includes("Ayşe"));
+  await p.emulateMedia({ reducedMotion: "no-preference" });
+  if ((await readTalks(p)).length !== 4) fail("four conversations should be left on the phone, there are " + (await readTalks(p)).length);
+  }
+
   step("Right to left (Arabic): the same screens, mirrored, nothing off the side");
   {
     const rctx = await phone({ locale: "ar-EG", viewport: { width: 320, height: 568 } });
@@ -330,6 +621,42 @@ try {
     await fits(r, "details.pgroup[open]", "the Arabic list at 320x568");
     await g.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await r.screenshot({ path: OUT + "saved-list-rtl-320x568.png" });
+    // Swiping is mirrored too: the row slides right, Delete shows on the left; a swipe left does nothing.
+    const rt = await finger(r);
+    const ri = g.locator(".talk-item").nth(2);
+    let rb = await rowBox(r, ri);
+    await rt.drag(rb.x + rb.width - 30, rb.midY, rb.x + rb.width - 150, rb.midY);
+    await r.waitForTimeout(350);
+    let rs = await itemState(ri);
+    if (rs.open || rs.shift !== 0) fail("right to left: a swipe to the left should do nothing");
+    rs = await swipeOpen(r, rt, ri, true);
+    if (!rs.open || rs.shift <= 0) fail("right to left: a swipe to the right should open the row");
+    if (Math.abs(rs.shift - rs.word.width) > 1 || rs.word.fromLeft < -1 || rs.wordRight > rs.rowLeft + 1) fail("right to left: Delete should show wholly on the left of the open row");
+    if (await r.locator(".talk-sheet").count()) fail("right to left: a swipe should not open the conversation");
+    await r.screenshot({ path: OUT + "swipe-open-rtl-320x568.png" });
+    const rtlBefore = await g.locator(".talk-row b").evaluateAll((els) => els.map((e) => e.textContent));
+    await rt.tap(rs.word.x, rs.word.y);
+    const rbar = r.locator(".undo-bar");
+    await rbar.getByText("تم حذف المحادثة").waitFor();
+    const rfit = await r.evaluate(() => {
+      const bar = document.querySelector(".undo-bar-in").getBoundingClientRect();
+      const btn = document.querySelector(".undo-bar-in button").getBoundingClientRect();
+      return { left: bar.left, right: bar.right, W: window.innerWidth, btnFirst: btn.left < bar.left + bar.width / 2 };
+    });
+    if (rfit.left < 0 || rfit.right > rfit.W) fail("right to left: the Undo bar should fit the smallest screen");
+    if (!rfit.btnFirst) fail("right to left: Undo should sit at the left end of its bar");
+    await r.waitForTimeout(300);
+    await r.screenshot({ path: OUT + "swipe-undo-rtl-320x568.png" });
+    await rbar.getByRole("button", { name: "تراجع" }).click();
+    await rbar.waitFor({ state: "detached" });
+    await waitUntil("right to left: Undo should bring the row back in place", async () => (await g.locator(".talk-row b").evaluateAll((els) => els.map((e) => e.textContent))).join("|") === rtlBefore.join("|"));
+    // A long swipe to the right deletes.
+    rb = await rowBox(r, ri);
+    await rt.drag(rb.x + 20, rb.midY, rb.x + rb.width * 0.78, rb.midY, { steps: 16 });
+    await rbar.waitFor();
+    await rbar.getByRole("button", { name: "تراجع" }).click();
+    await rbar.waitFor({ state: "detached" });
+    await g.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await g.locator(".talk-row.draft").nth(1).click();
     await r.getByRole("dialog").waitFor();
     await fits(r, ".talk-sheet", "an Arabic recovery copy at 320x568");
@@ -486,12 +813,18 @@ try {
     });
   /** The tile is in view, above the sheet, between the chat's header and its text box. */
   const checkPip = async (label) => {
-    const s = await pipState();
+    let s = await pipState();
+    // Just opened, the tile measures itself and takes its place within a frame or two: let it
+    // (seen on a fast production build, right after its width changed with a camera going off).
+    for (let i = 0; i < 10 && s?.visible && (s.pip.left < -1 || s.pip.right > s.W + 1); i++) {
+      await a.waitForTimeout(100);
+      s = await pipState();
+    }
     if (!s || !s.visible) fail(`${label}: the video tile should be on screen`);
     if (!s.onTop) fail(`${label}: the video tile should be above the chat sheet`);
     if (s.pip.top < s.head.bottom - 1) fail(`${label}: the tile covers the chat's header (${Math.round(s.pip.top)} < ${Math.round(s.head.bottom)})`);
     if (s.pip.bottom > s.foot.top + 1 || s.pip.bottom > s.row.top + 1) fail(`${label}: the tile sits on the text box (${Math.round(s.pip.bottom)} > ${Math.round(s.foot.top)})`);
-    if (s.pip.left < -1 || s.pip.right > s.W + 1 || s.sideways) fail(`${label}: the tile reaches past the side of the screen`);
+    if (s.pip.left < -1 || s.pip.right > s.W + 1 || s.sideways) fail(`${label}: the tile reaches past the side of the screen (${Math.round(s.pip.left)}..${Math.round(s.pip.right)} of ${s.W}${s.sideways ? ", and the page scrolls sideways" : ""})`);
     return s;
   };
   const dragPip = async (dx, dy) => {

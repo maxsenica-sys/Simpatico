@@ -1,6 +1,6 @@
 "use client";
 import { SavedTalks } from "./SavedTalks";
-import { FreeMinutesCard } from "./FreeMinutes";
+import { FreeMinutesChip } from "./FreeMinutes";
 import { clearTalks, forgetKeepChoice } from "@/lib/saved";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -199,13 +199,14 @@ export function ProfileScreen() {
   );
   return (
     <main className="screen profile with-tabs">
-      <header className="profile-head">
-        {/* Home is in the bar at the bottom. */}
-        <span aria-hidden="true" />
-        <h1>{t("profileTitle")}</h1>
+      {/* The title in the middle of the screen, whatever is beside it: "Saved" flashes before it,
+          the free-minutes chip sits after it (Home is in the bar at the bottom). */}
+      <header className="profile-head me-head">
         <span className={`saved ${saved ? "on" : ""}`} role="status">
           {saved ? `✓ ${t("saved")}` : ""}
         </span>
+        <h1>{t("profileTitle")}</h1>
+        <FreeMinutesChip />
       </header>
 
       {incoming && (
@@ -481,7 +482,6 @@ export function ProfileScreen() {
 
         </div>
       </details>
-      <FreeMinutesCard />
       <SavedTalks />
 
       <BlockedList />

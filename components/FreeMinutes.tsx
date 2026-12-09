@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n";
 import { isNativeApp } from "@/lib/env";
 import { codeLink, getAllowance, listCodes, makeCode, pushKeySet, resetDay, setPushKey, useCode, type Allowance, type CodeKind, type MadeCode, type PushKeyResult } from "@/lib/usage";
@@ -21,6 +22,13 @@ function useAllowance(): [Allowance | null, () => void] {
   return [a, () => setN((x) => x + 1)];
 }
 
+/** Where this phone's free minutes stand, in one line. */
+function allowanceLine(t: ReturnType<typeof useT>, a: Allowance): string {
+  if (a.unlimited) return a.until ? t("freeUnlimitedUntil", { date: resetDay(a.until) }) : t("freeUnlimited");
+  if (a.trialDaysLeft > 0) return t("freeTrialLeft", { n: String(a.trialDaysLeft) });
+  return a.minutesLeft > 0 ? t("freeMinutesLeft", { n: String(a.minutesLeft), of: String(a.freeMinutes) }) : t("freeNoneLeft", { date: resetDay(a.resetAt) });
+}
+
 /**
  * One quiet line where a conversation is started: "Free trial · 12 days left", or "14 of 20 free
  * minutes left this month". Nothing once unlimited. Guests never see a limit.
@@ -29,13 +37,7 @@ export function FreeLine({ className = "" }: { className?: string }) {
   const t = useT();
   const [a] = useAllowance();
   if (!a || a.unlimited) return null;
-  const text =
-    a.trialDaysLeft > 0
-      ? t("freeTrialLeft", { n: String(a.trialDaysLeft) })
-      : a.minutesLeft > 0
-        ? t("freeMinutesLeft", { n: String(a.minutesLeft), of: String(a.freeMinutes) })
-        : t("freeNoneLeft", { date: resetDay(a.resetAt) });
-  return <p className={`free-line ${a.trialDaysLeft === 0 && a.minutesLeft === 0 ? "none" : ""} ${className}`}>{text}</p>;
+  return <p className={`free-line ${a.trialDaysLeft === 0 && a.minutesLeft === 0 ? "none" : ""} ${className}`}>{allowanceLine(t, a)}</p>;
 }
 
 /** Starting a conversation with no free minutes left (a call or In person). */
@@ -57,10 +59,68 @@ export function LimitNotice({ onBack }: { onBack?: () => void }) {
   );
 }
 
-/** Me page: the allowance, and a code that lifts it (the owner's phones, or a promotion later). */
-export function FreeMinutesCard() {
+/**
+ * "12 days", "1 day": the phone's own wording for the app's language, which gets every language's
+ * plural right (Arabic has a different word for 2, for 3 to 10 and for 11 up). The digits stay the
+ * ones the rest of the app writes. A phone too old for that uses our own two strings.
+ */
+function daysText(t: ReturnType<typeof useT>, n: number): string {
+  try {
+    return new Intl.NumberFormat(`${document.documentElement.lang || "en"}-u-nu-latn`, { style: "unit", unit: "day", unitDisplay: "long" }).format(n);
+  } catch {
+    return t(n === 1 ? "freeChipDay" : "freeChipDays", { n: String(n) });
+  }
+}
+
+/**
+ * Me page, in the bar at the top beside the title: a small chip, "Free 14 min" ("Free 12 days"
+ * during the trial, "Unlimited" with a code). Its two parts sit on one line where there is room and
+ * one above the other where there is not (long words on the smallest phones). Tapping it opens the
+ * details in a sheet from the bottom. Nothing shows until the allowance is known.
+ */
+export function FreeMinutesChip() {
   const t = useT();
   const [a, refresh] = useAllowance();
+  const [open, setOpen] = useState(false);
+  const chip = useRef<HTMLButtonElement>(null);
+  if (!a) return null;
+  const none = !a.unlimited && a.trialDaysLeft === 0 && a.minutesLeft === 0;
+  return (
+    <>
+      <button ref={chip} className={`free-chip ${none ? "none" : ""}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span className="free-chip-in">
+          {a.unlimited ? (
+            <b>{t("freeChipUnlimited")}</b>
+          ) : (
+            <>
+              <span>{t("freeChipFree")}</span>
+              <b>{a.trialDaysLeft > 0 ? daysText(t, a.trialDaysLeft) : t("minutesShort", { n: String(a.minutesLeft) })}</b>
+            </>
+          )}
+        </span>
+      </button>
+      {open &&
+        createPortal(
+          <FreeSheet
+            a={a}
+            refresh={refresh}
+            onClose={() => {
+              setOpen(false);
+              chip.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/**
+ * The chip's details: the allowance in words, and a code that lifts it (the owner's phones, or a
+ * promotion later). On the owner's phone, also the codes to give away and the iPhone notifications key.
+ */
+function FreeSheet({ a, refresh, onClose }: { a: Allowance; refresh: () => void; onClose: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "bad" | "ok">("idle");
@@ -68,38 +128,55 @@ export function FreeMinutesCard() {
   // Apple's purchases): five taps on the minutes line show it, for the owner's own phones.
   const [taps, setTaps] = useState(0);
   const hidden = isNativeApp() && taps < 5;
-  if (!a) return null;
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    closeBtn.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   return (
-    <div className="free-card">
-      <div onClick={() => setTaps((n) => n + 1)}>
-        {a.unlimited ? <p className="free-line">{a.until ? t("freeUnlimitedUntil", { date: resetDay(a.until) }) : t("freeUnlimited")}</p> : <FreeLine />}
+    <div className="bsheet-backdrop" onClick={onClose}>
+      <div className="bsheet free-sheet" role="dialog" aria-modal="true" aria-label={t("freeSheetTitle")} onClick={(e) => e.stopPropagation()}>
+        <div className="bsheet-handle" aria-hidden="true" />
+        <button ref={closeBtn} className="round-btn bsheet-close" aria-label={t("close")} onClick={onClose}>
+          ×
+        </button>
+        <h2>{t("freeSheetTitle")}</h2>
+        <div className="free-card">
+          <div onClick={() => setTaps((n) => n + 1)}>
+            <p className={`free-line ${!a.unlimited && a.trialDaysLeft === 0 && a.minutesLeft === 0 ? "none" : ""}`}>{allowanceLine(t, a)}</p>
+          </div>
+          {a.owner && <GiveCodes />}
+          {a.owner && <PushKey />}
+          {!a.unlimited &&
+            !hidden &&
+            (open ? (
+              <form
+                className="free-code"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setState("busy");
+                  const ok = !!(await useCode(code));
+                  setState(ok ? "ok" : "bad");
+                  if (ok) refresh();
+                }}
+              >
+                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("freeCode")} aria-label={t("freeCode")} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+                <button className="btn small" disabled={state === "busy" || !code.trim()}>
+                  {t("freeCodeUse")}
+                </button>
+                {state === "bad" && <span className="free-bad">{t("freeCodeBad")}</span>}
+              </form>
+            ) : (
+              <button className="link-btn small" onClick={() => setOpen(true)}>
+                {t("freeHaveCode")}
+              </button>
+            ))}
+        </div>
       </div>
-      {a.owner && <GiveCodes />}
-      {a.owner && <PushKey />}
-      {!a.unlimited &&
-        !hidden &&
-        (open ? (
-          <form
-            className="free-code"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setState("busy");
-              const ok = !!(await useCode(code));
-              setState(ok ? "ok" : "bad");
-              if (ok) refresh();
-            }}
-          >
-            <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("freeCode")} aria-label={t("freeCode")} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
-            <button className="btn small" disabled={state === "busy" || !code.trim()}>
-              {t("freeCodeUse")}
-            </button>
-            {state === "bad" && <span className="free-bad">{t("freeCodeBad")}</span>}
-          </form>
-        ) : (
-          <button className="link-btn small" onClick={() => setOpen(true)}>
-            {t("freeHaveCode")}
-          </button>
-        ))}
     </div>
   );
 }

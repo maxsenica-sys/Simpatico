@@ -1,6 +1,7 @@
 "use client";
 import { UnsavedTalk } from "./UnsavedTalk";
 import { CodeFromLink, FreeLine } from "./FreeMinutes";
+import { NotifyAsk } from "./NotifyAsk";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -100,6 +101,8 @@ export function Home() {
 
       <UnsavedTalk />
       <CodeFromLink />
+      {/* Once per phone: call notifications offered here, so nobody has to find the setting. */}
+      <NotifyAsk />
       <FreeLine className="home-free" />
 
       <nav className="home-actions">

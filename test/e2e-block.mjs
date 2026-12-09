@@ -43,7 +43,9 @@ try {
   await max.goto(BASE);
   if (await max.getByRole("button", { name: "Call Ezgi" }).count()) throw new Error("still in Recent");
   await max.goto(BASE + "/profile");
+  await max.locator('[data-open="blocked"]').click();
   await max.getByRole("heading", { name: "Blocked people" }).waitFor();
+  await max.getByRole("button", { name: "Unblock Ezgi" }).waitFor();
 
   step("Ezgi taps Max later: told he isn't available");
   await ezgi.goto(BASE);
@@ -57,7 +59,8 @@ try {
   await max.waitForTimeout(500);
   await ezgi.goto(BASE + `/r/${pair}`);
   await ezgi.getByRole("button", { name: /join with video/i }).click();
-  await ezgi.getByText(/waiting for them/i).waitFor({ timeout: 10000 });
+  // In the room and ringing him (a room of two says "Calling Max…" now, once it says "Waiting for them").
+  await ezgi.getByText(/waiting for them|Calling Max/i).waitFor({ timeout: 10000 });
   console.log("\nBLOCK E2E PASSED");
 } catch (err) {
   console.log("\nBLOCK E2E FAILED:", err.message);

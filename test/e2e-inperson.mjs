@@ -345,7 +345,7 @@ try {
   await page.waitForURL((u) => new URL(u).pathname === "/", { timeout: 5000 });
   step("The Me page lists it, with both languages on a line, and it can be deleted");
   await page.goto(BASE + "/profile");
-  await page.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
+  await page.locator('[data-open="saved"]').click();
   await page.locator(".talk-row").first().waitFor({ timeout: 5000 });
   await page.locator(".talk-row").first().click();
   const sheet = page.locator(".talk-sheet");
@@ -368,8 +368,9 @@ try {
     s.langs = { en: [{ w: "Bondi", n: 3, last: now }, { w: "Ezgi", n: 1, last: now }], tr: [{ w: "Kadıköy", n: 2, last: now }] };
     localStorage.setItem("talk.learned.v1", JSON.stringify(s));
   });
-  await page.reload();
-  await page.locator("details.pgroup summary", { hasText: "Names, words and topics" }).click();
+  // From the Me list (a reload would stay on Saved conversations, where the last step left it).
+  await page.goto(BASE + "/profile");
+  await page.locator('[data-open="words"]').click();
   const learnedBox = page.locator(".learned");
   await learnedBox.getByText("Learned from your conversations").waitFor({ timeout: 5000 });
   const chips = async () => (await learnedBox.locator(".chip").allTextContents()).map((c) => c.replace(/×$/, ""));
@@ -464,7 +465,7 @@ try {
     await card.getByRole("button", { name: "Done" }).click();
     await ap.waitForURL((u) => new URL(u).pathname === "/", { timeout: 5000 });
     await ap.goto(BASE + "/profile");
-    await ap.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
+    await ap.locator('[data-open="saved"]').click();
     await ap.locator(".talk-row").first().waitFor({ timeout: 5000 });
     const kept = await ap.locator(".talk-row").count();
     if (kept !== 2) throw new Error("two saved conversations expected (the carried-on one, and the new one), got " + kept);
@@ -615,7 +616,7 @@ try {
   await crash.getByRole("button", { name: "Keep it" }).click();
   await crash.getByText("Kept on this phone").waitFor({ timeout: 3000 });
   await crash.goto(BASE + "/profile");
-  await crash.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
+  await crash.locator('[data-open="saved"]').click();
   await crash.locator(".talk-row:not(.draft)").first().click();
   await crash.locator(".talk-sheet .talk-turn").first().waitFor({ timeout: 5000 });
   const rescued = await crash.locator(".talk-sheet .talk-turn").count();
@@ -633,7 +634,7 @@ try {
   await declined.waitForTimeout(800);
   if (await declined.getByText("Your last conversation was not saved").count()) throw new Error("no banner after a deliberate Done");
   await declined.goto(BASE + "/profile");
-  await declined.locator("details.pgroup summary", { hasText: "Saved conversations" }).click();
+  await declined.locator('[data-open="saved"]').click();
   await declined.locator(".talk-row.draft").first().waitFor({ timeout: 5000 });
   const exp = await declined.evaluate(() => new Promise((res) => { const q = indexedDB.open("simpatico", 1); q.onsuccess = () => { const g = q.result.transaction("talks").objectStore("talks").getAll(); g.onsuccess = () => res(g.result.map((t) => [t.draft, Math.round((t.expires - Date.now()) / 86400000)])); }; }));
   console.log("  recovery copies [draft, days left]:", JSON.stringify(exp));

@@ -219,9 +219,12 @@ const waitUntil = async (what, check, ms = 4000) => {
   }
   fail(what);
 };
+/** The Saved conversations page of Me: opened from its row on the list, unless it is open already (a reload keeps it open). */
 const openGroup = async (page) => {
-  const group = page.locator("details.pgroup").filter({ has: page.locator(".talk-list, .talk-empty, .switch-row") }).filter({ hasText: /Saved conversations|Kayıtlı konuşmalar|المحادثات/ }).first();
-  if (!(await group.evaluate((d) => d.open))) await group.locator("summary").click();
+  const group = page.locator('.me-page[data-page="saved"]');
+  await page.locator('.me-top [data-open="saved"], .me-page[data-page="saved"]').first().waitFor({ timeout: 8000 });
+  if (!(await group.count())) await page.locator('.me-top [data-open="saved"]').click();
+  await group.waitFor();
   return group;
 };
 
@@ -255,7 +258,7 @@ try {
   if ((await p.evaluate(() => localStorage.getItem("talk.keep"))) !== "0") fail("the keep switch should store the choice");
   await group.getByRole("switch").check();
   if ((await p.evaluate(() => localStorage.getItem("talk.keep"))) !== "1") fail("the keep switch should store the choice");
-  await fits(p, "details.pgroup[open]", "the list at 390x844");
+  await fits(p, '.me-page[data-page="saved"]', "the list at 390x844");
   await group.scrollIntoViewIfNeeded();
   await group.evaluate((el) => el.scrollIntoView({ block: "start" }));
   await p.screenshot({ path: OUT + "saved-list-390x844.png" });
@@ -349,7 +352,7 @@ try {
   for (const [name, W, H] of SIZES) {
     await p.setViewportSize({ width: W, height: H });
     await p.waitForTimeout(250);
-    await fits(p, "details.pgroup[open]", `the list at ${name}`);
+    await fits(p, '.me-page[data-page="saved"]', `the list at ${name}`);
     await group.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await p.screenshot({ path: OUT + `saved-list-${name}.png` });
     await callRow.click();
@@ -387,7 +390,7 @@ try {
   await p.waitForFunction(() => ![...document.querySelectorAll(".talk-row b")].some((b) => b.textContent === "Leyla"));
   if ((await readTalks(p)).some((t) => t.id === "call-more-0")) fail("Delete for good should remove it from the phone");
   await p.waitForTimeout(100);
-  if (!(await p.evaluate(() => !!document.activeElement?.closest(".pgroup")))) fail("after deleting, focus should be back in the list");
+  if (!(await p.evaluate(() => !!document.activeElement?.closest(".talks")))) fail("after deleting, focus should be back in the list");
 
   // ---------------------------------------------------------------------------------- swipe to delete
   {
@@ -469,6 +472,8 @@ try {
   await noSheet("a swipe the wrong way should open nothing");
 
   step("Up and down still scrolls the page: a finger moving vertically never grabs a row");
+  // The Saved conversations page is short on a tall phone: give it room below to scroll into.
+  await group.evaluate((el) => (el.style.paddingBottom = "900px"));
   for (const [dx, name] of [[8, "straight"], [-70, "slanted"]]) {
     b = await rowBox(p, item("Ayşe"));
     const from = await p.evaluate(() => ({ y: window.scrollY, room: document.documentElement.scrollHeight - window.innerHeight - window.scrollY }));
@@ -483,6 +488,7 @@ try {
     if (st.open || st.shift !== 0 || (await group.locator(".talk-item.open, .talk-item[data-drag]").count())) fail(`a ${name} vertical drag should not move a row`);
     await noSheet("scrolling should not open a conversation");
   }
+  await group.evaluate((el) => (el.style.paddingBottom = ""));
 
   step("Tapping Delete takes the row out of the list at once, with Undo; nothing is thrown away yet");
   const before = await order();
@@ -618,7 +624,7 @@ try {
     const g = await openGroup(r);
     await g.locator(".talk-row").first().waitFor();
     if ((await r.evaluate(() => document.documentElement.dir)) !== "rtl") fail("an Arabic phone should read right to left");
-    await fits(r, "details.pgroup[open]", "the Arabic list at 320x568");
+    await fits(r, '.me-page[data-page="saved"]', "the Arabic list at 320x568");
     await g.evaluate((el) => el.scrollIntoView({ block: "start" }));
     await r.screenshot({ path: OUT + "saved-list-rtl-320x568.png" });
     // Swiping is mirrored too: the row slides right, Delete shows on the left; a swipe left does nothing.
@@ -681,7 +687,7 @@ try {
     await tp.reload();
     const g = await openGroup(tp);
     await g.locator(".talk-row").first().waitFor();
-    await fits(tp, "details.pgroup[open]", "the Turkish list at 320x568");
+    await fits(tp, '.me-page[data-page="saved"]', "the Turkish list at 320x568");
     await g.locator(".talk-row.draft").first().click();
     await tp.getByRole("dialog").waitFor();
     await tp.getByRole("button", { name: "Bu konuşmayı sakla" }).waitFor();
@@ -705,7 +711,7 @@ try {
   step("Delete all asks on the page (no browser box), with a way back; then the list is empty and says so");
   await group2.getByRole("button", { name: "Delete all saved conversations" }).click();
   await group2.getByText("Delete every saved conversation from this phone?").waitFor();
-  await fits(p, "details.pgroup[open]", "the delete-all question");
+  await fits(p, '.me-page[data-page="saved"]', "the delete-all question");
   await group2.getByRole("button", { name: "Cancel" }).click();
   if (!(await readTalks(p)).length) fail("Cancel should delete nothing");
   await group2.getByRole("button", { name: "Delete all saved conversations" }).click();

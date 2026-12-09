@@ -617,9 +617,8 @@ p { margin: 0; line-height: 1.5; }
 .saved { justify-self: end; font-size: 0.82rem; color: #3ddc84; opacity: 0; transition: opacity 0.2s ease; }
 .saved.on { opacity: 1; }
 /* Me: the title in the very middle of the screen. The two sides are the same width whatever is in
-   them ("Saved" before the title, the free-minutes chip after it), so neither can push it off centre. */
+   them (nothing before the title, the free-minutes chip after it), so neither can push it off centre. */
 .profile-head.me-head { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px; min-height: 44px; }
-.me-head .saved { justify-self: start; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .profile-hero { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; padding: 6px 12px; }
 .profile-hero p { margin: 0; max-width: 34ch; }
 .pcard { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -641,7 +640,6 @@ p { margin: 0; line-height: 1.5; }
 .topic { padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; font-size: 0.92rem; cursor: pointer; transition: background 0.15s ease, transform 0.1s ease; }
 .topic:active { transform: scale(0.96); }
 .topic.on { background: rgba(91, 140, 255, 0.18); border-color: var(--accent); }
-.caption-prefs.flat { border: 0; padding: 0; }
 .pcard.import { border-color: var(--accent); background: rgba(91, 140, 255, 0.1); }
 
 .joining-as { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
@@ -1320,16 +1318,6 @@ p { margin: 0; line-height: 1.5; }
 /* Join screen: why gender is asked */
 .gender-why { margin: -6px 0 0; font-size: 0.82rem; color: var(--muted); text-align: start; }
 
-/* Me page: sections that open and close */
-.pgroup { border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
-.pgroup > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px; cursor: pointer; font-weight: 700; font-size: 1.05rem; }
-.pgroup > summary::-webkit-details-marker { display: none; }
-.pgroup > summary small { display: block; font-weight: 400; font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
-.pgroup > summary::after { content: "›"; font-size: 1.5rem; line-height: 1; color: var(--muted); transition: transform 0.15s ease; }
-.pgroup[open] > summary::after { transform: rotate(90deg); }
-.pgroup-body { display: flex; flex-direction: column; gap: 12px; padding: 0 12px 12px; }
-.pgroup-body .pcard { background: var(--surface-2); }
-
 /* Opening animation (components/StartSplash.tsx): everything at once, a moment to read, gone. */
 .splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px;
   background: radial-gradient(ellipse at 30% 20%, rgba(91, 140, 255, 0.22), transparent 55%), radial-gradient(ellipse at 80% 30%, rgba(95, 224, 189, 0.14), transparent 50%), var(--bg);
@@ -1423,27 +1411,159 @@ html:not([data-splash]) .splash-slogan[data-l="en"] { display: block; }
 @keyframes ip-lang-pop { 0% { transform: scale(0.7); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .ip-lang-detecting, .ip-lang-set { animation: none; } }
 
-/* Me: one compact card (photo, name, language), everything else folded into slim rows. */
-.profile { gap: 10px; }
-.me-id { flex-direction: row; align-items: flex-start; gap: 14px; padding: 14px; }
-.me-id .photo-pick { flex: none; margin-top: 4px; }
-.avatar.lg { width: 64px; height: 64px; font-size: 1.5rem; background: linear-gradient(135deg, #5b8cff, #5fe0bd); color: #0b0d10; }
-.me-id .avatar.lg svg { width: 32px; height: 32px; }
-.me-id .photo-badge { width: 24px; height: 24px; border-width: 2px; right: -4px; bottom: -4px; }
-.me-id .photo-badge svg { width: 12px; height: 12px; }
-.me-id-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
-.me-id .field { gap: 4px; font-size: 0.82rem; color: var(--muted); }
-.me-id .field input, .me-id .field select { min-height: 42px; padding: 9px 12px; font-size: 1rem; color: var(--text); }
-.me-photo-remove { align-self: flex-start; padding: 0; }
-.profile .pgroup > summary { padding: 12px 14px; font-size: 0.98rem; }
-.profile .pgroup > summary > span { flex: 1; min-width: 0; }
-.profile .pgroup > summary small { font-size: 0.8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.profile .pgroup-body { gap: 10px; padding: 0 10px 10px; }
-.profile .pgroup-body .pcard { padding: 12px; gap: 10px; }
-.profile .pgroup-body .pcard h2 { font-size: 0.92rem; }
-.profile .pgroup-body .field input, .profile .pgroup-body .gender-select { min-height: 42px; padding-top: 9px; padding-bottom: 9px; }
-.me-legal { display: flex; justify-content: center; gap: 8px; color: var(--muted); padding-top: 6px; }
-.me-legal a { color: var(--muted); text-decoration: none; }
+/* ---------------------------------------------------------------- Me: a grouped list, a page per row
+   (components/ProfileScreen.tsx, components/me/). The whole list fits one screen above the bar at the
+   bottom; a row opens its own page, pushed in from the end side. Sizes follow the phone's width (390
+   wide is the reference), within limits, and get a little tighter on short phones. */
+.me {
+  --me-row: clamp(44px, 13.3vw, 56px);
+  --me-fs: clamp(14.5px, 4vw, 17px);
+  --me-fs-s: clamp(12.5px, 3.4vw, 14.5px);
+  --me-fs-xs: clamp(11px, 3vw, 12.5px);
+  --me-pad: clamp(12px, 4.1vw, 18px);
+  --me-gap: clamp(8px, 3.1vw, 14px);
+  gap: 0; font-size: var(--me-fs); overflow-x: clip;
+  padding: calc(8px + var(--safe-t)) max(var(--me-pad), env(safe-area-inset-right, 0px)) 0 max(var(--me-pad), env(safe-area-inset-left, 0px));
+}
+@media (max-height: 700px) { .me { --me-row: clamp(44px, 12.3vw, 46px); --me-gap: clamp(8px, 2.7vw, 10px); } }
+.me-top, .me-page, .me-page-body { display: flex; flex-direction: column; gap: var(--me-gap); }
+.me .profile-head { min-height: 48px; }
+.me .profile-head h1, .me-bar h1 { margin: 0; font-size: clamp(18px, 5.1vw, 22px); font-weight: 700; line-height: 1.2; text-align: center; }
+.me-svg { display: block; flex: none; width: 20px; height: 20px; }
+
+/* Inset cards of rows with hairlines between them (from the label on, under the icons). */
+.me-group { margin: 0; padding: 0; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.me-row { position: relative; width: 100%; min-height: var(--me-row); display: flex; align-items: center; gap: 12px; padding: 6px 14px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: background 0.12s ease; }
+button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05); }
+.me-row:focus-visible { outline-offset: -3px; }
+.me-row + .me-row::before { content: ""; position: absolute; top: 0; inset-inline: 56px 0; height: 1px; background: var(--line); }
+.me-group.plain .me-row + .me-row::before { inset-inline-start: 14px; }
+.me-row:has(.me-lbl small) { padding-block: 10px; }
+.me-tile { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(91, 140, 255, 0.16); color: #8fb0ff; }
+.me-tile .me-svg { width: 18px; height: 18px; }
+.me-tile.mint { background: rgba(95, 224, 189, 0.15); color: #5fe0bd; }
+.me-tile.grey { background: rgba(255, 255, 255, 0.08); color: rgba(244, 245, 247, 0.78); }
+.me-lbl { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.me-lbl small { display: block; font-weight: 400; font-size: var(--me-fs-s); color: var(--muted); margin-top: 2px; line-height: 1.35; }
+.me-val { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--me-fs-s); }
+.me-chev { width: 16px; height: 16px; color: rgba(244, 245, 247, 0.38); stroke-width: 2.4; margin-inline-start: -6px; }
+[dir="rtl"] .me-chev, [dir="rtl"] .me-back .me-svg { transform: scaleX(-1); }
+/* The smallest phones: the label wins over a value that is only a nicety. */
+@media (max-width: 350px) {
+  .me-row { gap: 10px; padding-inline: 12px; }
+  .me-row + .me-row::before { inset-inline-start: 52px; }
+  .me-val.opt { display: none; }
+}
+
+/* You, at the top: picture, name, and what is behind the row. */
+.me-idrow { min-height: clamp(60px, 17vw, 72px); }
+@media (max-height: 700px) { .me-idrow { min-height: 60px; } }
+.me-row.me-idrow { padding-block: 8px; }
+.avatar.me-idav { flex: none; width: clamp(44px, 12.3vw, 52px); height: clamp(44px, 12.3vw, 52px); font-size: 1.1rem; background: linear-gradient(135deg, #5b8cff, #5fe0bd); color: #0b0d10; }
+.me-idav svg { width: 60%; height: 60%; }
+.me-idrow .me-lbl { font-size: clamp(16px, 4.5vw, 19px); font-weight: 700; }
+.me-idrow .me-lbl small { margin-top: 1px; }
+/* The shortest phones (320x568): a little less air at the top, so every row clears the Call button. */
+@media (max-height: 600px) {
+  .me { padding-top: calc(4px + var(--safe-t)); --me-gap: 7px; }
+  .me .profile-head { min-height: 44px; }
+  .me-idrow { min-height: 56px; }
+  .avatar.me-idav { width: 40px; height: 40px; }
+}
+
+/* Notifications: the switch right on the row. What stands in its way (blocked, not on the Home Screen
+   yet, not asked yet) is a short line under the label, with Turn on where a tap can fix it. */
+.me-row.me-switchrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; cursor: default; }
+/* The label runs the whole width and height of the top line, under the switch too, so a tap anywhere
+   on it (not only on the small switch) turns notifications on or off. */
+.me-switchlbl { grid-column: 1 / -1; grid-row: 1; min-width: 0; min-height: var(--me-row); margin: -6px -14px; padding: 6px calc(14px + 52px + 12px) 6px 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+[dir="rtl"] .me-switchlbl { padding-left: calc(14px + 52px + 12px); padding-right: 14px; }
+.me-switchrow .switch { grid-column: 2; grid-row: 1; position: relative; z-index: 1; }
+@media (max-width: 350px) {
+  .me-switchlbl { gap: 10px; margin-inline: -12px; padding-left: 12px; padding-right: calc(12px + 52px + 10px); }
+  [dir="rtl"] .me-switchlbl { padding-left: calc(12px + 52px + 10px); padding-right: 12px; }
+}
+.me-switchrow.has-sub .switch { grid-row: 1 / span 2; }
+.me-row.me-switchrow.has-sub { padding-bottom: 8px; }
+.me-sub { grid-column: 1; grid-row: 2; margin: -6px 0 0; padding-inline-start: 42px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; font-size: var(--me-fs-s); line-height: 1.35; color: #ffcf70; }
+.me-sub .me-link { min-height: 44px; margin-block: -12px; padding: 0 2px; font-size: inherit; }
+.me-link { min-height: 44px; display: inline-flex; align-items: center; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+.me-link.quiet { color: var(--muted); font-weight: 600; }
+@media (max-width: 350px) { .me-sub { padding-inline-start: 40px; } }
+
+.me-legal { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 4px; margin-top: -2px; color: var(--muted); font-size: var(--me-fs-s); }
+.me-legal a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 8px; color: var(--muted); text-decoration: none; }
+.me-legal span { opacity: 0.6; }
+
+/* A page opened from a row: "‹ Me" at the start, the title in the middle, "Saved" at the end. The
+   sides are at least as wide as what they hold, so a long title wraps rather than covering them. */
+.me-bar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(max-content, 1fr); align-items: center; gap: 8px; min-height: 48px; }
+.me-bar h1 { grid-column: 2; overflow-wrap: anywhere; text-wrap: balance; }
+.me-bar h1:focus { outline: none; }
+.me-back { grid-column: 1; grid-row: 1; justify-self: start; min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; gap: 2px; margin-inline-start: -6px; padding: 0; padding-inline-end: 10px; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.me-back .me-svg { width: 22px; height: 22px; stroke-width: 2.2; }
+.me-saved { grid-column: 3; grid-row: 1; justify-self: end; display: grid; }
+.me-saved > span { grid-area: 1 / 1; display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; white-space: nowrap; font-size: var(--me-fs-s); font-weight: 600; color: #3ddc84; }
+.me-saved .me-svg { width: 16px; height: 16px; stroke-width: 2.4; }
+.me-saved-room { visibility: hidden; }
+.me-saved-now { opacity: 0; transition: opacity 0.2s ease; }
+.me-saved-now.on { opacity: 1; }
+.me-page { animation: me-push 0.26s cubic-bezier(0.2, 0.8, 0.3, 1); }
+[dir="rtl"] .me-page { animation-name: me-push-rtl; }
+.me-top.back { animation: me-pop 0.22s cubic-bezier(0.2, 0.8, 0.3, 1); }
+[dir="rtl"] .me-top.back { animation-name: me-pop-rtl; }
+@keyframes me-push { from { transform: translateX(32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes me-push-rtl { from { transform: translateX(-32px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes me-pop { from { transform: translateX(-20px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes me-pop-rtl { from { transform: translateX(20px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .me-page, .me-top.back { animation: none; } }
+
+/* What is on the pages. */
+.me-sect { margin: 0 0 calc(var(--me-gap) * -0.45); padding: 4px 4px 0; font-size: var(--me-fs-s); font-weight: 600; color: var(--muted); }
+.me-hint { margin: calc(var(--me-gap) * -0.45) 0 0; padding: 0 4px; font-size: var(--me-fs-s); line-height: 1.4; color: var(--muted); }
+.pcard .me-hint { margin: 0; padding: 0; }
+.me-keys { margin: 0; font-size: var(--me-fs-xs); line-height: 1.4; text-align: center; color: var(--muted); }
+/* The keyboard line, only where there is a keyboard and a mouse. */
+@media (hover: none), (pointer: coarse) { .me-keys { display: none; } }
+.me-empty { margin: 0; padding: 16px 14px; border-radius: 14px; border: 1px dashed rgba(255, 255, 255, 0.18); color: var(--muted); text-align: center; line-height: 1.45; }
+/* A choice of two or four, joined into one control. */
+.me-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); }
+.me-seg > button { min-width: 0; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; cursor: pointer; transition: background 0.15s ease; }
+.me-seg > button.on { background: var(--accent); color: var(--accent-ink); }
+.me-seg > button:focus-visible { outline-offset: -2px; }
+.me-seg.sizes > button { color: var(--text); font-weight: 700; }
+.me-seg.sizes > button.on { color: var(--accent-ink); }
+/* I speak: every language, the one spoken ticked. */
+.me-langs .me-row { min-height: 46px; padding-block: 4px; }
+.me-radio:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 8px; }
+.me-radio.on .me-lbl { color: var(--accent); }
+.me-check { flex: none; width: 20px; color: var(--accent); }
+.me-check .me-svg { stroke-width: 2.4; }
+.me-blocked .me-row { cursor: default; }
+/* The cards on the pages, a finger tall throughout. */
+.me .pcard { padding: 14px; gap: 10px; }
+.me .pcard h2 { font-size: var(--me-fs); }
+.me .btn.small, .me .topic, .me .add-row input, .me .move-manual textarea { min-height: 44px; }
+.me .topic { min-width: 44px; }
+.me .chips .chip { min-height: 36px; padding-block: 2px; }
+.me .chip button { position: relative; width: 30px; height: 30px; }
+.me .chip button::after { content: ""; position: absolute; inset: -7px; }
+.me .talks { display: flex; flex-direction: column; gap: 10px; }
+.me .talk-switch { min-height: var(--me-row); padding: 6px 14px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.me .talks > p.muted { margin: 0; padding: 0 4px; font-size: var(--me-fs-s); line-height: 1.4; }
+/* Your profile: the picture (tap to change it), then the fields. */
+.me-photo { display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 4px; }
+.me-photo .photo-pick { border-radius: 50%; }
+.avatar.me-photo-av { width: clamp(84px, 25vw, 104px); height: clamp(84px, 25vw, 104px); font-size: 2rem; background: linear-gradient(135deg, #5b8cff, #5fe0bd); color: #0b0d10; }
+.me-photo-av svg { width: 50%; height: 50%; }
+.me-photo .photo-badge { right: 0; bottom: 0; width: 30px; height: 30px; }
+.me-photo .photo-badge .me-svg { width: 15px; height: 15px; stroke-width: 2.2; }
+[dir="rtl"] .me-photo .photo-badge { right: auto; left: 0; }
+.me-photo-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+.me-fields .field input, .me-fields .gender-select { min-height: 46px; background-color: var(--surface-2); }
+/* Menus in right-to-left languages: the arrow at the other end, with room kept for it, so it never
+   sits on the words. */
+[dir="rtl"] .me .gender-select { padding-left: 34px; padding-right: 14px; background-position: 12px 50%, 18px 50%; }
 
 /* Buttons, fields and menus use the app font too (browsers give them the system font by default). */
 button, input, select, textarea { font-family: inherit; }

@@ -174,9 +174,10 @@ try {
   if ((await perm(p)) !== "default") fail("Not now must leave the browser's own setting alone");
   step("The Me page's switch is still the way to turn it on later");
   await p.goto(BASE + "/profile");
-  await p.locator("details.pgroup").filter({ hasText: "Captions and notifications" }).locator("summary").click();
-  if (!(await p.getByRole("switch", { name: "Tell me when someone's waiting" }).isChecked())) fail("the setting itself stays on: Not now only puts the question off");
-  await p.getByRole("button", { name: "Turn on" }).click();
+  if (!(await p.getByRole("switch", { name: "Notifications" }).isChecked())) fail("the setting itself stays on: Not now only puts the question off");
+  // Not allowed yet: said under the switch, with Turn on beside it.
+  await p.locator(".me-sub").getByText("Not allowed yet").waitFor();
+  await p.locator(".me-sub").getByRole("button", { name: "Turn on" }).click();
   await p.waitForFunction(() => window.__asks.length === 1, null, { timeout: 5000 });
   await p.context().close();
 

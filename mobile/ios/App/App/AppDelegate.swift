@@ -15,6 +15,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // iOS offer microphone modes such as Voice Isolation for this app.
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playAndRecord, mode: .videoChat, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+        // Without this iOS silences the tap feel (haptics) whenever the microphone is on, so the
+        // buttons of a call, End included, would give none.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
         // Notifications ("Ezgi is waiting for you", a call ringing): taps and the answer buttons
         // come to this class (see the extension below). Both must be in place before launch
         // ends, because the app can be started by a tap on a notification or one of its buttons.
@@ -78,6 +81,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(VoiceFocusPlugin())
         bridge?.registerPluginInstance(SimpaticoNotifyPlugin())
         bridge?.registerPluginInstance(SimpaticoCallsPlugin())
+        bridge?.registerPluginInstance(SimpaticoHapticsPlugin())
         // Capacitor would otherwise answer notifications itself (and do nothing with them). It is
         // told not to in capacitor.config.ts (ios.handleApplicationNotifications); this makes sure.
         UNUserNotificationCenter.current().delegate = UIApplication.shared.delegate as? UNUserNotificationCenterDelegate
@@ -86,11 +90,25 @@ class MainViewController: CAPBridgeViewController {
         // paused with it: keep the audio session active and un-mute the web view's microphone if
         // the system muted it on the way out.
         backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.unmutes = 0
             self?.keepMicrophoneLive()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self?.keepMicrophoneLive() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { self?.keepMicrophoneLive() }
+            for after in [1.0, 4.5, 8.0, 15.0] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + after) { self?.keepMicrophoneLive() }
+            }
+        }
+        // iOS can mute it again a few seconds later (seen in calls: about 4 s after leaving the
+        // app), so also answer every change as it happens, not only at set times.
+        if #available(iOS 15.0, *), let web = bridge?.webView {
+            micObservation = web.observe(\.microphoneCaptureState, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.keepMicrophoneLive() }
+            }
         }
     }
+
+    private var micObservation: NSKeyValueObservation?
+    // How many times the microphone was switched back on since leaving the app: a limit, so this
+    // can never fight iOS in a loop.
+    private var unmutes = 0
 
     private func keepMicrophoneLive() {
         guard UIApplication.shared.applicationState != .active, let web = bridge?.webView else { return }
@@ -100,7 +118,8 @@ class MainViewController: CAPBridgeViewController {
             // A call with the phone's own call system (PhoneCalls.swift, an experiment that is off
             // unless turned on) keeps the audio going itself, and must be the one to activate it.
             if !PhoneCalls.shared.hasCall { try? AVAudioSession.sharedInstance().setActive(true) }
-            if web.microphoneCaptureState == .muted {
+            if web.microphoneCaptureState == .muted, unmutes < 40 {
+                unmutes += 1
                 web.setMicrophoneCaptureState(.active, completionHandler: nil)
             }
         }
@@ -108,6 +127,34 @@ class MainViewController: CAPBridgeViewController {
 
     deinit {
         if let o = backgroundObserver { NotificationCenter.default.removeObserver(o) }
+        micObservation?.invalidate()
+    }
+}
+
+/// The feel of a tap (lib/haptics.ts): a light knock for a button, a tick for a choice, a firmer
+/// one for something that matters and the firmest for ending a call or a conversation.
+public class SimpaticoHapticsPlugin: CAPPlugin, CAPBridgedPlugin {
+    public let identifier = "SimpaticoHapticsPlugin"
+    public let jsName = "SimpaticoHaptics"
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "tap", returnType: CAPPluginReturnPromise),
+    ]
+    private let light = UIImpactFeedbackGenerator(style: .light)
+    private let firm = UIImpactFeedbackGenerator(style: .medium)
+    private let end = UIImpactFeedbackGenerator(style: .rigid)
+    private let select = UISelectionFeedbackGenerator()
+
+    @objc func tap(_ call: CAPPluginCall) {
+        let kind = call.getString("kind") ?? "light"
+        DispatchQueue.main.async {
+            switch kind {
+            case "select": self.select.selectionChanged(); self.select.prepare()
+            case "firm": self.firm.impactOccurred(); self.firm.prepare()
+            case "end": self.end.impactOccurred(intensity: 1.0); self.end.prepare()
+            default: self.light.impactOccurred(intensity: 0.8); self.light.prepare()
+            }
+        }
+        call.resolve()
     }
 }
 

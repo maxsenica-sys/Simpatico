@@ -534,10 +534,12 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
         });
     }
   }
+  // Your own video on the bottom half of the screen (the right half in landscape).
+  const split = !!(s.camOn && s.selfVideo && selfMode === "split");
 
   return (
     <main
-      className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${s.camOn && s.selfVideo && selfMode === "split" ? "split" : ""}`}
+      className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${split ? "split" : ""}`}
       style={{ ["--cap-size" as string]: CAPTION_SIZES[prefs.size] }}
     >
       <video
@@ -581,7 +583,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
         <div className="call-status">
           {!(calling && answeredAway) && <div className="spinner" aria-hidden="true" />}
           <p>{status}</p>
-          {s.phase === "waiting" && !calling && <ShareLink url={shareUrl} qr={group || wide} />}
+          {s.phase === "waiting" && !calling && <ShareLink url={shareUrl} qr={group || wide} compact={split} />}
           {calling && !s.ring && waitedLong && (
             <>
               <p className="muted small ring-hint">{t("ringNoAnswer", { name: callee ?? "" })}</p>

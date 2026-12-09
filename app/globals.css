@@ -360,9 +360,14 @@ p { margin: 0; line-height: 1.5; }
 .self.split { inset: 50% 0 0 0; width: auto; aspect-ratio: auto; border-radius: 0; border: 0; border-top: 2px solid #000; box-shadow: none; cursor: pointer; }
 .call.split .remote, .call.split .no-video { top: 0; left: 0; right: auto; bottom: auto; width: 100%; height: 50%; }
 .call.split .captions-zone { z-index: 5; }
+/* Waiting, connecting or failed: the card moves into the other person's half, below the controls. */
+.call.split .call-status { bottom: 50%; justify-content: flex-end; gap: 10px; padding: calc(max(var(--safe-t), 8px) + 124px) 20px 16px; overflow-y: auto; }
+.call.split .call-status .spinner { width: 22px; height: 22px; }
+.call.split .call-status h2 { font-size: 1.15rem; }
 @media (orientation: landscape) {
   .self.split { inset: 0 0 0 50%; border-top: 0; border-left: 2px solid #000; }
   .call.split .remote, .call.split .no-video { width: 50%; height: 100%; }
+  .call.split .call-status { bottom: 0; right: 50%; justify-content: center; }
 }
 .self video { width: 100%; height: 100%; object-fit: cover; display: block; }
 /* Front / back camera, on your own picture. */
@@ -1788,3 +1793,25 @@ button, input, select, textarea { font-family: inherit; }
 }
 @media (prefers-reduced-motion: reduce) { .askcard { animation: none; } }
 .ring-hint { margin-top: 6px; max-width: 320px; }
+
+/* ---------------------------------------------------------------- press
+   Everything you can tap gives under the finger and springs back when you let go: quick in,
+   softer out. (On iPhone the app also gives a small knock, lib/haptics.ts.) */
+.btn, .round-btn, .ip-mid .pill, .round, .seg-btn, .ip-lang, .ip-choice, .ip-lang-item, .cc-pill, .tab, .waiting-join,
+.stage-label, .self-flip, .tab-call-circle, .free-chip-in {
+  transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, filter 0.15s ease;
+}
+.btn:active:not(:disabled), .ip-choice:active { transform: scale(0.97); filter: brightness(0.9); transition-duration: 0.07s; }
+.round-btn:active, .ip-mid .pill:active, .seg-btn:active, .ip-lang:active, .cc-pill:active, .waiting-join:active, .stage-label:active { transform: scale(0.92); filter: brightness(0.85); transition-duration: 0.07s; }
+.join-back:active { transform: translateY(-50%) scale(0.92); }
+.ctrl:active .round { transform: scale(0.9); filter: brightness(0.85); transition-duration: 0.07s; }
+.tab:active { transform: scale(0.9); transition-duration: 0.07s; }
+.ip-lang-item:active { filter: brightness(0.85); transition-duration: 0.07s; }
+.me-back:active { opacity: 0.5; }
+/* Ending: the firmest press. */
+.ctrl.danger:active .round, .ip-mid .pill.end:active { transform: scale(0.86); filter: brightness(0.8); }
+@media (prefers-reduced-motion: reduce) {
+  .btn, .round-btn, .ip-mid .pill, .round, .seg-btn, .ip-lang, .ip-choice, .ip-lang-item, .cc-pill, .tab, .waiting-join, .stage-label, .self-flip, .tab-call-circle, .free-chip-in { transition-property: background-color, box-shadow, opacity, filter; }
+  .btn:active, .round-btn:active, .ip-mid .pill:active, .seg-btn:active, .ip-lang:active, .ip-choice:active, .cc-pill:active, .waiting-join:active, .stage-label:active, .ctrl:active .round, .tab:active { transform: none !important; }
+  .join-back:active { transform: translateY(-50%) !important; }
+}

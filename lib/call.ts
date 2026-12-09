@@ -12,6 +12,9 @@ import { WeakPrompt } from "./weakPrompt";
 import { ScreenAwake } from "./wakeLock";
 import { getCameraTrack, getMicTrack, hasMultipleCameras, isMobileDevice } from "./media";
 
+/** "This phone is in a call in room X", refreshed every few seconds (Call.noteRestart). */
+const LIVE_KEY = "talk.liveCall";
+
 export type Phase =
   | "joining" // socket connecting / join in flight
   | "waiting" // alone in the room
@@ -297,6 +300,7 @@ export class CallController {
 
   /** Must be called from the Join tap (user gesture) so iOS allows audio. */
   async start() {
+    this.noteRestart();
     this.awake.on();
     window.addEventListener("online", this.onNetwork);
     (navigator as { connection?: EventTarget }).connection?.addEventListener?.("change", this.onNetwork);
@@ -627,7 +631,35 @@ export class CallController {
     setTimeout(() => this.recoverLocalTracks(), 300);
   };
 
+  // ------------------------------------------------------------ was the call cut off?
+  // While a call is on, the phone notes "still on" every few seconds. A Leave clears it. If a
+  // call starts in the same room while the note is still there, the last one ended without a
+  // Leave: the page crashed or iOS closed the app. Reported once, with timings only.
+  private liveTimer: ReturnType<typeof setInterval> | null = null;
+  private restarted: { ms: number; away: boolean } | null = null;
+
+  private noteRestart() {
+    try {
+      const prev = JSON.parse(localStorage.getItem(LIVE_KEY) ?? "null") as { room?: string; at?: number; away?: boolean } | null;
+      if (prev?.room === this.room && typeof prev.at === "number" && Date.now() - prev.at < 15 * 60_000) {
+        this.restarted = { ms: Date.now() - prev.at, away: !!prev.away };
+      }
+    } catch {}
+    const mark = () => {
+      try {
+        localStorage.setItem(LIVE_KEY, JSON.stringify({ room: this.room, at: Date.now(), away: document.hidden }));
+      } catch {}
+    };
+    mark();
+    this.liveTimer = setInterval(mark, 4000);
+  }
+
   private shutdown() {
+    if (this.liveTimer) clearInterval(this.liveTimer);
+    this.liveTimer = null;
+    try {
+      localStorage.removeItem(LIVE_KEY);
+    } catch {}
     this.stopped = true;
     this.awake.off();
     if (this.pingTimer) clearInterval(this.pingTimer);
@@ -982,6 +1014,10 @@ export class CallController {
         this.iceServers = msg.iceServers;
         this.mediaKey = msg.mediaKey ?? "";
         if (!msg.fresh && this.state.reconnecting) this.log("socket_back", { tries: this.wsRetry });
+        if (this.restarted) {
+          this.log("restart_mid_call", { lastSeenMs: this.restarted.ms, wasAway: this.restarted.away });
+          this.restarted = null;
+        }
         this.set({ reconnecting: false, kind: msg.kind, max: msg.max });
         const present = new Set(msg.peers.map((p) => p.id));
         for (const p of this.state.participants) if (!present.has(p.id)) this.removeParticipant(p.id);

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { BRAND } from "@/shared/brand";
 import "./globals.css";
+import { TapFeel } from "@/components/TapFeel";
 
 /** The site's own address, for link previews (set SITE_URL when the real domain is live). */
 const SITE = process.env.SITE_URL ?? "https://talk-calls.fly.dev";
@@ -44,7 +45,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <link key={w} rel="preload" href={`/fonts/nunito-latin-${w}-normal.woff2`} as="font" type="font/woff2" crossOrigin="anonymous" />
         ))}
       </head>
-      <body>{children}</body>
+      <body>
+        <TapFeel />
+        {children}
+      </body>
     </html>
   );
 }

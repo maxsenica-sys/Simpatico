@@ -17,6 +17,7 @@ import { SelfView, type SelfMode } from "./SelfView";
 import { ShareLink } from "./ShareLink";
 import { Transcript } from "./Transcript";
 import { detectEnv } from "@/lib/env";
+import { hasMicModes, showMicModes } from "@/lib/native";
 import { suggestNames } from "@/lib/suggest";
 import { MAX_WORDS, loadProfile, myCallCode, saveProfile } from "@/lib/profile";
 import { followCards, markNotifyAsked, noteWhenHidden, notifyEnabled, pushPermission } from "@/lib/push";
@@ -709,6 +710,22 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
                   {s.inRoom ? "✓" : ""}
                 </i>
               </button>
+              {/* The iPhone's own Mic Mode panel: it only opens while the microphone is in use, as now. */}
+              {hasMicModes() && !s.noMic && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    void showMicModes();
+                    setMore(false);
+                  }}
+                >
+                  <IsolationIcon />
+                  <span>
+                    {t("voiceIsolation")}
+                    <small>{t("voiceIsolationHint")}</small>
+                  </span>
+                </button>
+              )}
               {!group && stage?.name && (
                 <button
                   role="menuitem"
@@ -1308,5 +1325,15 @@ function SourceCard({ fold }: { fold: Fold }) {
         </button>
       </div>
     </EndRow>
+  );
+}
+
+/** A microphone with the noise around it cut away. */
+function IsolationIcon() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M6 11a6 6 0 0 0 12 0M12 17v3.5M3 8v6M21 8v6" />
+    </svg>
   );
 }

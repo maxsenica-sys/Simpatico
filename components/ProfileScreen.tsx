@@ -1,6 +1,6 @@
 "use client";
 import { SavedTalks } from "./SavedTalks";
-import { FreeMinutesChip } from "./FreeMinutes";
+import { FreeMinutesChip, PlanRow } from "./FreeMinutes";
 import { clearTalks, forgetKeepChoice, listDrafts, listTalks } from "@/lib/saved";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,6 +17,7 @@ import { clearProfile, countries, loadProfile, readTransfer, saveProfile, type P
 import { autoDetect, langFromChoice, setAutoDetect, withDetect } from "@/lib/prefs";
 import { baseLang, langInfo } from "@/shared/lang";
 import { useLang } from "./LangRoot";
+import { setShowActive, showActive } from "@/lib/waiting";
 import { Icon, NavRow, SubPage, Tile } from "./me/ui";
 import { AboutPage } from "./me/AboutPage";
 import { SpeakPage } from "./me/SpeakPage";
@@ -62,6 +63,7 @@ export function ProfileScreen() {
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [incoming, setIncoming] = useState<Transfer | null>(null);
   const [notify, setNotify] = useState(true);
+  const [showingActive, setShowingActive] = useState(true);
   const [perm, setPerm] = useState<ReturnType<typeof pushPermission>>("default");
   const [iosBrowser, setIosBrowser] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
@@ -86,6 +88,7 @@ export function ProfileScreen() {
     setAuto(autoDetect());
     setIncoming(readTransfer(location.hash));
     setNotify(notifyEnabled());
+    setShowingActive(showActive());
     setPerm(pushPermission());
     // The iPhone app has to ask the phone where notifications stand (a browser knows at once).
     void refreshPushPermission().then(setPerm);
@@ -362,12 +365,32 @@ export function ProfileScreen() {
                 }}
               />
             </div>
+            <label className="me-row" htmlFor="me-active">
+              <Tile name="person" tint="mint" />
+              <span className="me-lbl">
+                {t("showActive")}
+                <small id="me-active-hint">{t("showActiveHint")}</small>
+              </span>
+              <input
+                id="me-active"
+                type="checkbox"
+                role="switch"
+                className="switch"
+                checked={showingActive}
+                aria-describedby="me-active-hint"
+                onChange={(e) => {
+                  setShowActive(e.target.checked);
+                  setShowingActive(e.target.checked);
+                }}
+              />
+            </label>
             <NavRow icon="talks" tint="mint" label={t("savedTalks")} value={talks ? String(talks) : ""} page="saved" onOpen={() => open("saved")} />
             {/* Only while somebody is blocked. */}
             {blocked.length > 0 && <NavRow icon="block" tint="mint" label={t("blockedTitle")} value={String(blocked.length)} page="blocked" onOpen={() => open("blocked")} />}
           </div>
 
           <div className="me-group">
+            <PlanRow />
             <NavRow icon="phone" tint="grey" label={t("meGroupData")} value={t("meDataValue")} opt page="data" onOpen={() => open("data")} />
           </div>
 

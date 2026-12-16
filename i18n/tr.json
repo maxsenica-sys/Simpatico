@@ -489,5 +489,13 @@
   "sourceTitle": "Simpatico'yu nerede buldun?",
   "sourceFriend": "Bir arkadaş",
   "sourceOther": "Başka bir yer",
-  "sourceThanks": "Teşekkürler, çok yardımcı oldu."
+  "sourceThanks": "Teşekkürler, çok yardımcı oldu.",
+  "planRow": "Plan ve kodlar",
+  "activeAgo": "{n} dk önce aktifti",
+  "showActive": "Aktif olduğumu göster",
+  "showActiveHint": "Diğerleri \"5 dk önce aktifti\" görür. Kapalıyken iki taraf da görmez.",
+  "captionBoxHint": "Altyazıların arkasında koyu bir şerit; parlak görüntüde de kolay okunur.",
+  "micModesHint": "Etrafındaki gürültüyü keser, yalnızca senin sesin duyulur. iPhone bunu yalnızca arama sırasında sunar: Diğer'e, sonra Ses yalıtımı'na dokun.",
+  "voiceIsolation": "Ses yalıtımı",
+  "voiceIsolationHint": "Etrafındaki gürültüyü kes"
 }

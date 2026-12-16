@@ -9,7 +9,28 @@ import { noteMyAsks, PRESENCE_NOW, type AskIn, type MyAsk } from "./ask";
 /** `ringAt`: they are alone in the room, calling (when the ring began, to tell one ring from the next). */
 export type Waiting = { name: string; room: string; person: RecentPerson | null; ringAt?: number };
 /** `asks`: "Are you free?" questions waiting for my answer (lib/ask.ts). */
-export type Presence = { waiting: Waiting[]; active: RecentPerson[]; asks: AskIn[] };
+/** `seen`: for a private room (pair code), how many minutes ago the other person last had the app open, within the hour. */
+export type Presence = { waiting: Waiting[]; active: RecentPerson[]; seen: Record<string, number>; asks: AskIn[] };
+
+const SHOW_KEY = "talk.showActive";
+
+/**
+ * "Show when I'm active" (Me): on unless turned off. Both ways, as in most chat apps: with it off,
+ * nobody sees "Active now" or "Active 5 min ago" for me, and I don't see it for anyone either.
+ */
+export function showActive(): boolean {
+  try {
+    return localStorage.getItem(SHOW_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+export function setShowActive(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(SHOW_KEY);
+    else localStorage.setItem(SHOW_KEY, "0");
+  } catch {}
+}
 
 const CHECK_MS = 8_000;
 const ACTIVE_MS = 20_000;
@@ -17,6 +38,7 @@ const ACTIVE_MS = 20_000;
 type Answer = {
   waiting: Record<string, string[]>;
   active?: Record<string, string[]>;
+  seen?: Record<string, number>;
   ringing?: Record<string, number>;
   asks?: Record<string, { name: string; token: string; at: number }>;
   answers?: Record<string, MyAsk>;
@@ -51,7 +73,7 @@ if (typeof window !== "undefined") window.addEventListener(PRESENCE_NOW, () => (
  */
 export function usePresence(recent: RecentPerson[], me: string, opts: { announce?: boolean } = {}): Presence {
   const announce = opts.announce ?? true;
-  const [state, setState] = useState<Presence>({ waiting: [], active: [], asks: [] });
+  const [state, setState] = useState<Presence>({ waiting: [], active: [], seen: {}, asks: [] });
   const sig = recent.map((r) => `${r.name}|${r.room ?? ""}|${r.pair ?? ""}`).join(",");
   useEffect(() => {
     let live = true;
@@ -62,8 +84,18 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
     const cards = [...new Set(recent.map((r) => r.room).filter((r): r is string => !!r && r !== mine))];
     const query = [`${mine}:${peerIdFor(mine)}`, ...cards.map((c) => `${c}:${peerIdFor(c)}`), ...pairs.map((p) => `${p.code}:${p.seat}`)].slice(0, 50).join(",");
 
+    const show = showActive();
+    let forgotten = false;
     const sayActive = (gone = false) => {
-      if (!announce || !pairs.length || (!me && !gone)) return;
+      if (!announce || !pairs.length) return;
+      // Turned off: the server is told once to drop any trace of this phone, then nothing more.
+      if (!show) {
+        if (forgotten) return;
+        forgotten = true;
+        void fetch("/api/active", { method: "POST", body: JSON.stringify({ rooms: pairs, forget: true }), headers: { "Content-Type": "application/json" } }).catch(() => {});
+        return;
+      }
+      if (!me && !gone) return;
       const body = JSON.stringify({ name: me, rooms: pairs, gone: gone || undefined });
       try {
         if (gone && navigator.sendBeacon?.("/api/active", new Blob([body], { type: "application/json" }))) return;
@@ -86,7 +118,9 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
               if (!waiting.some((x) => x.person ? x.person === person : samePerson(x.name, name))) waiting.push({ name: person?.name ?? name, room, person, ringAt: res.ringing?.[room] });
             }
           }
-          const active = recent.filter((p) => p.pair && res.active?.[p.pair]?.length);
+          const active = show ? recent.filter((p) => p.pair && res.active?.[p.pair]?.length) : [];
+          const seen: Record<string, number> = {};
+          if (show) for (const p of recent) if (p.pair && typeof res.seen?.[p.pair] === "number" && !isBlockedName(p.name)) seen[p.pair] = res.seen[p.pair];
           // "Are you free?": questions to me (from the person of that private room, or someone on my card).
           const asks: AskIn[] = [];
           for (const [room, a] of Object.entries(res.asks ?? {})) {
@@ -95,7 +129,7 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
             asks.push({ room, name: person?.name ?? a.name, token: a.token, at: a.at, person });
           }
           noteMyAsks(res.answers ?? {});
-          if (live) setState({ waiting: waiting.filter((w) => !isBlockedName(w.name)), active: active.filter((p) => !isBlockedName(p.name)), asks: asks.filter((a) => !isBlockedName(a.name)) });
+          if (live) setState({ waiting: waiting.filter((w) => !isBlockedName(w.name)), active: active.filter((p) => !isBlockedName(p.name)), seen, asks: asks.filter((a) => !isBlockedName(a.name)) });
         } catch {}
       }
       if (live) checkTimer = setTimeout(check, CHECK_MS);

@@ -489,5 +489,13 @@
   "sourceTitle": "你是在哪里发现 Simpatico 的？",
   "sourceFriend": "朋友",
   "sourceOther": "其他地方",
-  "sourceThanks": "谢谢，这对我们很有帮助。"
+  "sourceThanks": "谢谢，这对我们很有帮助。",
+  "planRow": "套餐和兑换码",
+  "activeAgo": "{n} 分钟前在线",
+  "showActive": "显示我的在线状态",
+  "showActiveHint": "别人会看到\"5 分钟前在线\"。关闭后双方都看不到。",
+  "captionBoxHint": "在字幕后加一条深色底，明亮的画面上也容易看清。",
+  "micModesHint": "去掉你周围的噪音，只留下你的声音。iPhone 只在通话中提供：点\"更多\"，再点\"语音突显\"。",
+  "voiceIsolation": "语音突显",
+  "voiceIsolationHint": "去掉周围的噪音"
 }

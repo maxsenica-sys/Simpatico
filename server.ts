@@ -359,31 +359,40 @@ function callerGone(code: string, seat: string) {
 
 /**
  * "Active now": phones with Simpatico open on the home screen say so every 20 s, for the
- * private rooms they share with people (lib/pair.ts). Kept in memory for 45 s, never stored.
+ * private rooms they share with people (lib/pair.ts). Afterwards, for an hour, "Active 5 min ago"
+ * (whole minutes only). Kept in memory, never stored; someone who turns it off is forgotten at once.
  */
-const active = new Map<string, Map<string, { name: string; at: number }>>();
+const active = new Map<string, Map<string, { name: string; at: number; gone?: boolean }>>();
 const ACTIVE_MS = 45_000;
+const SEEN_MS = 60 * 60_000;
 const CODE = /^[a-z0-9]{10}$/;
 const SEAT_ID = /^[\w-]{8,64}$/;
 
 /** POST /api/active { name, rooms: [{code, seat}], gone?: true } */
 async function markActive(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
-  const b = (await readBody(req, 8192)) as { name?: unknown; rooms?: unknown; gone?: unknown } | null;
+  const b = (await readBody(req, 8192)) as { name?: unknown; rooms?: unknown; gone?: unknown; forget?: unknown } | null;
   const name = typeof b?.name === "string" ? b.name.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40) : "";
   const rooms = Array.isArray(b?.rooms) ? (b.rooms as { code?: unknown; seat?: unknown }[]).slice(0, 50) : [];
   const now = Date.now();
   for (const r of rooms) {
     if (typeof r?.code !== "string" || !CODE.test(r.code) || typeof r.seat !== "string" || !SEAT_ID.test(r.seat)) continue;
     let m = active.get(r.code);
-    if (b?.gone === true) {
+    // Turned off: no trace left.
+    if (b?.forget === true) {
       m?.delete(r.seat);
+      continue;
+    }
+    // Left the app: no longer "now", but "a minute ago" from here.
+    if (b?.gone === true) {
+      const x = m?.get(r.seat);
+      if (x) m!.set(r.seat, { name: x.name, at: now, gone: true });
       continue;
     }
     if (!name) continue;
     if (!m) active.set(r.code, (m = new Map()));
     m.set(r.seat, { name, at: now });
   }
-  if (active.size > 50_000) for (const [c, m] of active) if (![...m.values()].some((x) => now - x.at < ACTIVE_MS)) active.delete(c);
+  if (active.size > 50_000) for (const [c, m] of active) if (![...m.values()].some((x) => now - x.at < SEEN_MS)) active.delete(c);
   res.writeHead(204);
   res.end();
 }
@@ -396,6 +405,7 @@ async function markActive(req: import("node:http").IncomingMessage, res: import(
 function presence(codes: string, res: import("node:http").ServerResponse) {
   const waiting: Record<string, string[]> = {};
   const here: Record<string, string[]> = {};
+  const seen: Record<string, number> = {};
   const ringing: Record<string, number> = {};
   // "Are you free?": a question waiting for me (with the token to answer it), or my own question and its answer.
   const asks: Record<string, { name: string; token: string; at: number }> = {};
@@ -416,10 +426,16 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
     const a = askFor(code, seat ?? "", now);
     if (a?.answer) answers[code] = a.answer;
     if (a?.ask) asks[code] = a.ask;
-    const on = [...(active.get(code)?.entries() ?? [])].filter(([s, x]) => s !== seat && now - x.at < ACTIVE_MS).map(([, x]) => x.name);
+    const others = [...(active.get(code)?.entries() ?? [])].filter(([s]) => s !== seat).map(([, x]) => x);
+    const on = others.filter((x) => !x.gone && now - x.at < ACTIVE_MS).map((x) => x.name);
     if (on.length) here[code] = on;
+    else {
+      // The most recent time anyone else had it open, in whole minutes (1 at least), within the hour.
+      const last = Math.max(0, ...others.map((x) => x.at));
+      if (last && now - last < SEEN_MS) seen[code] = Math.max(1, Math.floor((now - last) / 60_000));
+    }
   }
-  return json(res, 200, { waiting, active: here, ringing, asks, answers });
+  return json(res, 200, { waiting, active: here, seen, ringing, asks, answers });
 }
 
 /** The one person connected to this room (they are calling whoever shares it), else null. */

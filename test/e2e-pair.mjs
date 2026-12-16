@@ -49,6 +49,13 @@ try {
   await max.getByText("Active now").waitFor({ timeout: 25000 });
   console.log("  Max sees: Ezgi · Active now");
 
+  step("Ezgi leaves the app; Max's home shows when she was last on");
+  await ezgi.goto("about:blank");
+  await max.getByText("Active 1 min ago").waitFor({ timeout: 25000 });
+  console.log("  Max sees: Ezgi · Active 1 min ago");
+  await ezgi.goto(BASE);
+  await max.getByText("Active now").waitFor({ timeout: 25000 });
+
   step("Max taps Ezgi in Recent: straight to their own room, no invite");
   await max.getByRole("button", { name: "Call Ezgi" }).click();
   await max.waitForURL(new RegExp(`/r/${pairMax.pair}$`));

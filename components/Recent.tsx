@@ -79,6 +79,7 @@ export function RecentRow({
   people,
   waiting = [],
   active = [],
+  seen = {},
   onPick,
   onDetails,
   title,
@@ -89,6 +90,8 @@ export function RecentRow({
   people: RecentPerson[];
   waiting?: Waiting[];
   active?: RecentPerson[];
+  /** Minutes since they last had the app open (private rooms, within the hour). */
+  seen?: Record<string, number>;
   onPick: (p: RecentPerson, color: string) => void;
   onDetails: (p: RecentPerson, color: string) => void;
   title?: string;
@@ -115,7 +118,7 @@ export function RecentRow({
           const ask = p.pair ? asked[p.pair] : undefined;
           // After "Waiting now": their answer (a yes is the moment to call), else a quiet "Asked"
           // (the green dot still says they're active now).
-          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : when(p.at);
+          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : p.pair && seen[p.pair] ? t("activeAgo", { n: String(seen[p.pair]) }) : when(p.at);
           const askClass = isWaiting || !ask ? "" : ask.reply ? `ask-${ask.reply}` : "asked";
           return (
             <button

@@ -28,7 +28,7 @@ export function Contacts() {
     setName(loadProfile().name);
     setMyLink(`${location.origin}/r/${myCallCode()}`);
   }, []);
-  const { waiting, active } = usePresence(people, name);
+  const { waiting, active, seen } = usePresence(people, name);
   const shown = people
     .filter((p) => p.name.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -54,6 +54,7 @@ export function Contacts() {
           people={shown}
           waiting={waiting}
           active={active}
+          seen={seen}
           title={`${t("allContacts")} · ${people.length}`}
           max={Infinity}
           showLang

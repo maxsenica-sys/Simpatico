@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n";
-import { isNativeApp } from "@/lib/env";
 import { codeLink, getAllowance, listCodes, makeCode, pushKeySet, resetDay, setPushKey, useCode, type Allowance, type CodeKind, type MadeCode, type PushKeyResult } from "@/lib/usage";
 import { canShareLink, shareLink } from "@/lib/native";
 import { Notice } from "./Notice";
+import { Icon, Tile } from "./me/ui";
 
 /** Free minutes for this phone: refreshed when shown, and when told to (after a code). */
 function useAllowance(): [Allowance | null, () => void] {
@@ -74,6 +74,42 @@ function daysText(t: ReturnType<typeof useT>, n: number): string {
 }
 
 /**
+ * Me list: "Plan and codes", with where this phone stands ("Free · 2 days", "Unlimited"). Opens the
+ * same sheet as the chip, with the code box open and ready to type in.
+ */
+export function PlanRow() {
+  const t = useT();
+  const [a, refresh] = useAllowance();
+  const [open, setOpen] = useState(false);
+  const row = useRef<HTMLButtonElement>(null);
+  const value = !a ? "" : a.unlimited ? t("freeChipUnlimited") : `${t("freeChipFree")} · ${a.trialDaysLeft > 0 ? daysText(t, a.trialDaysLeft) : t("minutesShort", { n: String(a.minutesLeft) })}`;
+  return (
+    <>
+      <button ref={row} type="button" className="me-row" data-open="plan" aria-haspopup="dialog" onClick={() => a && setOpen(true)}>
+        <Tile name="key" tint="grey" />
+        <span className="me-lbl">{t("planRow")}</span>
+        {value ? <span className="me-val opt">{value}</span> : null}
+        <Icon name="right" className="me-chev" />
+      </button>
+      {open &&
+        a &&
+        createPortal(
+          <FreeSheet
+            a={a}
+            withCode
+            refresh={refresh}
+            onClose={() => {
+              setOpen(false);
+              row.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/**
  * Me page, in the bar at the top beside the title: a small chip, "Free 14 min" ("Free 12 days"
  * during the trial, "Unlimited" with a code). Its two parts sit on one line where there is room and
  * one above the other where there is not (long words on the smallest phones). Tapping it opens the
@@ -120,20 +156,19 @@ export function FreeMinutesChip() {
  * The chip's details: the allowance in words, and a code that lifts it (the owner's phones, or a
  * promotion later). On the owner's phone, also the codes to give away and the iPhone notifications key.
  */
-function FreeSheet({ a, refresh, onClose }: { a: Allowance; refresh: () => void; onClose: () => void }) {
+function FreeSheet({ a, refresh, onClose, withCode = false }: { a: Allowance; refresh: () => void; onClose: () => void; withCode?: boolean }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(withCode);
   const [code, setCode] = useState("");
   const [state, setState] = useState<"idle" | "busy" | "bad" | "ok">("idle");
-  // In the iPhone app the code box stays out of sight (App Store rules: features are unlocked through
-  // Apple's purchases): five taps on the minutes line show it, for the owner's own phones.
-  const [taps, setTaps] = useState(0);
-  const hidden = isNativeApp() && taps < 5;
+  const [gave, setGave] = useState("");
   const closeBtn = useRef<HTMLButtonElement>(null);
+  const codeBox = useRef<HTMLInputElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   useEffect(() => {
-    closeBtn.current?.focus();
+    if (withCode) codeBox.current?.focus();
+    else closeBtn.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -147,27 +182,32 @@ function FreeSheet({ a, refresh, onClose }: { a: Allowance; refresh: () => void;
         </button>
         <h2>{t("freeSheetTitle")}</h2>
         <div className="free-card">
-          <div onClick={() => setTaps((n) => n + 1)}>
-            <p className={`free-line ${!a.unlimited && a.trialDaysLeft === 0 && a.minutesLeft === 0 ? "none" : ""}`}>{allowanceLine(t, a)}</p>
-          </div>
+          <p className={`free-line ${!a.unlimited && a.trialDaysLeft === 0 && a.minutesLeft === 0 ? "none" : ""}`}>{allowanceLine(t, a)}</p>
+          {gave && (
+            <p className="push-key-ok" role="status">
+              {gave}
+            </p>
+          )}
           {a.owner && <GiveCodes />}
           {a.owner && <PushKey />}
           {/* Owner's phone only, iPhone app only (it renders nothing anywhere else). */}
           {a.owner && <PhoneCallsSwitch />}
           {!a.unlimited &&
-            !hidden &&
             (open ? (
               <form
                 className="free-code"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setState("busy");
-                  const ok = !!(await useCode(code));
-                  setState(ok ? "ok" : "bad");
-                  if (ok) refresh();
+                  const k = await useCode(code);
+                  setState(k ? "ok" : "bad");
+                  if (!k) return;
+                  setGave(t(k === "unlimited" || k === "owner" ? "codeAddedUnlimited" : k === "month" ? "codeAddedMonth" : "codeAddedMinutes"));
+                  setCode("");
+                  refresh();
                 }}
               >
-                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("freeCode")} aria-label={t("freeCode")} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
+                <input ref={codeBox} value={code} onChange={(e) => setCode(e.target.value)} placeholder={t("freeCode")} aria-label={t("freeCode")} autoCapitalize="off" autoCorrect="off" spellCheck={false} />
                 <button className="btn small" disabled={state === "busy" || !code.trim()}>
                   {t("freeCodeUse")}
                 </button>

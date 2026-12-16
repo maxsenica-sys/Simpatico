@@ -58,7 +58,7 @@ export function Home() {
     };
   }, []);
 
-  const { waiting, active } = usePresence(recent, name);
+  const { waiting, active, seen } = usePresence(recent, name);
   const first = waiting[0];
 
   const start = async (kind: "pair" | "group") => {
@@ -133,6 +133,7 @@ export function Home() {
           people={recent}
           waiting={waiting}
           active={active}
+          seen={seen}
           onPick={(p, color) => {
             // Straight into a call with them: their waiting room, else our own room. Only people
             // from before this existed (no shared room yet) get the card with an invite.

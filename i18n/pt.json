@@ -489,5 +489,13 @@
   "sourceTitle": "Onde você conheceu o Simpatico?",
   "sourceFriend": "Um amigo",
   "sourceOther": "Outro lugar",
-  "sourceThanks": "Obrigado, isso ajuda."
+  "sourceThanks": "Obrigado, isso ajuda.",
+  "planRow": "Plano e códigos",
+  "activeAgo": "Ativo há {n} min",
+  "showActive": "Mostrar quando estou ativo",
+  "showActiveHint": "Outros veem \"Ativo há 5 min\". Desligado, ninguém vê.",
+  "captionBoxHint": "Uma faixa escura atrás das legendas, para ler bem sobre um vídeo claro.",
+  "micModesHint": "Corta o ruído à sua volta para só a sua voz ser ouvida. O iPhone só oferece isto durante uma chamada: toque em Mais e depois em Isolamento de voz.",
+  "voiceIsolation": "Isolamento de voz",
+  "voiceIsolationHint": "Corta o ruído à sua volta"
 }

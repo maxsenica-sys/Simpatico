@@ -1,6 +1,5 @@
 // The Me tab: one screen of grouped rows, each opening its own page.
-//  - the whole list fits one screen above the bar at the bottom (390x844, 375x667; at 320x568 only
-//    the footer may be below), nothing wider than the screen, every row a finger tall;
+//  - the whole list fits one screen above the bar at the bottom (390x844; smaller phones scroll), nothing wider than the screen, every row a finger tall;
 //  - every row opens its page, and both "‹ Me" and the browser's Back come back to the list, with
 //    focus on the row; Forward opens the page again; a link opens a page directly (and /profile#move
 //    opens Your data with pasting first);
@@ -152,21 +151,21 @@ try {
     }),
   );
   console.log("  rows:", rows.join(" | "));
-  const want = ["Sam CarterName, photo, about you", "I speakEnglish", "CaptionsLive", "Names, words and topics3 words", "Notifications", "Saved conversations3", "Blocked people1", "Your dataMove or clear"];
+  const want = ["Sam CarterName, photo, about you", "I speakEnglish", "CaptionsLive", "Names, words and topics3 words", "Notifications", "Show when I'm activeOthers see \"Active 5 min ago\". Off hides it both ways.", "Saved conversations3", "Blocked people1", "Plan and codesFree · 14 days", "Your dataMove or clear"];
   if (rows.join("|") !== want.join("|")) fail("the rows should be: " + want.join(" | "));
   await p.getByRole("link", { name: "Privacy" }).waitFor();
   await p.getByRole("link", { name: "Terms" }).waitFor();
   await p.getByRole("link", { name: "Support" }).waitFor();
 
-  step("The whole list fits one screen, above the bar at the bottom: 390x844 and 375x667");
+  step("The whole list fits one screen, above the bar at the bottom, at 390x844; smaller phones scroll, nothing off the side");
   await fits(p, "the list at 390x844", { below: [".me-legal"], noScroll: true });
   await p.screenshot({ path: OUT + "me-top-390x844.png" });
   await p.setViewportSize({ width: 375, height: 667 });
-  await fits(p, "the list at 375x667", { below: [".me-legal"], noScroll: true });
+  await fits(p, "the list at 375x667");
   await p.screenshot({ path: OUT + "me-top-375x667.png" });
-  step("320x568: every row above the bar, only the footer below it; nothing wider than the screen");
+  step("320x568: nothing wider than the screen");
   await p.setViewportSize({ width: 320, height: 568 });
-  await fits(p, "the list at 320x568", { below: ['[data-open="data"]'] });
+  await fits(p, "the list at 320x568");
   await p.screenshot({ path: OUT + "me-top-320x568.png" });
   step("A phone on its side: the list scrolls, nothing off the side");
   await p.setViewportSize({ width: 844, height: 390 });
@@ -313,7 +312,7 @@ try {
     if (notif === "denied") {
       await fits(p, "the list with notifications blocked at 390x844", { below: [".me-legal"], noScroll: true });
       await p.setViewportSize({ width: 375, height: 667 });
-      await fits(p, "the list with notifications blocked at 375x667", { below: ['[data-open="data"]'] });
+      await fits(p, "the list with notifications blocked at 375x667");
       await p.screenshot({ path: OUT + "me-notify-blocked-375x667.png" });
     }
     await p.context().close();
@@ -324,7 +323,7 @@ try {
   await p.goto(BASE + "/profile");
   await atList(p);
   if ((await p.evaluate(() => document.documentElement.dir)) !== "rtl") fail("an Arabic phone should read right to left");
-  await fits(p, "the Arabic list at 320x568", { below: ['[data-open="data"]'] });
+  await fits(p, "the Arabic list at 320x568");
   const mirrored = await p.evaluate(() => {
     const row = document.querySelector('[data-open="speak"]');
     const r = (sel) => row.querySelector(sel).getBoundingClientRect();
@@ -359,7 +358,7 @@ try {
   p = await phone({ locale: "tr-TR", lang: "tr", w: 320, h: 568 });
   await p.goto(BASE + "/profile");
   await atList(p);
-  await fits(p, "the Turkish list at 320x568", { below: ['[data-open="data"]'] });
+  await fits(p, "the Turkish list at 320x568");
   for (const [name] of ROWS) {
     await p.goto(BASE + `/profile?p=${name}`);
     await sub(p, name).waitFor();

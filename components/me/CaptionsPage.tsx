@@ -1,8 +1,8 @@
 "use client";
 import type { CaptionPrefs, CaptionSize } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
-import { hasMicModes, showMicModes } from "@/lib/native";
-import { Hint, Icon } from "./ui";
+import { hasMicModes } from "@/lib/native";
+import { Hint } from "./ui";
 
 const SIZES: CaptionSize[] = ["s", "m", "l", "xl"];
 
@@ -55,16 +55,22 @@ export function CaptionsPage({ prefs, onPrefs }: { prefs: CaptionPrefs; onPrefs:
           </span>
           <input type="checkbox" role="switch" className="switch" checked={prefs.focus} aria-describedby="me-focus-hint" onChange={(e) => onPrefs({ ...prefs, focus: e.target.checked })} />
         </label>
-        {/* The iPhone's own Mic Mode panel (Voice Isolation), only in the app on a phone that has it. */}
+        {/* The iPhone's own Mic Mode panel (Voice Isolation): the phone only opens it while the
+            microphone is in use, so here it is explained, and the call's More menu opens it. */}
         {hasMicModes() && (
-          <button type="button" className="me-row" onClick={() => void showMicModes()}>
-            <span className="me-lbl">{t("micModes")}</span>
-            <Icon name="right" className="me-chev" />
-          </button>
+          <div className="me-row">
+            <span className="me-lbl">
+              {t("micModes")}
+              <small>{t("micModesHint")}</small>
+            </span>
+          </div>
         )}
         <label className="me-row">
-          <span className="me-lbl">{t("captionBox")}</span>
-          <input type="checkbox" role="switch" className="switch" checked={prefs.box} onChange={(e) => onPrefs({ ...prefs, box: e.target.checked })} />
+          <span className="me-lbl">
+            {t("captionBox")}
+            <small id="me-box-hint">{t("captionBoxHint")}</small>
+          </span>
+          <input type="checkbox" role="switch" className="switch" checked={prefs.box} aria-describedby="me-box-hint" onChange={(e) => onPrefs({ ...prefs, box: e.target.checked })} />
         </label>
       </div>
       <p className="me-keys">{t("shortcuts")}</p>

@@ -489,5 +489,13 @@
   "sourceTitle": "أين عرفت Simpatico؟",
   "sourceFriend": "صديق",
   "sourceOther": "مكان آخر",
-  "sourceThanks": "شكرًا، هذا يساعدنا."
+  "sourceThanks": "شكرًا، هذا يساعدنا.",
+  "planRow": "الخطة والرموز",
+  "activeAgo": "كان نشطًا قبل {n} د",
+  "showActive": "إظهار متى أكون نشطًا",
+  "showActiveHint": "يرى الآخرون \"كان نشطًا قبل 5 د\". عند الإيقاف لا يراه أحد.",
+  "captionBoxHint": "شريط داكن خلف الترجمة، لتبقى سهلة القراءة فوق فيديو ساطع.",
+  "micModesHint": "يزيل الضوضاء من حولك فلا يُسمع إلا صوتك. لا يتيحه iPhone إلا أثناء المكالمة: اضغط المزيد ثم عزل الصوت.",
+  "voiceIsolation": "عزل الصوت",
+  "voiceIsolationHint": "أزل الضوضاء من حولك"
 }

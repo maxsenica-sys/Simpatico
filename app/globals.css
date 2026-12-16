@@ -1496,7 +1496,7 @@ button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05
 .me-link.quiet { color: var(--muted); font-weight: 600; }
 @media (max-width: 350px) { .me-sub { padding-inline-start: 40px; } }
 
-.me-legal { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 4px; margin-top: -2px; color: var(--muted); font-size: var(--me-fs-s); }
+.me-legal { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 4px; margin-top: -10px; color: var(--muted); font-size: var(--me-fs-s); }
 .me-legal a { min-height: 44px; display: inline-flex; align-items: center; padding: 0 8px; color: var(--muted); text-decoration: none; }
 .me-legal span { opacity: 0.6; }
 

@@ -349,7 +349,7 @@
   "learnRemoveAll": "Remover todos",
   "learnPrivacy": "Escolhidos neste celular a partir das legendas. Nada da chamada é salvo.",
   "moveTitle": "Passar para um ícone ou celular novo",
-  "moveHint": "Copia tudo o que o Simpatico guarda neste celular: seu perfil e palavras salvas, foto, cartão de chamada, Recentes e as salas que você compartilha com as pessoas, e seus ajustes.",
+  "moveHint": "Copia tudo o que o Simpatico guarda neste telefone: seu perfil e palavras salvas, foto, cartão de chamada, Recentes e as salas que você compartilha, conversas salvas e suas configurações.",
   "moveCopy": "Copiar tudo",
   "moveShare": "Enviar para outro celular",
   "moveCopied": "Copiado. Agora abra o Simpatico onde quiser (o ícone novo ou outro celular), vá em Eu e toque em Colar meus dados.",
@@ -506,7 +506,11 @@
   "camWaitBody": "Procure o pedido para usar a câmera e o microfone e escolha Permitir. Se você bloqueou:",
   "micOnly": "Usar só o microfone",
   "movedTitle": "O Simpatico mudou para {site}",
-  "movedBody": "Leve seu nome, Recentes e ajustes: toque em Mudar e depois em Colar meus dados na nova página.",
+  "movedBody": "Leve seu nome, Recentes, conversas salvas e configurações com você: toque em Mudar.",
   "movedGo": "Mudar",
-  "movedLater": "Depois"
+  "movedLater": "Depois",
+  "moveInTitle": "Trazendo seus dados do Simpatico",
+  "moveInAsk": "Este navegador já tem dados do Simpatico. Substituir pelos que você trouxe? Suas conversas salvas são adicionadas de qualquer forma.",
+  "moveInReplace": "Substituir",
+  "moveInKeep": "Manter os daqui"
 }

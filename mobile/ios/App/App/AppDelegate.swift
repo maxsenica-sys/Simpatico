@@ -220,7 +220,7 @@ enum SimpaticoServer {
             if let port = url.port { return "\(scheme)://\(host):\(port)" }
             return "\(scheme)://\(host)"
         }
-        return "https://talk-calls.fly.dev"
+        return "https://simpaticocalls.com"
     }()
 }
 

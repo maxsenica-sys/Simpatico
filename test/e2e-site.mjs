@@ -51,7 +51,7 @@ const relay = tls.createServer({ key: readFileSync(join(certDir, "k.pem")), cert
 });
 await new Promise((r) => relay.listen(0, "127.0.0.1", r));
 const tlsPort = relay.address().port;
-const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${wav}`, "--autoplay-policy=no-user-gesture-required", `--host-resolver-rules=MAP ${OLD} 127.0.0.1:${tlsPort}`], ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: `${OLD},localhost,127.0.0.1` } } : {}) });
+const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${wav}`, "--autoplay-policy=no-user-gesture-required", `--host-resolver-rules=MAP ${OLD} 127.0.0.1:${tlsPort}, MAP simpaticocalls.com 127.0.0.1:${tlsPort}`], ...(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: `${OLD},simpaticocalls.com,localhost,127.0.0.1` } } : {}) });
 try {
   step("Every page's HTML uses the main address: og:image, twitter:image, canonical on public pages; never the old one");
   const room = (await (await fetch(`${BASE}/api/rooms`, { method: "POST" })).json()).code;
@@ -98,21 +98,47 @@ try {
   }
   console.log(`  www/r/${room}?from=sms&x=1 -> 308 ${SITE}/r/${room}?from=sms&x=1; /healthz and /api/ answered`);
 
-  step("The old address: \"We've moved\" on the app's pages, not on call links; Move copies the data and opens the new address");
+  // A saved conversation, as lib/saved.ts keeps it (IndexedDB "simpatico" / "talks").
+  const seedTalk = (p, id) => p.evaluate((id) => new Promise((res, rej) => {
+    const r = indexedDB.open("simpatico", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("talks", { keyPath: "id" });
+    r.onsuccess = () => {
+      const tx = r.result.transaction("talks", "readwrite");
+      tx.objectStore("talks").put({ id, kind: "pair", startedAt: Date.now() - 60000, endedAt: Date.now(), with: ["Ezgi"], langs: ["en", "tr"], lines: [{ who: "me", said: "See you tomorrow", read: "Yarın görüşürüz", at: Date.now() - 30000 }] });
+      tx.oncomplete = () => { r.result.close(); res(); };
+      tx.onerror = () => rej(tx.error);
+    };
+    r.onerror = () => rej(r.error);
+  }), id);
+  const talkIds = (p) => p.evaluate(() => new Promise((res) => {
+    const r = indexedDB.open("simpatico", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("talks", { keyPath: "id" });
+    r.onsuccess = () => { const q = r.result.transaction("talks").objectStore("talks").getAll(); q.onsuccess = () => res(q.result.map((t) => t.id)); };
+    r.onerror = () => res([]);
+  }));
+
+  step("The old address: \"We've moved\" on the app's pages, not on call links; Move brings everything, saved conversations too, to the new address");
   {
-    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-AU", permissions: ["clipboard-read", "clipboard-write"], ignoreHTTPSErrors: true });
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-AU", ignoreHTTPSErrors: true });
     const p = await c.newPage();
     await p.goto(`https://${OLD}/`);
     await p.evaluate(() => localStorage.setItem("talk.name", "Max"));
+    await seedTalk(p, "call-web-1");
     await p.reload();
     await p.getByText("Simpatico has moved to simpaticocalls.com").waitFor({ timeout: 8000 });
-    let opened = null;
-    await p.route(`${SITE}/**`, (r) => { opened = r.request().url(); return r.fulfill({ status: 200, body: "new site" }); });
     await p.getByRole("button", { name: "Move", exact: true }).click();
-    await p.waitForURL(`${SITE}/profile#move`, { timeout: 5000 });
-    const clip = await p.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-    if (!clip.startsWith("SIMPATICO1:")) fail("Move should copy the data first");
-    console.log("  Move copied the data and opened", opened);
+    await p.waitForURL(`${SITE}/`, { timeout: 10000 });
+    const name = await p.evaluate(() => localStorage.getItem("talk.name"));
+    const ids = await talkIds(p);
+    if (name !== "Max" || !ids.includes("call-web-1")) fail(`Move should bring the name and the saved conversation: ${name}, ${ids}`);
+    if ((await p.evaluate(() => location.hash)) !== "") fail("the data should not stay in the address");
+    console.log("  Move: name and saved conversation arrived at", SITE);
+    // Moving again into a browser that already has data asks first.
+    await p.goto(`https://${OLD}/`);
+    await p.getByRole("button", { name: "Move", exact: true }).click();
+    await p.getByRole("button", { name: "Keep what's here" }).waitFor({ timeout: 10000 });
+    await p.getByRole("button", { name: "Keep what's here" }).click();
+    await p.waitForURL(`${SITE}/`, { timeout: 10000 });
     await p.goto(`https://${OLD}/r/${room}`);
     await p.waitForTimeout(1500);
     if (await p.getByText("Simpatico has moved").count()) fail("call links on the old address should not show the banner");
@@ -125,6 +151,27 @@ try {
     await n.goto(BASE);
     await n.waitForTimeout(1500);
     if (await n.getByText("Simpatico has moved").count()) fail("the main address never shows it");
+    await c.close();
+  }
+
+  step("The iPhone app at the new address: on its first start it brings its data over from the old address by itself");
+  {
+    const c = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-AU", ignoreHTTPSErrors: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 SimpaticoApp/1" });
+    const p = await c.newPage();
+    await p.goto(`https://${OLD}/support`);
+    await p.evaluate(() => localStorage.setItem("talk.name", "Ezgi"));
+    await seedTalk(p, "call-app-1");
+    if (await p.getByText("Simpatico has moved").count()) fail("the app never shows the banner");
+    await p.goto(`${SITE}/r/${room}`);
+    await p.waitForURL(`${SITE}/r/${room}`, { timeout: 10000 });
+    await p.waitForTimeout(500);
+    const name = await p.evaluate(() => localStorage.getItem("talk.name"));
+    const ids = await talkIds(p);
+    if (name !== "Ezgi" || !ids.includes("call-app-1")) fail(`the app should bring its data over: ${name}, ${ids}`);
+    await p.goto(`${SITE}/`);
+    await p.waitForTimeout(800);
+    if (!p.url().startsWith(SITE)) fail("it should only go to the old address once: " + p.url());
+    console.log("  app: name and saved conversation brought over once, the call link it was opened on kept");
     await c.close();
   }
 

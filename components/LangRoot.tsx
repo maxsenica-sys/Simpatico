@@ -5,6 +5,7 @@ import { CrashGuard } from "./Crash";
 import { IncomingCall } from "./IncomingCall";
 import { AskCard } from "./AskCard";
 import { MovedBanner } from "./MovedBanner";
+import { startAppMove } from "./MoveIn";
 import { installErrorReporter } from "@/lib/errors";
 import { captureSource } from "@/lib/source";
 import { installNativeLinks } from "@/lib/native";
@@ -24,6 +25,8 @@ export function useLang() {
 export function LangRoot({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<ParticipantLang | null>(null);
   useEffect(() => {
+    // The iPhone app's first start at the new address: fetch its data from the old one first.
+    if (startAppMove()) return;
     installErrorReporter();
     captureSource();
     installNativeLinks();

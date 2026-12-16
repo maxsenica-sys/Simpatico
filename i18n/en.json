@@ -349,7 +349,7 @@
   "learnRemoveAll": "Remove all",
   "learnPrivacy": "Picked out on this phone from the captions. Nothing from the call is saved.",
   "moveTitle": "Move to a new icon or phone",
-  "moveHint": "Copies everything Simpatico keeps on this phone: your profile and saved words, photo, call card, Recent and the rooms you share with people, and your settings.",
+  "moveHint": "Copies everything Simpatico keeps on this phone: your profile and saved words, photo, call card, Recent and the rooms you share with people, saved conversations, and your settings.",
   "moveCopy": "Copy everything",
   "moveShare": "Send to another phone",
   "moveCopied": "Copied. Now open Simpatico where you want it (the new icon, or another phone), go to Me, and tap Paste my data.",
@@ -532,7 +532,11 @@
   "camWaitBody": "Look for the request to use your camera and microphone, and choose Allow. If you blocked them:",
   "micOnly": "Use the microphone only",
   "movedTitle": "Simpatico has moved to {site}",
-  "movedBody": "Bring your name, Recent and settings with you: tap Move, then Paste my data on the new page.",
+  "movedBody": "Bring your name, Recent, saved conversations and settings with you: tap Move.",
   "movedGo": "Move",
-  "movedLater": "Later"
+  "movedLater": "Later",
+  "moveInTitle": "Bringing your Simpatico data over",
+  "moveInAsk": "This browser already has Simpatico data. Replace it with what you brought? Your saved conversations are added either way.",
+  "moveInReplace": "Replace",
+  "moveInKeep": "Keep what's here"
 }

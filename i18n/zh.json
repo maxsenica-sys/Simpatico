@@ -349,7 +349,7 @@
   "learnRemoveAll": "全部移除",
   "learnPrivacy": "在这部手机上从字幕中挑出，通话内容不会被保存。",
   "moveTitle": "转移到新图标或新手机",
-  "moveHint": "复制 Simpatico 在这部手机上保存的一切：你的资料和保存的词语、照片、通话名片、最近通话和你与他人共享的房间，以及设置。",
+  "moveHint": "复制 Simpatico 在这台手机上保存的所有内容：你的资料和已存词语、照片、通话名片、最近通话和你与他人共享的房间、已保存的对话以及你的设置。",
   "moveCopy": "全部复制",
   "moveShare": "发送到另一部手机",
   "moveCopied": "已复制。现在在你想用的地方打开 Simpatico（新图标或另一部手机），进入“我”，点“粘贴我的数据”。",
@@ -506,7 +506,11 @@
   "camWaitBody": "找到使用摄像头和麦克风的请求，选择“允许”。如果你已拒绝：",
   "micOnly": "只用麦克风",
   "movedTitle": "Simpatico 已搬到 {site}",
-  "movedBody": "把你的名字、最近通话和设置一起带走：点“搬家”，然后在新页面点“粘贴我的数据”。",
+  "movedBody": "带上你的名字、最近通话、已保存的对话和设置：点“搬家”。",
   "movedGo": "搬家",
-  "movedLater": "以后再说"
+  "movedLater": "以后再说",
+  "moveInTitle": "正在搬运你的 Simpatico 数据",
+  "moveInAsk": "这个浏览器里已经有 Simpatico 数据。要用你带来的数据替换吗？已保存的对话都会加进来。",
+  "moveInReplace": "替换",
+  "moveInKeep": "保留这里的"
 }

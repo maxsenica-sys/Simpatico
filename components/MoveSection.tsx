@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n";
-import { applyMove, exportAll, parseMove } from "@/lib/move";
+import { applyMove, collect, exportAll, parseMove, type MoveBox } from "@/lib/move";
 import { canShareLink } from "@/lib/native";
 
 /**
@@ -16,6 +16,12 @@ export function MoveSection({ arriving = false }: { arriving?: boolean }) {
   const [manual, setManual] = useState(false);
   const [text, setText] = useState("");
   const ref = useRef<HTMLElement>(null);
+  // Gathered ahead (saved conversations are read from storage, which takes a moment), so Copy
+  // can write to the clipboard straight from the tap, as Safari requires.
+  const [box, setBox] = useState<MoveBox | null>(null);
+  useEffect(() => {
+    void collect().then(setBox);
+  }, []);
 
   // Arriving from the home screen's "Bring your data" link: show this section.
   useEffect(() => {
@@ -23,7 +29,7 @@ export function MoveSection({ arriving = false }: { arriving?: boolean }) {
   }, []);
 
   const copy = async () => {
-    const code = exportAll();
+    const code = exportAll(box ?? undefined);
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
@@ -34,20 +40,20 @@ export function MoveSection({ arriving = false }: { arriving?: boolean }) {
   };
   const send = async () => {
     try {
-      await navigator.share({ text: exportAll() });
+      await navigator.share({ text: exportAll(box ?? undefined) });
     } catch {}
   };
   // Straight in: no preview step. Then home, where their name, photo and Recent are waiting.
-  const check = (raw: string) => {
-    const d = parseMove(raw);
+  const check = async (raw: string) => {
+    const d = await parseMove(raw);
     setBad(!d);
     if (!d) return;
-    applyMove(d);
+    await applyMove(d);
     location.assign("/");
   };
   const paste = async () => {
     try {
-      check(await navigator.clipboard.readText());
+      await check(await navigator.clipboard.readText());
     } catch {
       setManual(true);
     }

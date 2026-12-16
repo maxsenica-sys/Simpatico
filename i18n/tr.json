@@ -349,7 +349,7 @@
   "learnRemoveAll": "Hepsini kaldır",
   "learnPrivacy": "Altyazılardan bu telefonda seçildi. Aramadan hiçbir şey kaydedilmez.",
   "moveTitle": "Yeni bir simgeye ya da telefona taşı",
-  "moveHint": "Simpatico'nun bu telefonda tuttuğu her şeyi kopyalar: profilin ve kayıtlı kelimelerin, fotoğrafın, arama kartın, son aramalar ve insanlarla paylaştığın odalar, ayarların.",
+  "moveHint": "Simpatico'nun bu telefonda tuttuğu her şeyi kopyalar: profilin ve kayıtlı kelimelerin, fotoğrafın, arama kartın, son aramalar ve insanlarla paylaştığın odalar, kayıtlı konuşmaların ve ayarların.",
   "moveCopy": "Her şeyi kopyala",
   "moveShare": "Başka bir telefona gönder",
   "moveCopied": "Kopyalandı. Şimdi Simpatico'yu istediğin yerde aç (yeni simge ya da başka bir telefon), Ben'e git ve Verilerimi yapıştır'a dokun.",
@@ -506,7 +506,11 @@
   "camWaitBody": "Kamera ve mikrofon iznini isteyen kutuyu bul ve İzin Ver'i seç. Engellediysen:",
   "micOnly": "Yalnızca mikrofonu kullan",
   "movedTitle": "Simpatico {site} adresine taşındı",
-  "movedBody": "Adını, Son aramaları ve ayarlarını yanında getir: Taşı'ya dokun, sonra yeni sayfada Verilerimi yapıştır'a dokun.",
+  "movedBody": "Adını, Son aramaları, kayıtlı konuşmalarını ve ayarlarını yanında getir: Taşı'ya dokun.",
   "movedGo": "Taşı",
-  "movedLater": "Sonra"
+  "movedLater": "Sonra",
+  "moveInTitle": "Simpatico verilerin taşınıyor",
+  "moveInAsk": "Bu tarayıcıda zaten Simpatico verisi var. Getirdiklerinle değiştirilsin mi? Kayıtlı konuşmaların her durumda eklenir.",
+  "moveInReplace": "Değiştir",
+  "moveInKeep": "Buradakini koru"
 }

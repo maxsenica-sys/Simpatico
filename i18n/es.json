@@ -349,7 +349,7 @@
   "learnRemoveAll": "Quitar todos",
   "learnPrivacy": "Elegidos en este teléfono a partir de los subtítulos. No se guarda nada de la llamada.",
   "moveTitle": "Pasar a un icono o teléfono nuevo",
-  "moveHint": "Copia todo lo que Simpatico guarda en este teléfono: tu perfil y palabras guardadas, foto, tarjeta de llamada, Recientes y las salas que compartes con otros, y tus ajustes.",
+  "moveHint": "Copia todo lo que Simpatico guarda en este teléfono: tu perfil y palabras guardadas, foto, tarjeta de llamada, Recientes y las salas que compartes con otros, conversaciones guardadas y tus ajustes.",
   "moveCopy": "Copiar todo",
   "moveShare": "Enviar a otro teléfono",
   "moveCopied": "Copiado. Ahora abre Simpatico donde lo quieras (el icono nuevo u otro teléfono), ve a Yo y toca Pegar mis datos.",
@@ -506,7 +506,11 @@
   "camWaitBody": "Busca la solicitud para usar la cámara y el micrófono y elige Permitir. Si los bloqueaste:",
   "micOnly": "Usar solo el micrófono",
   "movedTitle": "Simpatico se ha mudado a {site}",
-  "movedBody": "Lleva contigo tu nombre, Recientes y ajustes: toca Mudar y luego Pegar mis datos en la página nueva.",
+  "movedBody": "Lleva contigo tu nombre, Recientes, conversaciones guardadas y ajustes: toca Mudar.",
   "movedGo": "Mudar",
-  "movedLater": "Más tarde"
+  "movedLater": "Más tarde",
+  "moveInTitle": "Trayendo tus datos de Simpatico",
+  "moveInAsk": "Este navegador ya tiene datos de Simpatico. ¿Reemplazarlos por los que traes? Tus conversaciones guardadas se añaden de todos modos.",
+  "moveInReplace": "Reemplazar",
+  "moveInKeep": "Conservar lo de aquí"
 }

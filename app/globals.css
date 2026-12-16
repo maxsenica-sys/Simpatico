@@ -1838,3 +1838,7 @@ button, input, select, textarea { font-family: inherit; }
 .moved-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .cam-wait h2 { margin: 0 0 6px; font-size: 1.1rem; }
 .cam-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+
+/* /move and /move-out: bringing data over from the old address */
+.move-in { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 16px; text-align: center; max-width: 480px; margin: 0 auto; }
+.move-in h1 { font-size: 20px; margin: 0; }

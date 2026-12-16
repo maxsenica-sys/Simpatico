@@ -379,3 +379,36 @@ export function talkText(talk: SavedTalk, labels: { you: string; them: string; t
     .join("\n");
   return `${head}\n\n${body}\n`;
 }
+
+/** Everything this install keeps (kept and recovery copies), for moving it elsewhere (lib/move.ts). */
+export function allTalks(): Promise<SavedTalk[]> {
+  return everything();
+}
+/**
+ * Conversations brought from another install (lib/move.ts): each one is added, or replaces the copy
+ * here when it has more of the conversation. Nothing here is removed. Returns how many came in.
+ */
+export async function importTalks(talks: unknown[]): Promise<number> {
+  const have = new Map((await everything()).map((t) => [t.id, t]));
+  let n = 0;
+  for (const x of talks) {
+    const t = x as SavedTalk;
+    if (!t || typeof t.id !== "string" || !/^[\w.:-]{1,120}$/.test(t.id) || !Array.isArray(t.lines) || typeof t.startedAt !== "number") continue;
+    if (!["pair", "group", "inperson"].includes(t.kind)) continue;
+    const lines = t.lines.filter((l) => l && (l.who === "me" || l.who === "them") && typeof l.at === "number");
+    const had = have.get(t.id);
+    if (had && had.lines.length >= lines.length) continue;
+    const talk: SavedTalk = {
+      id: t.id,
+      kind: t.kind,
+      startedAt: t.startedAt,
+      endedAt: typeof t.endedAt === "number" ? t.endedAt : t.startedAt,
+      with: Array.isArray(t.with) ? t.with.filter((w) => typeof w === "string") : [],
+      langs: Array.isArray(t.langs) ? t.langs.filter((w) => typeof w === "string") : [],
+      lines: lines.map((l) => ({ who: l.who, at: l.at, ...(typeof l.name === "string" ? { name: l.name } : {}), ...(typeof l.said === "string" ? { said: l.said } : {}), ...(typeof l.read === "string" ? { read: l.read } : {}) })),
+      ...(t.draft ? { draft: true, expires: typeof t.expires === "number" ? t.expires : Date.now() + RECOVERY_DAYS * 86_400_000 } : {}),
+    };
+    if (await saveTalk(talk)) n++;
+  }
+  return n;
+}

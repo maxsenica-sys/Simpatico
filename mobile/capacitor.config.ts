@@ -7,10 +7,11 @@ import type { CapacitorConfig } from "@capacitor/cli";
  * picker (Voice Isolation), the native share sheet, links that open straight in the app,
  * and the App Store / Play Store listing.
  *
- * SERVER_URL: where the app lives. Change to the final domain (e.g. https://simpatico.app)
- * once it is registered and pointed at the Fly app.
+ * SERVER_URL: where the app lives (shared/site.ts). Builds before 2026-12-16 loaded the old address,
+ * talk-calls.fly.dev; on its first start at the new one the app fetches its data from there once
+ * (components/MoveIn.tsx), which is why that address may still be opened inside the app.
  */
-const SERVER_URL = process.env.SIMPATICO_URL ?? "https://talk-calls.fly.dev";
+const SERVER_URL = process.env.SIMPATICO_URL ?? "https://simpaticocalls.com";
 
 const config: CapacitorConfig = {
   appId: "app.simpatico",
@@ -22,6 +23,8 @@ const config: CapacitorConfig = {
   server: {
     url: SERVER_URL,
     cleartext: false,
+    // Opened inside the app, not in Safari: the old address (once, to bring the data over).
+    allowNavigation: ["talk-calls.fly.dev"],
     // Shown when the phone is offline or the server can't be reached.
     errorPath: "offline.html",
   },

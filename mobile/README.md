@@ -53,14 +53,11 @@ npx cap open android
 
 Build › Generate Signed App Bundle › upload the `.aab` to Play Console (internal testing first).
 
-## Point the apps at the final domain
+## The app's address
 
-`capacitor.config.ts` loads `https://talk-calls.fly.dev`. When `simpatico.app` (or the
-domain you choose) is registered and pointed at the Fly app:
-
-```bash
-SIMPATICO_URL=https://simpatico.app npx cap sync
-```
+`capacitor.config.ts` loads `https://simpaticocalls.com`. Builds before 2026-12-16 loaded
+`https://talk-calls.fly.dev`; the first start of a newer build fetches the data stored under the
+old address once (components/MoveIn.tsx), so `talk-calls.fly.dev` stays in `allowNavigation`.
 
 ### Links that open in the app (universal links / app links)
 

@@ -349,7 +349,7 @@
   "learnRemoveAll": "Hapus semua",
   "learnPrivacy": "Dipilih di ponsel ini dari teks. Tidak ada isi panggilan yang disimpan.",
   "moveTitle": "Pindah ke ikon atau ponsel baru",
-  "moveHint": "Menyalin semua yang disimpan Simpatico di ponsel ini: profil dan kata tersimpan, foto, kartu panggilan, daftar Terbaru dan ruang yang kamu bagi dengan orang lain, serta pengaturanmu.",
+  "moveHint": "Menyalin semua yang disimpan Simpatico di ponsel ini: profil dan kata tersimpan, foto, kartu panggilan, Terbaru dan ruang yang kamu bagikan, percakapan tersimpan, dan pengaturanmu.",
   "moveCopy": "Salin semuanya",
   "moveShare": "Kirim ke ponsel lain",
   "moveCopied": "Tersalin. Sekarang buka Simpatico di tempat yang kamu mau (ikon baru atau ponsel lain), buka Saya, lalu ketuk Tempel dataku.",
@@ -506,7 +506,11 @@
   "camWaitBody": "Cari permintaan untuk memakai kamera dan mikrofon, lalu pilih Izinkan. Jika kamu memblokirnya:",
   "micOnly": "Pakai mikrofon saja",
   "movedTitle": "Simpatico pindah ke {site}",
-  "movedBody": "Bawa nama, Terbaru, dan pengaturanmu: ketuk Pindah, lalu Tempel dataku di halaman baru.",
+  "movedBody": "Bawa nama, Terbaru, percakapan tersimpan, dan pengaturanmu: ketuk Pindah.",
   "movedGo": "Pindah",
-  "movedLater": "Nanti"
+  "movedLater": "Nanti",
+  "moveInTitle": "Memindahkan data Simpatico-mu",
+  "moveInAsk": "Browser ini sudah punya data Simpatico. Ganti dengan yang kamu bawa? Percakapan tersimpan tetap ditambahkan.",
+  "moveInReplace": "Ganti",
+  "moveInKeep": "Simpan yang di sini"
 }

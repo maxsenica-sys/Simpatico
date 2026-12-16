@@ -349,7 +349,7 @@
   "learnRemoveAll": "Tout retirer",
   "learnPrivacy": "Repérés sur ce téléphone à partir des sous-titres. Rien de l'appel n'est enregistré.",
   "moveTitle": "Passer à une nouvelle icône ou un nouveau téléphone",
-  "moveHint": "Copie tout ce que Simpatico garde sur ce téléphone : votre profil et vos mots enregistrés, photo, carte d'appel, Récents et les salles que vous partagez avec d'autres, et vos réglages.",
+  "moveHint": "Copie tout ce que Simpatico garde sur ce téléphone : ton profil et tes mots enregistrés, ta photo, ta carte d'appel, Récents et les salons que tu partages, tes conversations enregistrées et tes réglages.",
   "moveCopy": "Tout copier",
   "moveShare": "Envoyer à un autre téléphone",
   "moveCopied": "Copié. Ouvrez maintenant Simpatico là où vous le voulez (la nouvelle icône ou un autre téléphone), allez dans Moi et touchez Coller mes données.",
@@ -506,7 +506,11 @@
   "camWaitBody": "Cherchez la demande d'accès à la caméra et au micro, et choisissez Autoriser. Si vous les avez bloqués :",
   "micOnly": "Utiliser seulement le micro",
   "movedTitle": "Simpatico a déménagé sur {site}",
-  "movedBody": "Emportez votre nom, vos Récents et vos réglages : touchez Déménager, puis Coller mes données sur la nouvelle page.",
+  "movedBody": "Emporte ton nom, Récents, tes conversations enregistrées et tes réglages : touche Déménager.",
   "movedGo": "Déménager",
-  "movedLater": "Plus tard"
+  "movedLater": "Plus tard",
+  "moveInTitle": "Transfert de tes données Simpatico",
+  "moveInAsk": "Ce navigateur a déjà des données Simpatico. Les remplacer par celles que tu apportes ? Tes conversations enregistrées sont ajoutées dans tous les cas.",
+  "moveInReplace": "Remplacer",
+  "moveInKeep": "Garder celles d'ici"
 }

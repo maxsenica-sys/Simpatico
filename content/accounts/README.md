@@ -3,11 +3,7 @@
 Profile picture: `profile-picture.png` (1080 x 1080, the app icon; it fits the round frame).
 
 ## Handle (the same on both)
-Try in this order, take the first one free on both apps:
-1. simpatico.video (matches the domain, if that is the one bought)
-2. simpaticoapp
-3. simpatico.calls
-4. trysimpatico
+trysimpatico (chosen). If taken on either app: try.simpatico, then try_simpatico.
 
 ## Name field (30 characters at most; it is searchable)
 Simpatico | Translated calls

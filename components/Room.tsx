@@ -1,4 +1,5 @@
 "use client";
+import { shareOrigin } from "@/shared/site";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CallController } from "@/lib/call";
@@ -19,6 +20,9 @@ import { ShareLink } from "./ShareLink";
 
 type RoomCheck = "checking" | "gone" | { peers: number; kind: RoomKind; max: number };
 
+/** How long the camera/mic request may go unanswered before showing how to allow it. */
+const CAMERA_WAIT_MS = 8_000;
+
 export function Room({ code }: { code: string }) {
   const t = useT();
   const { lang } = useLang();
@@ -31,6 +35,10 @@ export function Room({ code }: { code: string }) {
   /** First visit: explain before the phone's own prompt, so "Don't Allow" isn't tapped by accident. */
   const [explain, setExplain] = useState<boolean | null>(null);
   const mediaRef = useRef<MediaStream | null>(null);
+  /** The camera/mic request is still unanswered after CAMERA_WAIT_MS (the prompt was ignored or hidden). */
+  const [slow, setSlow] = useState(false);
+  /** Asking again (Try again, or microphone only): a new request replaces the unanswered one. */
+  const [ask, setAsk] = useState({ n: 0, micOnly: false });
   const callRef = useRef<CallController | null>(null);
 
   useEffect(() => {
@@ -50,7 +58,10 @@ export function Room({ code }: { code: string }) {
   useEffect(() => {
     if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false) return;
     let cancelled = false;
-    getLocalMedia(env.ios).then((m) => {
+    setSlow(false);
+    const waitTimer = setTimeout(() => !cancelled && setSlow(true), CAMERA_WAIT_MS);
+    getLocalMedia(env.ios, ask.micOnly).then((m) => {
+      clearTimeout(waitTimer);
       if (cancelled) {
         if (m instanceof MediaStream) m.getTracks().forEach((tr) => tr.stop());
         return;
@@ -71,8 +82,9 @@ export function Room({ code }: { code: string }) {
     });
     return () => {
       cancelled = true;
+      clearTimeout(waitTimer);
     };
-  }, [env, room, media, explain]);
+  }, [env, room, media, explain, ask]);
 
   // The call and the camera live as long as this page does.
   useEffect(
@@ -83,7 +95,7 @@ export function Room({ code }: { code: string }) {
     [],
   );
 
-  const url = typeof location !== "undefined" ? `${location.origin}/r/${code}` : "";
+  const url = typeof location !== "undefined" ? `${shareOrigin()}/r/${code}` : "";
 
   if (!env || room === "checking") return <div className="boot" />;
 
@@ -117,7 +129,8 @@ export function Room({ code }: { code: string }) {
         title={t("permTitle")}
         body={
           <p>
-            {t("permBody")}
+            {/* On a computer it's the browser that asks; on a phone, the phone. */}
+            {env.ios || env.android || env.nativeApp ? t("permBody") : t("permBodyDesktop")}
           </p>
         }
         icon={
@@ -179,6 +192,15 @@ export function Room({ code }: { code: string }) {
               again: refused > 1,
               steps: env.nativeApp ? t("deniedApp") : env.ios ? t("deniedIos") : env.android ? t("deniedAndroid") : t("deniedDesktop"),
               onAllow: () => setMedia(null),
+            }
+          : null
+      }
+      waiting={
+        slow && !media
+          ? {
+              steps: env.nativeApp ? t("deniedApp") : env.ios ? t("deniedIos") : env.android ? t("deniedAndroid") : t("deniedDesktop"),
+              onRetry: () => setAsk((a) => ({ n: a.n + 1, micOnly: false })),
+              onMicOnly: () => setAsk((a) => ({ n: a.n + 1, micOnly: true })),
             }
           : null
       }

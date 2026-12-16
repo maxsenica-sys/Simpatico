@@ -33,12 +33,15 @@ type GenderChoice = Gender | "x";
 export function JoinScreen({
   stream,
   refused,
+  waiting,
   group,
   onJoin,
 }: {
   stream: MediaStream | null;
   /** The phone said no to camera and mic: join anyway, or ask again. */
   refused?: { again: boolean; steps: string; onAllow: () => void } | null;
+  /** The camera/mic request has gone unanswered for a while: how to allow it, try again, or the mic only. */
+  waiting?: { steps: string; onRetry: () => void; onMicOnly: () => void } | null;
   /** Set for group calls (shows the size limit). */
   group: { max: number } | null;
   onJoin: (choice: JoinChoice) => void;
@@ -50,21 +53,18 @@ export function JoinScreen({
   useEffect(() => setPhoto(loadPhoto()), []);
   const [inRoom, setInRoom] = useState(false);
   const [missing, setMissing] = useState(false);
-  // Languages like Russian, Arabic or Portuguese need it even for "I" and "you".
-  // "x" = prefer not to say: still a choice, and translations use neutral wording.
-  const [gender, setGender] = useState<GenderChoice | undefined>(undefined);
+  // Languages like Russian, Arabic or Portuguese need it even for "I" and "you". Optional:
+  // "x" (prefer not to say, the default) and translations use neutral wording.
+  const [gender, setGender] = useState<GenderChoice>("x");
   useEffect(() => {
     try {
       const g = localStorage.getItem(GENDER_KEY);
       if (g === "m" || g === "f" || g === "x") setGender(g);
     } catch {}
   }, []);
-  const [missingGender, setMissingGender] = useState(false);
-  const genderRef = useRef<HTMLSelectElement>(null);
   const pickGender = (g: GenderChoice) => {
     if (g !== "m" && g !== "f" && g !== "x") return;
     setGender(g);
-    setMissingGender(false);
     try {
       localStorage.setItem(GENDER_KEY, g);
     } catch {}
@@ -75,11 +75,7 @@ export function JoinScreen({
   useEffect(() => {
     const n = readName();
     setName(n);
-    let g: string | null = null;
-    try {
-      g = localStorage.getItem(GENDER_KEY);
-    } catch {}
-    setEditing(!(n.trim() && (g === "m" || g === "f" || g === "x")));
+    setEditing(!n.trim());
   }, []);
   useEffect(() => {
     if (video.current && stream) {
@@ -90,13 +86,13 @@ export function JoinScreen({
   const hasVideo = !!stream?.getVideoTracks().length;
 
   // Everyone gives a name before joining, host included: captions and the transcript say who is talking.
+  // Gender is optional (prefer not to say unless chosen).
   const join = (audioOnly: boolean) => {
     const n = name.trim();
-    if (!n || !gender) {
+    if (!n) {
       setEditing(true);
-      setMissing(!n);
-      setMissingGender(!gender);
-      (n ? genderRef.current : nameRef.current)?.focus();
+      setMissing(true);
+      nameRef.current?.focus();
       return;
     }
     try {
@@ -111,7 +107,7 @@ export function JoinScreen({
   };
 
   // Phone app calls (lib/phoneCalls.ts): Accept was pressed on the phone's own call screen, so
-  // join as soon as the camera and microphone are ready (name and gender already known).
+  // join as soon as the camera and microphone are ready (name already known).
   useEffect(() => {
     if (stream?.getAudioTracks().length && !editing && joinsFromPhone()) join(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -144,6 +140,20 @@ export function JoinScreen({
             </button>
             {refused.again && <p className="small media-off-steps">{refused.steps}</p>}
           </div>
+        ) : waiting && !stream ? (
+          <div className="preview-empty media-off cam-wait" role="alert">
+            <h2>{t("camWaitTitle")}</h2>
+            <p className="muted small">{t("camWaitBody")}</p>
+            <p className="small media-off-steps">{waiting.steps}</p>
+            <div className="cam-wait-actions">
+              <button className="btn primary small" onClick={waiting.onRetry}>
+                {t("retry")}
+              </button>
+              <button className="btn secondary small" onClick={waiting.onMicOnly}>
+                {t("micOnly")}
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="preview-empty">
             {stream ? "" : t("cameraStarting")}
@@ -153,8 +163,8 @@ export function JoinScreen({
       </div>
       <section className="join-panel">
         <LanguageLine />
-        {/* Name and gender, side by side: both needed before joining. Gender is for languages
-            that change words for "I" and "you" (Russian, Arabic, Portuguese, Hindi…). */}
+        {/* Name and gender, side by side: a name is needed before joining; gender is optional, for
+            languages that change words for "I" and "you" (Russian, Arabic, Portuguese, Hindi…). */}
         {!editing && (
           <div className="joining-as">
             <Avatar photo={photo} fallback={initials(name)} />
@@ -188,38 +198,20 @@ export function JoinScreen({
                 aria-describedby={missing ? "name-error" : undefined}
               />
             </label>
-            <label
-              className={`field gender-field ${missingGender ? "invalid" : ""}`}
-            >
-              <span>{t("gender")}</span>
-              <select
-                ref={genderRef}
-                className="gender-select"
-                value={gender ?? ""}
-                onChange={(e) => pickGender(e.target.value as GenderChoice)}
-                required
-                aria-invalid={missingGender}
-                aria-describedby={missingGender ? "gender-error" : undefined}
-              >
-                <option value="" disabled>
-                  {t("genderPick")}
-                </option>
-                <option value="m">{t("genderMale")}</option>
-                <option value="f">{t("genderFemale")}</option>
+            <label className="field gender-field">
+              <span>{t("genderOptional")}</span>
+              <select className="gender-select" value={gender} onChange={(e) => pickGender(e.target.value as GenderChoice)}>
                 <option value="x">{t("genderNone")}</option>
+                <option value="f">{t("genderFemale")}</option>
+                <option value="m">{t("genderMale")}</option>
               </select>
             </label>
           </div>
         )}
-        {editing && !missing && !missingGender && <p className="gender-why">{t("genderWhy")}</p>}
+        {editing && !missing && <p className="gender-why">{t("genderWhy")}</p>}
         {missing && (
           <span id="name-error" className="field-error" role="alert">
             {t("nameRequired")}
-          </span>
-        )}
-        {missingGender && !missing && (
-          <span id="gender-error" className="field-error" role="alert">
-            {t("genderRequired")}
           </span>
         )}
         {/* Sitting together, each on your own phone (one-to-one or group): no echo between them. */}

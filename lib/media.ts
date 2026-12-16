@@ -34,9 +34,10 @@ export function videoConstraints(facing: "user" | "environment" = "user"): Media
  * One getUserMedia for the whole call: this stream's audio track feeds both the
  * RTCPeerConnection and the caption tap. Falls back to audio-only if there's no camera.
  */
-export async function getLocalMedia(ios: boolean): Promise<MediaStream | MediaFailure> {
+/** `micOnly`: no camera (chosen when the camera request went unanswered). */
+export async function getLocalMedia(ios: boolean, micOnly = false): Promise<MediaStream | MediaFailure> {
   try {
-    return await navigator.mediaDevices.getUserMedia({ audio: AUDIO, video: videoConstraints() });
+    return await navigator.mediaDevices.getUserMedia(micOnly ? { audio: AUDIO } : { audio: AUDIO, video: videoConstraints() });
   } catch (err) {
     const name = (err as DOMException)?.name;
     if (name === "NotAllowedError" || name === "SecurityError") return "denied";

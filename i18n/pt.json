@@ -499,5 +499,14 @@
   "voiceIsolation": "Isolamento de voz",
   "voiceIsolationHint": "Corta o ruído à sua volta",
   "wordsMine": "Seus nomes e palavras",
-  "foldSearch": "Pesquisar"
+  "foldSearch": "Pesquisar",
+  "genderOptional": "Gênero (opcional)",
+  "permBodyDesktop": "O Simpatico precisa da sua câmera e do seu microfone para a chamada. Seu navegador vai perguntar agora: escolha Permitir.",
+  "camWaitTitle": "Aguardando câmera e microfone",
+  "camWaitBody": "Procure o pedido para usar a câmera e o microfone e escolha Permitir. Se você bloqueou:",
+  "micOnly": "Usar só o microfone",
+  "movedTitle": "O Simpatico mudou para {site}",
+  "movedBody": "Leve seu nome, Recentes e ajustes: toque em Mudar e depois em Colar meus dados na nova página.",
+  "movedGo": "Mudar",
+  "movedLater": "Depois"
 }

@@ -77,6 +77,8 @@ export type CallState = {
   max: number;
   /** Name of the last person to leave while we're now alone. */
   peerLeft: string | null;
+  /** One-to-one: the call ended because the other person left (their name), not because I hung up. */
+  endedBy: string | null;
   /** While I wait alone: their phone is ringing ("seen"), or they answered without joining. */
   ring: "seen" | "busy" | "soon" | null;
   /** I joined without a microphone (permission refused): tapping Mic asks again. */
@@ -245,6 +247,7 @@ export class CallController {
       kind: "pair",
       max: 2,
       peerLeft: null,
+      endedBy: null,
       ring: null,
       noMic: !local.getAudioTracks().length,
       reconnecting: false,
@@ -308,6 +311,7 @@ export class CallController {
     this.watchLocalTracks();
     document.addEventListener("visibilitychange", this.onVisible);
     window.addEventListener("pageshow", this.onReturn);
+    window.addEventListener("pagehide", this.onPageHide);
     window.addEventListener("focus", this.onReturn);
     this.connectSocket();
     hasMultipleCameras().then((m) => this.set({ canSwitchCamera: m }));
@@ -666,6 +670,7 @@ export class CallController {
     if (this.pongTimer) clearTimeout(this.pongTimer);
     this.pingTimer = this.pongTimer = null;
     window.removeEventListener("pageshow", this.onReturn);
+    window.removeEventListener("pagehide", this.onPageHide);
     window.removeEventListener("focus", this.onReturn);
     window.removeEventListener("online", this.onNetwork);
     (navigator as { connection?: EventTarget }).connection?.removeEventListener?.("change", this.onNetwork);
@@ -917,6 +922,21 @@ export class CallController {
     }, 4_000);
   }
 
+  /**
+   * The page is going away (tab or window closed, or a reload): tell the server, so the others
+   * hear the person left in a second or two instead of after the dropped-connection grace. A
+   * reload comes back in time to keep the seat (server/rooms.ts, CLOSED_GRACE_MS). Kept in the
+   * browser's back/forward cache ("persisted"), the page may come back as it was: nothing sent.
+   */
+  private onPageHide = (e: PageTransitionEvent) => {
+    if (e.persisted || this.stopped) return;
+    try {
+      const body = JSON.stringify({ room: this.room, peerId: this.peerId, closing: true });
+      if (!navigator.sendBeacon?.("/api/leave", new Blob([body], { type: "application/json" })))
+        void fetch("/api/leave", { method: "POST", body, headers: { "Content-Type": "application/json" }, keepalive: true }).catch(() => {});
+    } catch {}
+  };
+
   /** "leave" over the socket and, in case the socket is dead, as a beacon over HTTP. */
   private sendLeave() {
     this.send({ t: "leave" });
@@ -982,6 +1002,15 @@ export class CallController {
     if (!participants.length) {
       this.set({ problems: this.state.problems.filter((x) => x === "camera-failed") });
       this.stopStatusLoop();
+    }
+    // One-to-one, after we'd talked: the other person left for good (End, a closed tab, or their
+    // connection gone past the server's grace), so the call is over here too, whatever is open on
+    // top (the chat). The server only says "left" for those: a reload or a short drop keeps the
+    // seat. A group carries on with whoever is still there.
+    if (this.state.kind === "pair" && !participants.length && this.state.startedAt !== null) {
+      this.leave();
+      this.set({ endedBy: p?.name ?? "" });
+      return;
     }
     this.updateMicRemote();
     this.recomputePhase();

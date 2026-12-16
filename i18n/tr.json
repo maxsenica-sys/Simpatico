@@ -499,5 +499,14 @@
   "voiceIsolation": "Ses yalıtımı",
   "voiceIsolationHint": "Etrafındaki gürültüyü kes",
   "wordsMine": "İsimlerin ve kelimelerin",
-  "foldSearch": "Ara"
+  "foldSearch": "Ara",
+  "genderOptional": "Cinsiyet (isteğe bağlı)",
+  "permBodyDesktop": "Simpatico'nun arama için kameranıza ve mikrofonunuza ihtiyacı var. Tarayıcın birazdan soracak: İzin Ver'i seç.",
+  "camWaitTitle": "Kamera ve mikrofon bekleniyor",
+  "camWaitBody": "Kamera ve mikrofon iznini isteyen kutuyu bul ve İzin Ver'i seç. Engellediysen:",
+  "micOnly": "Yalnızca mikrofonu kullan",
+  "movedTitle": "Simpatico {site} adresine taşındı",
+  "movedBody": "Adını, Son aramaları ve ayarlarını yanında getir: Taşı'ya dokun, sonra yeni sayfada Verilerimi yapıştır'a dokun.",
+  "movedGo": "Taşı",
+  "movedLater": "Sonra"
 }

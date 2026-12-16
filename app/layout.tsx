@@ -2,13 +2,12 @@ import type { Metadata, Viewport } from "next";
 import { BRAND } from "@/shared/brand";
 import "./globals.css";
 import { TapFeel } from "@/components/TapFeel";
+import { SITE_URL } from "@/shared/site";
 
-/** The site's own address, for link previews (set SITE_URL when the real domain is live). */
-const SITE = process.env.SITE_URL ?? "https://talk-calls.fly.dev";
 const DESCRIPTION = `${BRAND.tagline} Live translated captions on video calls. No app, no account.`;
 
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE),
+  metadataBase: new URL(SITE_URL),
   title: BRAND.appName,
   description: DESCRIPTION,
   // What WhatsApp, iMessage and others show when a link is shared: a picture, a title, a line.

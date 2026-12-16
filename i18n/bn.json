@@ -499,5 +499,14 @@
   "voiceIsolation": "ভয়েস আইসোলেশন",
   "voiceIsolationHint": "চারপাশের শব্দ কাটুন",
   "wordsMine": "আপনার নাম ও শব্দ",
-  "foldSearch": "খুঁজুন"
+  "foldSearch": "খুঁজুন",
+  "genderOptional": "লিঙ্গ (ঐচ্ছিক)",
+  "permBodyDesktop": "কলের জন্য Simpatico-র আপনার ক্যামেরা ও মাইক্রোফোন দরকার। এরপর আপনার ব্রাউজার জিজ্ঞেস করবে: Allow বেছে নিন।",
+  "camWaitTitle": "ক্যামেরা ও মাইক্রোফোনের অপেক্ষা",
+  "camWaitBody": "ক্যামেরা ও মাইক্রোফোন ব্যবহারের অনুরোধটি খুঁজে Allow বেছে নিন। যদি ব্লক করে থাকেন:",
+  "micOnly": "শুধু মাইক্রোফোন ব্যবহার করুন",
+  "movedTitle": "Simpatico এখন {site}-এ",
+  "movedBody": "আপনার নাম, Recent আর সেটিংস সঙ্গে নিন: Move-এ ট্যাপ করুন, তারপর নতুন পেজে আমার ডেটা পেস্ট করুন-এ।",
+  "movedGo": "Move",
+  "movedLater": "পরে"
 }

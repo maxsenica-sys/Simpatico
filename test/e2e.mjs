@@ -98,14 +98,11 @@ try {
   const url = a.url();
   await a.getByText("You speak English").waitFor();
   await a.screenshot({ path: OUT + "1-host-join.png" });
-  step("Name and gender are required before joining, for the host too");
+  step("A name is required before joining, for the host too; gender is optional");
   await a.getByRole("button", { name: "Join with video" }).click();
   await a.getByText("Add your name").waitFor();
   if (await a.locator(".call").count()) throw new Error("joined without a name");
   await a.locator(".field input").fill("Max");
-  await a.getByRole("button", { name: "Join with video" }).click();
-  await a.getByText("Choose an option").waitFor();
-  if (await a.locator(".call").count()) throw new Error("joined without a gender");
   await a.locator(".gender-select").selectOption("m");
   await a.getByRole("button", { name: "Join with video" }).click();
   await a.getByText("Waiting for them to join").waitFor();

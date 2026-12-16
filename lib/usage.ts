@@ -1,4 +1,5 @@
 "use client";
+import { shareOrigin } from "@/shared/site";
 
 /**
  * Free minutes (see server/usage.ts): this phone's id, how much is left, and the owner's code.
@@ -100,7 +101,7 @@ export async function setPushKey(keyId: string, p8: string): Promise<PushKeyResu
 }
 
 /** The link that puts a code on whoever opens it. */
-export const codeLink = (code: string) => `${location.origin}/?code=${encodeURIComponent(code)}`;
+export const codeLink = (code: string) => `${shareOrigin()}/?code=${encodeURIComponent(code)}`;
 
 /** "1 January": when this month's free minutes come back, in the person's language. */
 export function resetDay(at: number, locale?: string): string {

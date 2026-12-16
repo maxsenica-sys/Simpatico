@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LegalBar } from "@/components/LegalBar";
 import { BRAND } from "@/shared/brand";
 
-export const metadata: Metadata = { title: `Terms of use · ${BRAND.appName}` };
+export const metadata: Metadata = { title: `Terms of use · ${BRAND.appName}`, alternates: { canonical: "/terms" } };
 
 export default function Terms() {
   return (

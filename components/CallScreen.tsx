@@ -931,6 +931,7 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
             </div>
             <div>
               <h1>{t("callEnded")}</h1>
+              {s.endedBy !== null && <p className="end-by">{s.endedBy ? t("leftCall", { name: s.endedBy }) : t("peerLeft")}</p>}
               {hadCall && <p className="muted small">{people.length ? t("callSummary", { minutes: duration, names: people.join(", ") }) : t("callSummaryAlone", { minutes: duration })}</p>}
             </div>
           </header>

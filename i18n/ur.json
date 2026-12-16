@@ -499,5 +499,14 @@
   "voiceIsolation": "وائس آئسولیشن",
   "voiceIsolationHint": "آس پاس کا شور ہٹائیں",
   "wordsMine": "آپ کے نام اور الفاظ",
-  "foldSearch": "تلاش"
+  "foldSearch": "تلاش",
+  "genderOptional": "جنس (اختیاری)",
+  "permBodyDesktop": "کال کے لیے Simpatico کو آپ کے کیمرے اور مائیکروفون کی ضرورت ہے۔ اب آپ کا براؤزر پوچھے گا: Allow چنیں۔",
+  "camWaitTitle": "کیمرے اور مائیکروفون کا انتظار",
+  "camWaitBody": "کیمرا اور مائیکروفون استعمال کرنے کی درخواست ڈھونڈیں اور Allow چنیں۔ اگر آپ نے بلاک کیا ہے:",
+  "micOnly": "صرف مائیکروفون استعمال کریں",
+  "movedTitle": "Simpatico اب {site} پر ہے",
+  "movedBody": "اپنا نام، Recent اور ترتیبات ساتھ لے جائیں: Move پر ٹیپ کریں، پھر نئے صفحے پر میرا ڈیٹا پیسٹ کریں پر۔",
+  "movedGo": "Move",
+  "movedLater": "بعد میں"
 }

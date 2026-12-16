@@ -3,7 +3,7 @@ import { LegalBar } from "@/components/LegalBar";
 import { BRAND } from "@/shared/brand";
 import { KEEP_BY_DEFAULT, RECOVERY_DAYS } from "@/lib/saved";
 
-export const metadata: Metadata = { title: `Privacy · ${BRAND.appName}` };
+export const metadata: Metadata = { title: `Privacy · ${BRAND.appName}`, alternates: { canonical: "/privacy" } };
 
 // Providers are named by what they do, not who they are (that list is kept privately and given to a
 // data protection authority on request).

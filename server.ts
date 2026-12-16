@@ -18,12 +18,13 @@ import { saveUpload, serveMedia } from "./server/media";
 import { InPersonSession } from "./server/inperson";
 import type { InPersonClientMsg } from "./shared/protocol";
 import { append, device } from "./server/store";
+import { wwwRedirect } from "./shared/site";
 
 /** Client events kept on disk to diagnose dropped calls: connection health only. */
 const CONN_EVENTS = new Set(["ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
 import { log } from "./server/log";
 import { refineConfigured } from "./server/refine";
-import { broadcast, catchUp, claimHost, createRoom, disconnect, ensureRoom, info, others, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
+import { broadcast, catchUp, claimHost, createRoom, disconnect, pageClosing, ensureRoom, info, others, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
 import { sonioxConfigured } from "./server/soniox";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -53,6 +54,13 @@ const server = createServer((req, res) => {
   const url = parse(req.url ?? "/", true);
   const path = url.pathname ?? "/";
   if (path === "/healthz") return json(res, 200, { ok: true });
+  // www: one address only, so a phone keeps one set of data (pages only; never the server's own addresses).
+  const to = wwwRedirect(req.headers.host, req.url ?? "/");
+  if (to) {
+    req.resume();
+    res.writeHead(308, { Location: to, "Cache-Control": "public, max-age=86400" });
+    return void res.end();
+  }
   if (!isMain && (path.startsWith("/api/") || path === "/admin")) {
     req.resume();
     res.writeHead(307, toMain);
@@ -330,11 +338,13 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
  * id is a random secret only that phone knows.
  */
 async function leaveBeacon(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
-  const b = (await readBody(req, 2048)) as { room?: unknown; peerId?: unknown } | null;
+  const b = (await readBody(req, 2048)) as { room?: unknown; peerId?: unknown; closing?: unknown } | null;
   if (typeof b?.room === "string" && typeof b.peerId === "string" && /^[\w-]{8,64}$/.test(b.peerId)) {
     const room = getRoom(b.room);
     const peer = room?.peers.get(b.peerId);
-    if (room && peer) {
+    // `closing`: the page is going away (a closed tab, or a reload that comes straight back).
+    if (room && peer && b.closing === true) pageClosing(room, peer);
+    else if (room && peer) {
       removePeer(room, peer, "left");
       callerGone(room.code, peer.id);
     }

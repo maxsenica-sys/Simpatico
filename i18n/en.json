@@ -525,5 +525,14 @@
   "voiceIsolation": "Voice isolation",
   "voiceIsolationHint": "Cut out noise around you",
   "wordsMine": "Your names and words",
-  "foldSearch": "Search"
+  "foldSearch": "Search",
+  "genderOptional": "Gender (optional)",
+  "permBodyDesktop": "Simpatico needs your camera and microphone for the call. Your browser will ask you next: choose Allow.",
+  "camWaitTitle": "Waiting for camera and microphone",
+  "camWaitBody": "Look for the request to use your camera and microphone, and choose Allow. If you blocked them:",
+  "micOnly": "Use the microphone only",
+  "movedTitle": "Simpatico has moved to {site}",
+  "movedBody": "Bring your name, Recent and settings with you: tap Move, then Paste my data on the new page.",
+  "movedGo": "Move",
+  "movedLater": "Later"
 }

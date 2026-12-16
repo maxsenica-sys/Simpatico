@@ -1,4 +1,5 @@
 "use client";
+import { shareOrigin } from "@/shared/site";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -26,7 +27,7 @@ export function Contacts() {
   useEffect(() => {
     setPeople(loadRecent());
     setName(loadProfile().name);
-    setMyLink(`${location.origin}/r/${myCallCode()}`);
+    setMyLink(`${shareOrigin()}/r/${myCallCode()}`);
   }, []);
   const { waiting, active, seen } = usePresence(people, name);
   const shown = people

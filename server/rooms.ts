@@ -20,6 +20,12 @@ export const EMPTY_TTL_MS = 5 * 60 * 1000;
  * long: phones switching between Wi-Fi and mobile data, lifts and tunnels, a quick app switch.
  */
 export const SEAT_GRACE_MS = 90 * 1000;
+/**
+ * The page was closed (the tab, the window): the phone said so as it went (POST /api/leave with
+ * `closing`). A reload says the same, and comes back within a second or two, so the seat waits
+ * this long, not SEAT_GRACE_MS, before the others are told the person left.
+ */
+export const CLOSED_GRACE_MS = 1500;
 /** Settled caption lines kept in memory per room, for "Not right?" reports. */
 const RECENT_LINES = 200;
 /**
@@ -47,6 +53,8 @@ export type Peer = {
   inRoom: boolean;
   ws: WebSocket | null;
   graceTimer: NodeJS.Timeout | null;
+  /** When the page said it was closing (see CLOSED_GRACE_MS); cleared when the person is back. */
+  closingAt?: number | null;
   /** One caption pipeline per language this person's speech must be translated into. */
   pipelines: Map<string, SpeakerPipeline>;
   /** The pipeline that also sends the speaker their own words and records context. */
@@ -250,6 +258,7 @@ export function seat(
   if (peer.ws && peer.ws !== ws) peer.ws.close(4000, "replaced");
   if (peer.graceTimer) clearTimeout(peer.graceTimer);
   peer.graceTimer = null;
+  peer.closingAt = null;
   peer.ws = ws;
   peer.lang = lang;
   peer.name = cleanName(opts.name, peer.label);
@@ -324,7 +333,18 @@ export function disconnect(room: Room, peer: Peer, ws: WebSocket) {
   stopSpeaking(room, peer);
   updatePipelines(room);
   if ([...room.peers.values()].every((p) => !p.ws)) room.emptySince = Date.now();
-  peer.graceTimer = setTimeout(() => removePeer(room, peer, "timeout"), SEAT_GRACE_MS);
+  const closing = !!peer.closingAt && Date.now() - peer.closingAt < 10_000;
+  peer.graceTimer = setTimeout(() => removePeer(room, peer, closing ? "closed" : "timeout"), closing ? CLOSED_GRACE_MS : SEAT_GRACE_MS);
+}
+
+/** The page is closing (POST /api/leave with `closing`): the seat waits CLOSED_GRACE_MS once the socket is gone. */
+export function pageClosing(room: Room, peer: Peer) {
+  peer.closingAt = Date.now();
+  // The socket may have closed before this arrived: shorten the wait already running.
+  if (!peer.ws) {
+    if (peer.graceTimer) clearTimeout(peer.graceTimer);
+    peer.graceTimer = setTimeout(() => removePeer(room, peer, "closed"), CLOSED_GRACE_MS);
+  }
 }
 
 export function removePeer(room: Room, peer: Peer, why: string) {

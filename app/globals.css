@@ -1706,6 +1706,7 @@ button, input, select, textarea { font-family: inherit; }
 .end-top { display: flex; align-items: center; gap: 12px; }
 .end-top .end-badge { flex: none; width: 56px; height: 56px; border-radius: 18px; }
 .end-top h1 { margin: 0; font-size: 1.45rem; line-height: 1.15; }
+.end-by { margin: 3px 0 0; font-size: 0.95rem; font-weight: 600; color: var(--muted); }
 .end-top p { margin: 2px 0 0; }
 .end-screen .end-actions { margin-top: 0; gap: 8px; }
 .end-screen .tile { min-height: 78px; padding: 10px 8px; gap: 6px; border-radius: 18px; font-size: 0.9rem; line-height: 1.15; text-align: center; }
@@ -1826,3 +1827,14 @@ button, input, select, textarea { font-family: inherit; }
   .btn:active, .round-btn:active, .ip-mid .pill:active, .seg-btn:active, .ip-lang:active, .ip-choice:active, .cc-pill:active, .waiting-join:active, .stage-label:active, .ctrl:active .round, .tab:active { transform: none !important; }
   .join-back:active { transform: translateY(-50%) !important; }
 }
+
+/* "We've moved" (components/MovedBanner.tsx): on the old address only, above the page. */
+.moved {
+  position: sticky; top: 0; z-index: 60; margin: 0 auto; max-width: 640px;
+  padding: calc(max(var(--safe-t), 8px) + 4px) 16px 12px; background: #151a24; border-bottom: 1px solid var(--line);
+}
+.moved-title { margin: 0; font-weight: 750; font-size: 1rem; }
+.moved-body { margin: 4px 0 8px; color: var(--muted); font-size: 0.9rem; line-height: 1.35; }
+.moved-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cam-wait h2 { margin: 0 0 6px; font-size: 1.1rem; }
+.cam-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }

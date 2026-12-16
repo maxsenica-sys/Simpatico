@@ -499,5 +499,14 @@
   "voiceIsolation": "Isolation de la voix",
   "voiceIsolationHint": "Supprime le bruit autour de vous",
   "wordsMine": "Vos noms et mots",
-  "foldSearch": "Rechercher"
+  "foldSearch": "Rechercher",
+  "genderOptional": "Genre (facultatif)",
+  "permBodyDesktop": "Simpatico a besoin de votre caméra et de votre micro pour l'appel. Votre navigateur va vous le demander : choisissez Autoriser.",
+  "camWaitTitle": "En attente de la caméra et du micro",
+  "camWaitBody": "Cherchez la demande d'accès à la caméra et au micro, et choisissez Autoriser. Si vous les avez bloqués :",
+  "micOnly": "Utiliser seulement le micro",
+  "movedTitle": "Simpatico a déménagé sur {site}",
+  "movedBody": "Emportez votre nom, vos Récents et vos réglages : touchez Déménager, puis Coller mes données sur la nouvelle page.",
+  "movedGo": "Déménager",
+  "movedLater": "Plus tard"
 }

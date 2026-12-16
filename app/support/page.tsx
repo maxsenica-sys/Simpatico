@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LegalBar } from "@/components/LegalBar";
 import { BRAND } from "@/shared/brand";
 
-export const metadata: Metadata = { title: `Support · ${BRAND.appName}`, description: `Help with ${BRAND.appName}: live translated calls.` };
+export const metadata: Metadata = { title: `Support · ${BRAND.appName}`, description: `Help with ${BRAND.appName}: live translated calls.`, alternates: { canonical: "/support" } };
 
 export default function Support() {
   return (

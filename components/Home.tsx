@@ -1,4 +1,5 @@
 "use client";
+import { shareOrigin } from "@/shared/site";
 import { UnsavedTalk } from "./UnsavedTalk";
 import { CodeFromLink, FreeLine } from "./FreeMinutes";
 import { NotifyAsk } from "./NotifyAsk";
@@ -40,7 +41,7 @@ export function Home() {
     // The opening plays once per app open: coming back to this screen later doesn't replay it.
     const seen = setTimeout(() => document.documentElement.classList.add("splash-seen"), 2100);
     setName(loadProfile().name);
-    setMyLink(`${location.origin}/r/${myCallCode()}`);
+    setMyLink(`${shareOrigin()}/r/${myCallCode()}`);
     setRecent(loadRecent());
     setPhoto(loadPhoto());
     // Keep this phone following its own call card (only if notifications are already allowed).

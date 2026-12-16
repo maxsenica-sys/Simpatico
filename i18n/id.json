@@ -499,5 +499,14 @@
   "voiceIsolation": "Isolasi suara",
   "voiceIsolationHint": "Hapus bising di sekitarmu",
   "wordsMine": "Nama dan katamu",
-  "foldSearch": "Cari"
+  "foldSearch": "Cari",
+  "genderOptional": "Gender (opsional)",
+  "permBodyDesktop": "Simpatico perlu kamera dan mikrofonmu untuk panggilan. Browsermu akan bertanya sebentar lagi: pilih Izinkan.",
+  "camWaitTitle": "Menunggu kamera dan mikrofon",
+  "camWaitBody": "Cari permintaan untuk memakai kamera dan mikrofon, lalu pilih Izinkan. Jika kamu memblokirnya:",
+  "micOnly": "Pakai mikrofon saja",
+  "movedTitle": "Simpatico pindah ke {site}",
+  "movedBody": "Bawa nama, Terbaru, dan pengaturanmu: ketuk Pindah, lalu Tempel dataku di halaman baru.",
+  "movedGo": "Pindah",
+  "movedLater": "Nanti"
 }

@@ -4,6 +4,7 @@ import { I18nProvider } from "@/lib/i18n";
 import { CrashGuard } from "./Crash";
 import { IncomingCall } from "./IncomingCall";
 import { AskCard } from "./AskCard";
+import { MovedBanner } from "./MovedBanner";
 import { installErrorReporter } from "@/lib/errors";
 import { captureSource } from "@/lib/source";
 import { installNativeLinks } from "@/lib/native";
@@ -36,6 +37,7 @@ export function LangRoot({ children }: { children: ReactNode }) {
   return (
     <LangCtx.Provider value={{ lang, setLang }}>
       <I18nProvider code={uiCode(lang)}>
+        <MovedBanner />
         <CrashGuard>{children}</CrashGuard>
         <IncomingCall />
         <AskCard />

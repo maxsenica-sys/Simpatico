@@ -499,5 +499,14 @@
   "voiceIsolation": "语音突显",
   "voiceIsolationHint": "去掉周围的噪音",
   "wordsMine": "你的名字和词语",
-  "foldSearch": "搜索"
+  "foldSearch": "搜索",
+  "genderOptional": "性别（可选）",
+  "permBodyDesktop": "Simpatico 需要使用你的摄像头和麦克风进行通话。浏览器接下来会询问你：请选择“允许”。",
+  "camWaitTitle": "正在等待摄像头和麦克风",
+  "camWaitBody": "找到使用摄像头和麦克风的请求，选择“允许”。如果你已拒绝：",
+  "micOnly": "只用麦克风",
+  "movedTitle": "Simpatico 已搬到 {site}",
+  "movedBody": "把你的名字、最近通话和设置一起带走：点“搬家”，然后在新页面点“粘贴我的数据”。",
+  "movedGo": "搬家",
+  "movedLater": "以后再说"
 }

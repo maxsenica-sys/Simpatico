@@ -81,10 +81,10 @@ try {
   if ((await max.locator(".tline.me .media-thumb").count()) !== 2) throw new Error("nothing should be added for a text file");
 
   step("The call ends: the photo and the video are deleted with it");
-  for (const p of [max, ezgi]) {
-    if (await p.locator(".sheet").count()) await p.locator(".sheet .sheet-actions").getByRole("button", { name: "Close" }).click();
-    await p.getByRole("button", { name: "End call" }).first().click();
-  }
+  if (await max.locator(".sheet").count()) await max.locator(".sheet .sheet-actions").getByRole("button", { name: "Close" }).click();
+  await max.getByRole("button", { name: "End call" }).first().click();
+  // The other person is told the call ended (no second End needed).
+  await ezgi.locator(".end-top h1").waitFor({ timeout: 5000 });
   await max.waitForTimeout(1500);
   const gone = await fetch(BASE + link);
   if (gone.status !== 404) throw new Error("media should be gone after the call, got " + gone.status);

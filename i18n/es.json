@@ -497,5 +497,7 @@
   "captionBoxHint": "Una franja oscura detrás de los subtítulos, para leerlos bien sobre un vídeo claro.",
   "micModesHint": "Elimina el ruido a tu alrededor para que solo se oiga tu voz. El iPhone solo lo ofrece durante una llamada: toca Más y luego Aislamiento de voz.",
   "voiceIsolation": "Aislamiento de voz",
-  "voiceIsolationHint": "Elimina el ruido a tu alrededor"
+  "voiceIsolationHint": "Elimina el ruido a tu alrededor",
+  "wordsMine": "Tus nombres y palabras",
+  "foldSearch": "Buscar"
 }

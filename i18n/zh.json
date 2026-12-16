@@ -497,5 +497,7 @@
   "captionBoxHint": "在字幕后加一条深色底，明亮的画面上也容易看清。",
   "micModesHint": "去掉你周围的噪音，只留下你的声音。iPhone 只在通话中提供：点\"更多\"，再点\"语音突显\"。",
   "voiceIsolation": "语音突显",
-  "voiceIsolationHint": "去掉周围的噪音"
+  "voiceIsolationHint": "去掉周围的噪音",
+  "wordsMine": "你的名字和词语",
+  "foldSearch": "搜索"
 }

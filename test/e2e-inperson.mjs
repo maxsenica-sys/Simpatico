@@ -373,6 +373,9 @@ try {
   await page.locator('[data-open="words"]').click();
   const learnedBox = page.locator(".learned");
   await learnedBox.getByText("Learned from your conversations").waitFor({ timeout: 5000 });
+  // Folded like a drop-down: closed at first, the count shows how many.
+  if ((await learnedBox.locator(".chip").count()) !== 0) throw new Error("the learned list should start folded");
+  await learnedBox.getByRole("button", { name: /Learned from your conversations\s*3/ }).click();
   const chips = async () => (await learnedBox.locator(".chip").allTextContents()).map((c) => c.replace(/×$/, ""));
   console.log("  learned:", (await chips()).join(", "));
   if ((await learnedBox.locator(".chip").count()) !== 3) throw new Error("all three learned words should be listed");

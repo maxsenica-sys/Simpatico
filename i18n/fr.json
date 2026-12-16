@@ -497,5 +497,7 @@
   "captionBoxHint": "Une bande sombre derrière les sous-titres, pour les lire facilement sur une vidéo claire.",
   "micModesHint": "Supprime le bruit autour de vous pour ne garder que votre voix. L'iPhone ne le propose que pendant un appel : touchez Plus, puis Isolation de la voix.",
   "voiceIsolation": "Isolation de la voix",
-  "voiceIsolationHint": "Supprime le bruit autour de vous"
+  "voiceIsolationHint": "Supprime le bruit autour de vous",
+  "wordsMine": "Vos noms et mots",
+  "foldSearch": "Rechercher"
 }

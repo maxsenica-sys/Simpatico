@@ -1,8 +1,37 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Icon } from "./ui";
 import { useT } from "@/lib/i18n";
 import { clearLearned, loadLearned, removeWord, saveLearned, score, type LearnedStore } from "@/lib/learned";
 import { MAX_WORDS, TOPICS, type Profile } from "@/lib/profile";
+
+/**
+ * A list that stays folded away until opened: one row with its name and how many are in it, and a
+ * chevron. Opened, it shows them as chips; past a dozen, a search box above them finds one quickly.
+ */
+function Fold({ title, count, children, search, onSearch, className = "" }: { title: string; count: number; children: ReactNode; search: string; onSearch: (s: string) => void; className?: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`fold ${className} ${open ? "open" : ""}`}>
+      <button type="button" className="fold-head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <span className="fold-title">{title}</span>
+        <span className="fold-count">{count}</span>
+        <Icon name="right" className="fold-chev" />
+      </button>
+      {open && (
+        <div className="fold-body">
+          {count > 12 && (
+            <input className="fold-search" type="search" value={search} onChange={(e) => onSearch(e.target.value)} placeholder={t("foldSearch")} aria-label={`${t("foldSearch")}: ${title}`} />
+          )}
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const matches = (w: string, q: string) => !q.trim() || w.toLocaleLowerCase().includes(q.trim().toLocaleLowerCase());
 
 /**
  * "Learned from your conversations" (lib/learned.ts): names and unusual words this phone picked up,
@@ -15,13 +44,14 @@ function LearnedWords({ store, onChange, onClear }: { store: LearnedStore; onCha
   const all = Object.entries(store.langs)
     .flatMap(([lang, list]) => list.map((x) => ({ lang, w: x.w, s: score(x, now) })))
     .sort((a, b) => b.s - a.s);
+  const [q, setQ] = useState("");
   if (!all.length) return null;
+  const shown = all.filter((x) => matches(x.w, q));
   return (
-    <div className="learned">
-      <h3>{t("learnedTitle")}</h3>
+    <Fold className="learned" title={t("learnedTitle")} count={all.length} search={q} onSearch={setQ}>
       <p className="muted small">{t("learnedHint")}</p>
       <ul className="chips">
-        {all.map((x) => (
+        {shown.map((x) => (
           <li key={`${x.lang}:${x.w}`} className="chip" lang={x.lang}>
             {x.w}
             {langs.length > 1 && <small className="chip-lang">{x.lang}</small>}
@@ -34,7 +64,7 @@ function LearnedWords({ store, onChange, onClear }: { store: LearnedStore; onCha
       <button className="btn small" onClick={onClear}>
         {t("learnedClear")}
       </button>
-    </div>
+    </Fold>
   );
 }
 
@@ -45,6 +75,7 @@ function LearnedWords({ store, onChange, onClear }: { store: LearnedStore; onCha
 export function WordsPage({ p, update, learned, onLearned }: { p: Profile; update: (p: Profile) => void; learned: LearnedStore | null; onLearned: (s: LearnedStore) => void }) {
   const t = useT();
   const [word, setWord] = useState("");
+  const [q, setQ] = useState("");
   const addWord = () => {
     const w = word.trim().slice(0, 40);
     if (!w || p.words.includes(w) || p.words.length >= MAX_WORDS) return setWord("");
@@ -56,18 +87,6 @@ export function WordsPage({ p, update, learned, onLearned }: { p: Profile; updat
       <section className="pcard">
         <h2>{t("wordsTitle")}</h2>
         <p className="muted small">{t("wordsHint")}</p>
-        {p.words.length > 0 && (
-          <ul className="chips">
-            {p.words.map((w) => (
-              <li key={w} className="chip">
-                {w}
-                <button aria-label={`${t("remove")} ${w}`} onClick={() => update({ ...p, words: p.words.filter((x) => x !== w) })}>
-                  ×
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
         <div className="add-row">
           <input
             value={word}
@@ -82,6 +101,20 @@ export function WordsPage({ p, update, learned, onLearned }: { p: Profile; updat
             {t("add")}
           </button>
         </div>
+        {p.words.length > 0 && (
+          <Fold title={t("wordsMine")} count={p.words.length} search={q} onSearch={setQ}>
+          <ul className="chips">
+            {p.words.filter((w) => matches(w, q)).map((w) => (
+              <li key={w} className="chip">
+                {w}
+                <button aria-label={`${t("remove")} ${w}`} onClick={() => update({ ...p, words: p.words.filter((x) => x !== w) })}>
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+          </Fold>
+        )}
         {learned && (
           <LearnedWords
             store={learned}

@@ -523,5 +523,7 @@
   "captionBoxHint": "A dark band behind the captions, so they stay easy to read over a bright video.",
   "micModesHint": "Cuts out noise around you, so only your voice is heard. Your iPhone only offers it during a call: tap More, then Voice isolation.",
   "voiceIsolation": "Voice isolation",
-  "voiceIsolationHint": "Cut out noise around you"
+  "voiceIsolationHint": "Cut out noise around you",
+  "wordsMine": "Your names and words",
+  "foldSearch": "Search"
 }

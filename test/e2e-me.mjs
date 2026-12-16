@@ -151,7 +151,7 @@ try {
     }),
   );
   console.log("  rows:", rows.join(" | "));
-  const want = ["Sam CarterName, photo, about you", "I speakEnglish", "CaptionsLive", "Names, words and topics3 words", "Notifications", "Show when I'm activeOthers see \"Active 5 min ago\". Off hides it both ways.", "Saved conversations3", "Blocked people1", "Plan and codesFree · 14 days", "Your dataMove or clear"];
+  const want = ["Sam CarterName, photo, about you", "I speakEnglish", "CaptionsLive", "Names, words and topics3 words", "Notifications", "Show when I'm activeOthers see \"Active 5 min ago\". Off hides it both ways.", "Saved conversations3", "Blocked people1", "Plan and codesFree · 300 min", "Your dataMove or clear"];
   if (rows.join("|") !== want.join("|")) fail("the rows should be: " + want.join(" | "));
   await p.getByRole("link", { name: "Privacy" }).waitFor();
   await p.getByRole("link", { name: "Terms" }).waitFor();
@@ -250,6 +250,8 @@ try {
   await p.locator('[data-open="words"]').click();
   await p.getByRole("textbox", { name: "Names and words I use" }).fill("Bondi");
   await p.getByRole("button", { name: "Add", exact: true }).click();
+  // The list is folded into one row with a count; opened, the new word is there.
+  await p.getByRole("button", { name: /Your names and words\s*4/ }).click();
   await p.getByRole("button", { name: "Remove Bondi" }).waitFor();
   await p.goBack();
   await atList(p);

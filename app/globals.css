@@ -633,9 +633,20 @@ p { margin: 0; line-height: 1.5; }
 .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 600; font-size: 0.92rem; }
 .chip button { width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.08); color: var(--text); cursor: pointer; font-size: 1rem; line-height: 1; }
-.learned { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
-.learned h3 { margin: 0; font-size: 0.95rem; }
-.learned p { margin: 0; }
+/* Me > Names, words and topics: lists folded into one row until opened. */
+.fold { border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+.fold-head { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 650; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.fold-head:active { background: rgba(255, 255, 255, 0.05); }
+.fold-title { flex: 1; min-width: 0; }
+.fold-count { color: var(--muted); font-weight: 600; font-size: 0.92rem; }
+.fold-chev { width: 18px; height: 18px; color: var(--muted); transition: transform 0.2s ease; }
+.fold.open .fold-chev { transform: rotate(90deg); }
+[dir="rtl"] .fold-chev { transform: scaleX(-1); }
+[dir="rtl"] .fold.open .fold-chev { transform: rotate(90deg); }
+.fold-body { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 14px 14px; max-height: 50vh; overflow-y: auto; overscroll-behavior: contain; }
+.fold-body p { margin: 0; }
+.fold-search { width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; }
+.pcard .fold { margin-top: 4px; }
 .learned .chip { font-weight: 500; }
 .chip-lang { color: var(--muted); font-size: 0.7rem; text-transform: uppercase; }
 .add-row { display: flex; gap: 8px; }

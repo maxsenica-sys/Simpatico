@@ -497,5 +497,7 @@
   "captionBoxHint": "Pita gelap di belakang teks, agar tetap mudah dibaca di atas video yang terang.",
   "micModesHint": "Menghapus bising di sekitarmu, jadi hanya suaramu yang terdengar. iPhone hanya menawarkannya saat panggilan: ketuk Lainnya, lalu Isolasi suara.",
   "voiceIsolation": "Isolasi suara",
-  "voiceIsolationHint": "Hapus bising di sekitarmu"
+  "voiceIsolationHint": "Hapus bising di sekitarmu",
+  "wordsMine": "Nama dan katamu",
+  "foldSearch": "Cari"
 }

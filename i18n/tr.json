@@ -497,5 +497,7 @@
   "captionBoxHint": "Altyazıların arkasında koyu bir şerit; parlak görüntüde de kolay okunur.",
   "micModesHint": "Etrafındaki gürültüyü keser, yalnızca senin sesin duyulur. iPhone bunu yalnızca arama sırasında sunar: Diğer'e, sonra Ses yalıtımı'na dokun.",
   "voiceIsolation": "Ses yalıtımı",
-  "voiceIsolationHint": "Etrafındaki gürültüyü kes"
+  "voiceIsolationHint": "Etrafındaki gürültüyü kes",
+  "wordsMine": "İsimlerin ve kelimelerin",
+  "foldSearch": "Ara"
 }

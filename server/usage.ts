@@ -6,7 +6,8 @@ import { dataFile } from "./store";
 
 /**
  * Free allowance, per phone (until paid plans exist): everything free for TRIAL_DAYS from the
- * first conversation, then FREE_MINUTES of conversation a month. Only the person who starts a
+ * first conversation (none at the free launch), then FREE_MINUTES of conversation a month (300:
+ * five hours, at the free launch). Only the person who starts a
  * conversation uses minutes (the host of a call, the phone's owner In person); guests are always
  * free. A conversation that runs out of minutes is never cut off mid-sentence: it may carry on for
  * GRACE_MINUTES, and the next one waits for next month. Phones unlocked with the owner's code
@@ -15,8 +16,8 @@ import { dataFile } from "./store";
  * Kept on the data volume as one small record per phone: an id the phone made up, when it was
  * first seen, minutes used this month. Nothing about who the person is or what was said.
  */
-export const FREE_MINUTES = Number(process.env.FREE_MINUTES ?? 20);
-export const TRIAL_DAYS = Number(process.env.TRIAL_DAYS ?? 14);
+export const FREE_MINUTES = Number(process.env.FREE_MINUTES ?? 300);
+export const TRIAL_DAYS = Number(process.env.TRIAL_DAYS ?? 0);
 export const GRACE_MINUTES = 15;
 const DAY = 86_400_000;
 

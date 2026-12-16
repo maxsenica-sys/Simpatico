@@ -2,6 +2,9 @@ export {};
 // Free minutes (server/usage.ts): trial, monthly allowance, grace, reset, owner's code.
 process.env.DATA_DIR = process.env.DATA_DIR ?? "/tmp/simpatico-usage-test";
 process.env.UNLOCK_CODE = "owner-code-123";
+// This test is about the trial and the monthly minutes, whatever the live defaults are.
+process.env.TRIAL_DAYS = "14";
+process.env.FREE_MINUTES = "20";
 const { allowance, mayStart, useSeconds, unlock, makeCode, listCodes, resetUsageForTests, FREE_MINUTES, TRIAL_DAYS, GRACE_MINUTES } = await import("../server/usage");
 const ok = (c: unknown, m: string) => {
   if (!c) {

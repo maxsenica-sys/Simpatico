@@ -58,3 +58,22 @@ const inv = (await get(`/v1/userInvitations?limit=50`)).data ?? [];
 for (const i of inv) console.log(`Team invitation pending: ${i.attributes.firstName} ${i.attributes.lastName?.[0] ?? ""}. roles ${i.attributes.roles?.join(",")}, expires ${i.attributes.expirationDate?.slice(0, 10)}`);
 const users = (await get(`/v1/users?limit=50`)).data ?? [];
 for (const u of users) console.log(`Team member: ${u.attributes.firstName} ${u.attributes.lastName?.[0] ?? ""}. roles ${u.attributes.roles?.join(",")}`);
+
+// ADD_MEMBERS=1: every team member who isn't a tester in the internal group "Team" yet is added to it
+// (Apple then emails them the TestFlight invite). Their email goes from Apple's list straight back to Apple.
+if (process.env.ADD_MEMBERS === "1") {
+  const team = groups.find((g) => g.attributes.isInternalGroup && g.attributes.name === "Team");
+  if (!team) throw new Error('no internal group "Team"');
+  const inTeam = ((await get(`/v1/betaGroups/${team.id}/betaTesters?limit=200`)).data ?? []).map((t) => (t.attributes.email ?? "").toLowerCase());
+  for (const u of users) {
+    const email = (u.attributes.username ?? u.attributes.email ?? "").toLowerCase();
+    if (!email || inTeam.includes(email)) continue;
+    const res = await fetch(API + "/v1/betaTesters", {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" },
+      body: JSON.stringify({ data: { type: "betaTesters", attributes: { email, firstName: u.attributes.firstName, lastName: u.attributes.lastName }, relationships: { betaGroups: { data: [{ type: "betaGroups", id: team.id }] } } } }),
+    });
+    const json = await res.json().catch(() => ({}));
+    console.log(`Added ${u.attributes.firstName} to "Team": ${res.ok ? "yes" : `no (${res.status} ${(json.errors ?? []).map((e) => e.detail ?? e.title).join("; ")})`}`);
+  }
+}

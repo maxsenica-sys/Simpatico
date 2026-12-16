@@ -4,6 +4,11 @@ name: TestFlight status
 
 on:
   workflow_dispatch:
+    inputs:
+      add_members:
+        description: "Also add team members who aren't testers yet to the internal group Team"
+        type: boolean
+        default: false
 
 jobs:
   status:
@@ -19,4 +24,5 @@ jobs:
           KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
           KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          ADD_MEMBERS: ${{ inputs.add_members && '1' || '0' }}
         run: node scripts/testflight-status.mjs

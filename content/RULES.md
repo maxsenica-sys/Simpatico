@@ -15,15 +15,15 @@ post_id, feature_id, angle_name, audience, format, hook, old_way, cost, mechanic
 | ask | One action | 7 |
 
 Rules: one feature per post; pain opens, never the app; the mechanic shows the phone doing it; if it needs a sixth beat, split it.
-The ask rotates across exactly three variants: "Free for 14 days. Link in bio." / "Send someone your call card." / "Link in bio. Talk to anyone."
+The ask rotates across exactly three variants: "Free to use. Link in bio." / "Send someone your call card." / "Link in bio. Talk to anyone."
 The link in the bio is the website. Never send people to the App Store until the iPhone app is listed there.
 
 ## What it costs (the only true things to say)
-- Free for 14 days. After that, 20 free minutes a month for the person who starts the conversation.
+- Free to use: no trial, 300 minutes (five hours) of conversation a month for the person who starts the conversation.
 - The people they call, or talk to in person, never pay.
-- Paid plans are coming. Do not name a price or a plan in a post.
+- Paid plans may come later. Do not name a price, a plan or the number of minutes in a post.
 - Never say unlimited, free forever, always free or "free on iPhone" (checked by validate_queue.py).
-- On the ask slide, the free-trial ask carries one small line under it: "The person you call never pays." (In person posts: "The person you talk to never pays." Group posts: "The people you call never pay."). The studio adds it.
+- On the ask slide, the "Free to use" ask carries one small line under it: "The person you call never pays." (In person posts: "The person you talk to never pays." Group posts: "The people you call never pay."). The studio adds it.
 
 ## Fields
 - post_id: S + three digits (your assigned range).

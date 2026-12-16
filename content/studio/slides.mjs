@@ -100,8 +100,8 @@ export function frame(post, beat, opts = {}) {
       : post.ui_card === "ui-group-captions" ? ["Send one link.", "Everyone taps it. No app needed.", "Each person reads in their own language."]
       : ["Send a link.", "They tap it. No app, no account.", "Talk in your language. Read theirs."];
     const cy = tt ? 250 : 96;
-    // The free-trial ask says who never pays, in one small line under it (RULES.md, "What it costs").
-    const note = /^Free for 14 days/.test(post.ask)
+    // The "Free to use" ask says who never pays, in one small line under it (RULES.md, "What it costs").
+    const note = /^Free to use/.test(post.ask)
       ? post.ui_card === "ui-inperson-split" ? "The person you talk to never pays." : post.ui_card === "ui-group-captions" ? "The people you call never pay." : "The person you call never pays."
       : "";
     inner += art(W, H, motif(tone, -260, H - 760, 30) + motif(tone, W - 700, -420, 26, true));

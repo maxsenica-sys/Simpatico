@@ -3,7 +3,7 @@
 import csv, re, sys
 COLS = "post_id,feature_id,angle_name,audience,format,hook,old_way,cost,mechanic,change,ask,caption,hashtags,voiceover_script,pose_1,pose_2,pose_3,pose_4,pose_5,ui_card,tiktok_hook,tiktok_caption,tiktok_sound".split(",")
 LIMITS = {"hook": 9, "old_way": 9, "cost": 14, "mechanic": 14, "change": 14, "ask": 7, "tiktok_hook": 7}
-ASKS = {"Free for 14 days. Link in bio.", "Send someone your call card.", "Link in bio. Talk to anyone."}
+ASKS = {"Free to use. Link in bio.", "Send someone your call card.", "Link in bio. Talk to anyone."}
 # What the app costs may only be said the true way (see RULES.md, "What it costs").
 FREE = r"\b(unlimited|free forever|forever free|always free|completely free|totally free|100% free|free on iphone|app store|no cost|costs nothing)\b"
 AUD = {"couples", "families", "travellers", "newcomers", "friends", "everyone"}

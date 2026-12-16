@@ -105,7 +105,12 @@ async function tellServer(token: string | null, on: boolean) {
     }
     const apns = read(local(), APNS_KEY);
     const device = deviceId();
-    if (!token || !apns || !device) return;
+    if (!token || !apns || !device) {
+      // Tell the server which part is missing (for the log: nothing else is sent).
+      const missing = [!token && "voip-token", !apns && "notify-token", !device && "device"].filter(Boolean);
+      await fetch("/api/push/voip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: true, missing }) });
+      return;
+    }
     const r = await fetch("/api/push/voip", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device, apns, token, on: true }) });
     if (r.ok) write(local(), SENT_KEY, token);
   } catch {}

@@ -296,24 +296,40 @@ export async function pushUnsubscribe(req: IncomingMessage, res: ServerResponse)
  */
 export async function pushVoip(req: IncomingMessage, res: ServerResponse) {
   if (limited(req)) return json(res, 429, { error: "slow-down" });
-  const b = (await readBody(req, 2048)) as { device?: unknown; apns?: unknown; token?: unknown; on?: unknown } | null;
+  const b = (await readBody(req, 2048)) as { device?: unknown; apns?: unknown; token?: unknown; on?: unknown; missing?: unknown } | null;
+  // The app couldn't register yet (no VoIP token, no notification token...): only which, for the log.
+  if (Array.isArray(b?.missing)) {
+    const missing = b.missing.filter((m): m is string => typeof m === "string" && /^[a-z-]{1,20}$/.test(m)).slice(0, 5);
+    log("voip_register", { result: "missing", missing });
+    return json(res, 200, { ok: false, missing });
+  }
   const token = typeof b?.token === "string" && APNS_TOKEN.test(b.token) ? b.token.toLowerCase() : null;
-  if (!token) return json(res, 400, { error: "bad-request" });
+  if (!token) {
+    log("voip_register", { result: "bad-token" });
+    return json(res, 400, { error: "bad-request" });
+  }
   const all = load();
   const key = `voip:${token}`;
   if (b?.on !== true) {
     if (all.delete(key)) persist();
     return json(res, 200, { ok: true, on: false });
   }
-  if (!isOwner(b.device)) return json(res, 403, { error: "not-owner" });
+  if (!isOwner(b.device)) {
+    log("voip_register", { result: "not-owner" });
+    return json(res, 403, { error: "not-owner" });
+  }
   const apns = typeof b.apns === "string" && APNS_TOKEN.test(b.apns) ? b.apns.toLowerCase() : null;
-  if (!apns) return json(res, 400, { error: "bad-request" });
+  if (!apns) {
+    log("voip_register", { result: "bad-apns" });
+    return json(res, 400, { error: "bad-request" });
+  }
   const of = `apns:${apns}`;
   // One call screen per phone: a token the phone has since replaced is no use.
   for (const s of all.values()) if (s.voip && s.of === of && s.endpoint !== key) all.delete(s.endpoint);
   if (!all.has(key) && all.size >= MAX_SUBS) return json(res, 503, { error: "busy" });
   all.set(key, { endpoint: key, voip: token, of, rooms: {}, text: "", at: Date.now() });
   persist();
+  log("voip_register", { result: "ok", linked: all.has(of) });
   // `linked`: that phone's notifications are registered, so it will ring for the cards it follows.
   return json(res, 200, { ok: true, on: true, linked: all.has(of) });
 }

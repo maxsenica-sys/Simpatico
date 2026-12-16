@@ -46,15 +46,13 @@ const EN = "{name} is waiting for you. Tap to join.";
 assert.equal((await call(pushSubscribe, { apns: OWNER_APNS, rooms: { [OWNER_CARD]: { seat: OWNER_SEAT, own: true } }, text: EN })).status, 200);
 assert.equal((await call(pushSubscribe, { apns: FRIEND_APNS, rooms: { [FRIEND_CARD]: { seat: FRIEND_SEAT, own: true } }, text: EN })).status, 200);
 
-// Only the owner's phone may turn it on.
-assert.equal((await call(pushVoip, { device: OTHER, apns: FRIEND_APNS, token: FRIEND_VOIP, on: true })).status, 403);
-assert.equal((await call(pushVoip, { apns: FRIEND_APNS, token: FRIEND_VOIP, on: true })).status, 403);
+// Any iPhone app may turn it on (on by default there); bad tokens are refused.
 assert.equal((await call(pushVoip, { device: OWNER, apns: OWNER_APNS, token: "not hex", on: true })).status, 400);
 assert.equal((await call(pushVoip, { device: OWNER, apns: "nope", token: OWNER_VOIP, on: true })).status, 400);
 const on = await call(pushVoip, { device: OWNER, apns: OWNER_APNS, token: OWNER_VOIP.toUpperCase(), on: true });
 assert.deepEqual([on.status, on.body], [200, { ok: true, on: true, linked: true }]);
 const diag = () => (existsSync(join(DIR, "diag.jsonl")) ? readFileSync(join(DIR, "diag.jsonl"), "utf8") : "");
-console.log("✓ only the owner's phone can turn VoIP ringing on");
+console.log("✓ any iPhone app can turn VoIP ringing on; bad tokens are refused");
 
 // A friend's phone (no VoIP token): a ring is today's ringing notification, nothing else.
 let reached = 0;

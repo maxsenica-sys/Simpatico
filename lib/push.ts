@@ -201,6 +201,8 @@ export async function followCards(text: string, opts: { ask: boolean; extra?: st
         body: JSON.stringify({ apns: r.token, rooms, text, acts: acts ?? undefined, ask: askWords ?? undefined }),
       });
       localStorage.setItem(APP_TOKEN_KEY, r.token);
+      // Phone app calls (lib/phoneCalls.ts) link this phone's call screen to these notifications.
+      window.dispatchEvent(new Event("simpatico:notify-token"));
     } catch {}
     return;
   }

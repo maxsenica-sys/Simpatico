@@ -6,7 +6,6 @@ import webpush from "web-push";
 import { apnsConfigured, sendApns } from "./apns";
 import { log } from "./log";
 import { dataFile } from "./store";
-import { isOwner } from "./usage";
 
 /**
  * "Tell me when someone's waiting": Web Push for call cards (personal links) only.
@@ -290,9 +289,9 @@ export async function pushUnsubscribe(req: IncomingMessage, res: ServerResponse)
 }
 
 /**
- * POST /api/push/voip { device, apns, token, on } — "Phone app calls" (the owner's experiment):
- * the iPhone app's VoIP push token, for the phone whose notification token is `apns`. Only the
- * owner's phone may turn it on; `on: false` forgets the token (whoever has it may do that).
+ * POST /api/push/voip { device, apns, token, on } — "Phone app calls" (on by default in the
+ * iPhone app): the app's VoIP push token, for the phone whose notification token is `apns`.
+ * `on: false` forgets the token (whoever has it may do that).
  */
 export async function pushVoip(req: IncomingMessage, res: ServerResponse) {
   if (limited(req)) return json(res, 429, { error: "slow-down" });
@@ -313,10 +312,6 @@ export async function pushVoip(req: IncomingMessage, res: ServerResponse) {
   if (b?.on !== true) {
     if (all.delete(key)) persist();
     return json(res, 200, { ok: true, on: false });
-  }
-  if (!isOwner(b.device)) {
-    log("voip_register", { result: "not-owner" });
-    return json(res, 403, { error: "not-owner" });
   }
   const apns = typeof b.apns === "string" && APNS_TOKEN.test(b.apns) ? b.apns.toLowerCase() : null;
   if (!apns) {
@@ -400,7 +395,7 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
       // A private room of two (no owner): the other person is told.
       if (owner && !isOwner && !ownerOpened) continue;
       const key = `${sub.endpoint}|${code}`;
-      // "Phone app calls" (the owner's experiment): this phone rings full screen instead. Every
+      // "Phone app calls" (the iPhone app): this phone rings full screen instead. Every
       // new ring is sent (a phone call rings each time it's made), but each ring only once.
       const voip = ring && sub.apns ? voipFor(sub.endpoint) : null;
       if (voip) {

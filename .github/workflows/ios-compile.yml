@@ -1,0 +1,40 @@
+# Compiles the iPhone app without signing or uploading anything: a quick check that the native
+# code builds (the TestFlight workflow takes longer and uses up a build number).
+name: iPhone compile check
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-compile
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Native shell up to date
+        working-directory: mobile
+        run: |
+          npm ci --no-audit --no-fund
+          npx cap sync ios
+
+      - name: Compile
+        working-directory: mobile/ios/App
+        run: |
+          set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | grep -E "error:|warning: .*(NativeCall|CallAudio|PhoneCalls)\.swift|BUILD (SUCCEEDED|FAILED)" | head -n 150

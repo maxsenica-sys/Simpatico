@@ -449,6 +449,8 @@ final class PhoneCalls: NSObject {
 extension PhoneCalls: CXProviderDelegate {
     func providerDidReset(_ provider: CXProvider) {
         audioActive = false
+        // A call running natively carries on, with the sound turned on by the app itself.
+        if CallSession.current != nil { CallEngine.shared.callKitDeactivated(AVAudioSession.sharedInstance()) }
         for c in Array(calls.values) {
             forget(c)
             emit("ended", ["id": c.id])
@@ -470,8 +472,13 @@ extension PhoneCalls: CXProviderDelegate {
         c.answered = true
         prepareAudio()
         action.fulfill()
-        // Accept on the call screen: the web app joins that room (held if it isn't loaded yet).
-        if !c.inApp { emit("answer", ["id": c.id, "at": Date().timeIntervalSince1970 * 1000], keep: true) }
+        // Accept on the call screen. With calls running natively (NativeCall.swift) the call is
+        // joined here and now, so there is sound at once, even on a locked phone; the web app
+        // shows it once it's opened. The web app is told either way (held if it isn't loaded yet).
+        if !c.inApp {
+            NativeCalls.answer(room: c.id, video: c.video)
+            emit("answer", ["id": c.id, "at": Date().timeIntervalSince1970 * 1000], keep: true)
+        }
     }
 
     func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
@@ -481,6 +488,8 @@ extension PhoneCalls: CXProviderDelegate {
         forget(c)
         action.fulfill()
         if askedHere { return }
+        // End on the call screen: a call running natively ends here, whether or not the web app is up.
+        if let s = CallSession.current, s.room == c.id { s.leave(reason: "local") }
         if declining, let token = c.token { declined(token: token) }
         // End (or Decline) on the call screen: the web app hangs up that call, if it is in it.
         emit("end", ["id": c.id, "declined": declining, "at": Date().timeIntervalSince1970 * 1000], keep: true)
@@ -491,6 +500,7 @@ extension PhoneCalls: CXProviderDelegate {
         action.fulfill()
         guard c.muted != action.isMuted else { return }
         c.muted = action.isMuted
+        if let s = CallSession.current, s.room == c.id { s.setMuted(action.isMuted, fromPhone: true) }
         emit("mute", ["id": c.id, "muted": action.isMuted])
     }
 
@@ -501,6 +511,8 @@ extension PhoneCalls: CXProviderDelegate {
 
     func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
         audioActive = true
+        // Calls running natively: their sound starts now (and only now), as with any phone call.
+        if NativeCalls.isOn || CallSession.current != nil { CallEngine.shared.callKitActivated(audioSession) }
         emit("audio", ["active": true])
         checkMicrophone(after: 1.0)
     }
@@ -508,6 +520,7 @@ extension PhoneCalls: CXProviderDelegate {
     func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
         // Left as it is: the web view may still be using the session.
         audioActive = false
+        if NativeCalls.isOn || CallSession.current != nil { CallEngine.shared.callKitDeactivated(audioSession) }
         emit("audio", ["active": false])
     }
 }

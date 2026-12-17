@@ -82,6 +82,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SimpaticoNotifyPlugin())
         bridge?.registerPluginInstance(SimpaticoCallsPlugin())
         bridge?.registerPluginInstance(SimpaticoHapticsPlugin())
+        bridge?.registerPluginInstance(SimpaticoRTCPlugin())
         // Capacitor would otherwise answer notifications itself (and do nothing with them). It is
         // told not to in capacitor.config.ts (ios.handleApplicationNotifications); this makes sure.
         UNUserNotificationCenter.current().delegate = UIApplication.shared.delegate as? UNUserNotificationCenterDelegate

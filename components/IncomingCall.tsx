@@ -7,6 +7,8 @@ import { loadProfile } from "@/lib/profile";
 import { setPushActs } from "@/lib/push";
 import { loadRecent, type RecentPerson } from "@/lib/recent";
 import { installPhoneCalls, ringsOnPhone, usePhoneRings } from "@/lib/phoneCalls";
+import { nativeIdentity, setUpNativeCalls } from "@/lib/nativeCall";
+import { useLang } from "./LangRoot";
 import { startRingtone } from "@/lib/ringtone";
 import { usePresence, type Waiting } from "@/lib/waiting";
 import { Avatar } from "./Avatar";
@@ -44,6 +46,16 @@ export function IncomingCall() {
   useEffect(() => {
     setPushActs({ busy: t("incomingDecline"), soon: t("incomingSoon"), accept: t("incomingAccept") });
     installPhoneCalls(); // Phone app calls (lib/phoneCalls.ts): does nothing unless the owner turned it on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Calls in the iPhone app run in the app itself (lib/nativeCall.ts): tell it who this is, and
+  // open a call it already has going (answered on the phone's call screen with the app closed).
+  const { lang } = useLang();
+  const router = useRouter();
+  useEffect(() => {
+    void setUpNativeCalls(() => nativeIdentity(lang)).then((active) => {
+      if (active && location.pathname !== `/r/${active}`) router.push(`/r/${active}`);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return busyHere ? null : <Watch />;

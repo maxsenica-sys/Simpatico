@@ -2,7 +2,8 @@
 import { shareOrigin } from "@/shared/site";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { CallController } from "@/lib/call";
+import { CallController, type CallLike } from "@/lib/call";
+import { NativeCallController, activeNativeCall, nativeCallsOn, nativePreviewStream, startNativePreview, stopNativePreview } from "@/lib/nativeCall";
 import { loadCaptionPrefs } from "@/lib/captionPrefs";
 import { callLang, loadProfile, speakerProfile } from "@/lib/profile";
 import type { RoomKind } from "@/shared/protocol";
@@ -29,7 +30,9 @@ export function Room({ code }: { code: string }) {
   const [env, setEnv] = useState<BrowserEnv | null>(null);
   const [room, setRoom] = useState<RoomCheck>("checking");
   const [media, setMedia] = useState<MediaStream | MediaFailure | null>(null);
-  const [call, setCall] = useState<CallController | null>(null);
+  const [call, setCall] = useState<CallLike | null>(null);
+  /** In the iPhone app, calls run in the app itself (lib/nativeCall.ts). null: not known yet. */
+  const [native, setNative] = useState<boolean | null>(null);
   /** How many times the phone has said no to camera/mic (0 = not refused). */
   const [refused, setRefused] = useState(0);
   /** First visit: explain before the phone's own prompt, so "Don't Allow" isn't tapped by accident. */
@@ -39,11 +42,27 @@ export function Room({ code }: { code: string }) {
   const [slow, setSlow] = useState(false);
   /** Asking again (Try again, or microphone only): a new request replaces the unanswered one. */
   const [ask, setAsk] = useState({ n: 0, micOnly: false });
-  const callRef = useRef<CallController | null>(null);
+  const callRef = useRef<CallLike | null>(null);
 
   useEffect(() => {
     const e = detectEnv();
     setEnv(e);
+    const on = nativeCallsOn();
+    if (!on) setNative(false);
+    else {
+      // A call already going in the app for this room (answered on the phone's call screen, or
+      // this page was reloaded mid-call): show it at once.
+      void activeNativeCall().then(async (active) => {
+        if (active === code) {
+          const c = new NativeCallController(code, peerIdFor(code), callLang(withDetect(lang), loadProfile()), null, { captionStyle: loadCaptionPrefs().style, voiceFocus: loadCaptionPrefs().focus });
+          if (await c.attach()) {
+            callRef.current = c;
+            setCall(c);
+          }
+        }
+        setNative(true);
+      });
+    }
     fetch(`/api/rooms/${code}`)
       .then(async (r) => (r.ok ? setRoom((await r.json()) as { peers: number; kind: RoomKind; max: number }) : setRoom("gone")))
       .catch(() => setRoom("gone"));
@@ -56,7 +75,21 @@ export function Room({ code }: { code: string }) {
 
   // Ask for camera + mic as soon as we know the room is real, so the preview is live on arrival.
   useEffect(() => {
-    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false) return;
+    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call) return;
+    if (native) {
+      // The camera before the call, drawn by the app; the microphone is asked for when the call starts.
+      let cancelled = false;
+      void startNativePreview().then((r) => {
+        if (cancelled) return;
+        try {
+          localStorage.setItem(MEDIA_OK_KEY, "1");
+        } catch {}
+        setMedia(nativePreviewStream(r === "ok"));
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
     let cancelled = false;
     setSlow(false);
     const waitTimer = setTimeout(() => !cancelled && setSlow(true), CAMERA_WAIT_MS);
@@ -84,20 +117,21 @@ export function Room({ code }: { code: string }) {
       cancelled = true;
       clearTimeout(waitTimer);
     };
-  }, [env, room, media, explain, ask]);
+  }, [env, room, media, explain, ask, native, call]);
 
   // The call and the camera live as long as this page does.
   useEffect(
     () => () => {
       callRef.current?.dispose();
       mediaRef.current?.getTracks().forEach((tr) => tr.stop());
+      stopNativePreview();
     },
     [],
   );
 
   const url = typeof location !== "undefined" ? `${shareOrigin()}/r/${code}` : "";
 
-  if (!env || room === "checking") return <div className="boot" />;
+  if (!env || room === "checking" || native === null) return <div className="boot" />;
 
   if (env.inApp) {
     const browser = env.android ? "Chrome" : "Safari";
@@ -185,9 +219,9 @@ export function Room({ code }: { code: string }) {
 
   return (
     <JoinScreen
-      stream={media instanceof MediaStream ? media : null}
+      stream={isMedia(media) ? media : null}
       refused={
-        refused > 0 && media instanceof MediaStream && !media.getTracks().length
+        refused > 0 && isMedia(media) && !media.getTracks().length
           ? {
               again: refused > 1,
               steps: env.nativeApp ? t("deniedApp") : env.ios ? t("deniedIos") : env.android ? t("deniedAndroid") : t("deniedDesktop"),
@@ -207,9 +241,10 @@ export function Room({ code }: { code: string }) {
       group={room.kind === "group" ? { max: room.max } : null}
       onJoin={({ audioOnly, name, inRoom, gender }) => {
         const me = loadProfile();
-        if (!(media instanceof MediaStream)) return;
+        if (!isMedia(media)) return;
         const spoken = withDetect(lang);
-        const c = new CallController(code, peerIdFor(code), callLang(spoken, me), media, {
+        const Controller = native ? NativeCallController : CallController;
+        const c = new Controller(code, peerIdFor(code), callLang(spoken, me), media, {
           audioOnly,
           name,
           inRoom,
@@ -229,6 +264,11 @@ export function Room({ code }: { code: string }) {
 }
 
 const MEDIA_OK_KEY = "talk.mediaOk";
+
+/** A camera/microphone stream (or the app's stand-in for one, lib/nativeCall.ts), not a failure. */
+function isMedia(m: unknown): m is MediaStream {
+  return !!m && typeof m === "object";
+}
 
 /** Show the "camera and microphone" explainer only before the phone has ever been asked. */
 async function needsExplainer(): Promise<boolean> {

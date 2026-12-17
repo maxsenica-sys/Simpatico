@@ -336,7 +336,7 @@ export class CallController {
     return { room: this.room, lang: this.lang };
   }
 
-  setMuted(muted: boolean) {
+  setMuted(muted: boolean): void {
     if (!muted && this.state.noMic) return void this.enableMic();
     for (const t of this.local.getAudioTracks()) t.enabled = !muted;
     if (this.mic) this.mic.enabled = !muted;
@@ -1780,3 +1780,34 @@ async function shrinkPhoto(file: File): Promise<Blob | null> {
     return null;
   }
 }
+
+/**
+ * What the call screens use: a call run here (CallController) or by the iPhone app
+ * (NativeCallController, lib/nativeCall.ts). `native`: the app plays the sound and draws the video.
+ */
+export type CallLike = Pick<
+  CallController,
+  | "getState"
+  | "subscribe"
+  | "info"
+  | "leave"
+  | "cancel"
+  | "dispose"
+  | "setMuted"
+  | "enableMic"
+  | "setCamera"
+  | "setAudioOnly"
+  | "switchCamera"
+  | "retry"
+  | "fixVideo"
+  | "dismissProblem"
+  | "audible"
+  | "sendTyped"
+  | "sendMedia"
+  | "markMediaSeen"
+  | "report"
+  | "setVoiceFocus"
+  | "setInRoom"
+  | "setCaptionStyle"
+  | "chime"
+> & { readonly native?: boolean };

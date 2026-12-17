@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Avatar } from "./Avatar";
 import { useT } from "@/lib/i18n";
+import { NativeVideo, isNativeStream } from "./NativeVideo";
 
 /** The other person, as the main screen shows them: their video, or their picture when there is none. */
 export type PipThem = {
@@ -209,13 +210,16 @@ export function ChatPip({ them, self, onClear }: PipProps & { onClear?: (c: { to
 /** One more place the same picture plays; always silent (people are heard through the call itself). */
 function PipVideo({ stream, className }: { stream: MediaStream; className?: string }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const native = isNativeStream(stream);
   useEffect(() => {
     const v = ref.current;
-    if (v && v.srcObject !== stream) {
+    if (v && !native && v.srcObject !== stream) {
       v.srcObject = stream;
       v.play().catch(() => {});
     }
-  }, [stream]);
+  }, [stream, native]);
+  // Over the messages panel (opaque): the app draws this one above the page.
+  if (native) return <NativeVideo stream={stream} className="pip-video" over />;
   return <video ref={ref} className={className} autoPlay playsInline muted />;
 }
 

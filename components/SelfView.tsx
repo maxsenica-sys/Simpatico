@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { NativeVideo, isNativeStream } from "./NativeVideo";
 
 /** small: corner preview · big: larger preview · split: the screen shared 50/50 with the other person. */
 export type SelfMode = "small" | "big" | "split";
@@ -64,7 +65,7 @@ export function SelfView({
 
   useEffect(() => {
     const v = video.current;
-    if (v && v.srcObject !== stream) {
+    if (v && !isNativeStream(stream) && v.srcObject !== stream) {
       v.srcObject = stream;
       v.play().catch(() => {});
     }
@@ -126,7 +127,7 @@ export function SelfView({
         }
       }}
     >
-      <video ref={video} className={mirror} autoPlay playsInline muted />
+      {isNativeStream(stream) ? <NativeVideo stream={stream} className="self-video" /> : <video ref={video} className={mirror} autoPlay playsInline muted />}
       {onFlip && (
         <button className="self-flip" aria-label={flipLabel} title={flipLabel} onClick={onFlip}>
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

@@ -76,6 +76,8 @@ final class PhoneCalls: NSObject {
         var token: String?
         /** Accepted in the app (its own ring screen): answered here at once, the web app is already joining. */
         var inApp = false
+        /** "Test my ringing" (Me page): rings like a call, joins nothing, ends by itself. */
+        var test = false
         var ringTimer: Timer?
         /** The microphone check's second look is pending. */
         var checking = false
@@ -271,12 +273,13 @@ final class PhoneCalls: NSObject {
 
     // MARK: Ringing
 
-    private func reportIncoming(id: String, name: String, handle: String, video: Bool, token: String?, inApp: Bool, done: @escaping (Bool) -> Void) {
+    private func reportIncoming(id: String, name: String, handle: String, video: Bool, token: String?, inApp: Bool, test: Bool = false, done: @escaping (Bool) -> Void) {
         let provider = makeProvider()
         prepareAudio()
         let c = Call(id: id, name: name, handle: handle, outgoing: false, video: video)
         c.token = token
         c.inApp = inApp
+        c.test = test
         calls[c.uuid] = c
         provider.reportNewIncomingCall(with: c.uuid, update: update(for: c)) { [weak self] error in
             DispatchQueue.main.async {
@@ -289,8 +292,8 @@ final class PhoneCalls: NSObject {
                 if inApp {
                     self.controller.request(CXTransaction(action: CXAnswerCallAction(call: c.uuid))) { _ in }
                 } else if self.calls[c.uuid] != nil {
-                    self.emit("ringing", ["id": c.id])
-                    c.ringTimer = Timer.scheduledTimer(withTimeInterval: PhoneCalls.ringSeconds, repeats: false) { [weak self] _ in
+                    if !test { self.emit("ringing", ["id": c.id]) }
+                    c.ringTimer = Timer.scheduledTimer(withTimeInterval: test ? 15 : PhoneCalls.ringSeconds, repeats: false) { [weak self] _ in
                         self?.ended(c, reason: .unanswered)
                     }
                 }
@@ -334,9 +337,31 @@ final class PhoneCalls: NSObject {
         }
     }
 
+    /**
+     * The receipt for a ring (server/calling.ts): this phone got the push, and whether its call
+     * screen is showing it. The caller sees "Ringing" only once a phone says it really rings.
+     */
+    private func receipt(_ token: String?, shown: Bool) {
+        guard let token = token, let voip = voipToken else { return }
+        CallsRequest.post("/api/ring/delivered", ["token": token, "voip": voip, "shown": shown])
+    }
+
     private func incomingPush(_ p: [AnyHashable: Any], _ completion: @escaping () -> Void) {
         let room = (p["room"] as? String).flatMap { PhoneCalls.validCode($0) ? $0 : nil }
         let name = (p["name"] as? String).map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60)) }.flatMap { $0.isEmpty ? nil : $0 } ?? "Simpatico"
+        let token = (p["token"] as? String).flatMap { $0.count < 64 ? $0 : nil }
+        if p["kind"] as? String == "test" {
+            // "Test my ringing": ring like a real call (whatever the switch says, so the test is
+            // honest), then say so. Not while a real call is going on.
+            guard calls.isEmpty, let room = room else {
+                receipt(token, shown: false)
+                return reportAndEnd(name: name, room: room, reason: .unanswered, completion)
+            }
+            return reportIncoming(id: room, name: name, handle: room, video: false, token: token, inApp: false, test: true) { [weak self] shown in
+                self?.receipt(token, shown: shown)
+                completion()
+            }
+        }
         if p["kind"] as? String == "end" {
             // The caller hung up, or the call was answered on another phone: stop ringing.
             if let room = room, let c = call(room), !c.outgoing, !c.answered {
@@ -348,11 +373,19 @@ final class PhoneCalls: NSObject {
             return reportAndEnd(name: name, room: room, reason: .answeredElsewhere, completion)
         }
         // A ring. Switched off since (the server hadn't heard yet): shown as missed at once.
-        guard isOn, let room = room else { return reportAndEnd(name: name, room: room, reason: .unanswered, completion) }
+        guard isOn, let room = room else {
+            receipt(token, shown: false)
+            return reportAndEnd(name: name, room: room, reason: .unanswered, completion)
+        }
         // Already ringing for it, or in a call: one call at a time.
-        if !calls.isEmpty { return completion() }
-        let token = (p["token"] as? String).flatMap { $0.count < 64 ? $0 : nil }
-        reportIncoming(id: room, name: name, handle: room, video: (p["video"] as? Bool) ?? true, token: token, inApp: false) { _ in completion() }
+        if !calls.isEmpty {
+            if call(room) == nil { receipt(token, shown: false) }
+            return completion()
+        }
+        reportIncoming(id: room, name: name, handle: room, video: (p["video"] as? Bool) ?? true, token: token, inApp: false) { [weak self] shown in
+            self?.receipt(token, shown: shown)
+            completion()
+        }
     }
 
     // MARK: Recents
@@ -470,6 +503,12 @@ extension PhoneCalls: CXProviderDelegate {
         c.ringTimer?.invalidate()
         c.ringTimer = nil
         c.answered = true
+        if c.test {
+            // The test call: answered is enough. It ends at once and joins nothing.
+            action.fulfill()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.ended(c, reason: .remoteEnded) }
+            return
+        }
         prepareAudio()
         action.fulfill()
         // Accept on the call screen. With calls running natively (NativeCall.swift) the call is
@@ -487,7 +526,7 @@ extension PhoneCalls: CXProviderDelegate {
         let declining = !c.outgoing && !c.answered
         forget(c)
         action.fulfill()
-        if askedHere { return }
+        if askedHere || c.test { return }
         // End on the call screen: a call running natively ends here, whether or not the web app is up.
         if let s = CallSession.current, s.room == c.id { s.leave(reason: "local") }
         if declining, let token = c.token { declined(token: token) }

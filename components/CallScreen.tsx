@@ -3,7 +3,8 @@ import { RECOVERY_DAYS, callTalkId, getTalk, keepsTalks, mergeLines, setKeepTalk
 import { LimitNotice } from "./FreeMinutes";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { worst, type CallController, type CallState, type Participant } from "@/lib/call";
+import { worst, type CallLike, type CallState, type Participant } from "@/lib/call";
+import { NativeVideo, isNativeStream } from "./NativeVideo";
 import { CAPTION_SIZES, loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { saveTranscript, transcriptText } from "@/lib/transcriptFile";
 import { langInfo } from "@/shared/lang";
@@ -34,7 +35,7 @@ import { answerSource, sourceAsked } from "@/lib/source";
 const OWN_LINE_MS = 5000;
 const NO_VIDEO_GRACE_MS = 4000;
 
-export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController; shareUrl: string; onRejoin: () => void }) {
+export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; shareUrl: string; onRejoin: () => void }) {
   const t = useT();
   const s = useSyncExternalStore(call.subscribe, call.getState, call.getState);
   // Phone app calls (lib/phoneCalls.ts, an experiment): the phone's own call system knows this
@@ -296,7 +297,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
   useEffect(() => {
     const v = stageRef.current;
     if (!v) return;
-    const stream = stage?.stream ?? null;
+    const stream = stage?.stream && !isNativeStream(stage.stream) ? stage.stream : null;
     if (v.srcObject !== stream) {
       v.srcObject = stream;
       if (stream) v.play().catch(() => {});
@@ -564,19 +565,28 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
       className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${split ? "split" : ""}`}
       style={{ ["--cap-size" as string]: CAPTION_SIZES[prefs.size] }}
     >
-      <video
-        ref={stageRef}
-        className={`remote ${placeholder !== null ? "hidden-video" : ""}`}
-        style={{ objectFit: fit }}
-        autoPlay
-        playsInline
-        muted
-        onLoadedMetadata={updateFit}
-        onResize={updateFit}
-      />
-      {s.participants.map((p) => (
-        <RemoteAudio key={p.id} stream={p.stream} muted={!call.audible(p)} onBlocked={(b) => onAudioBlocked(p.id, b)} />
-      ))}
+      {call.native ? (
+        <NativeVideo
+          stream={placeholder === null ? stage?.stream : null}
+          className={`remote ${placeholder !== null ? "hidden-video" : ""}`}
+          fit={fit}
+          onSize={(w, h) => setFit((w >= h) === (window.innerWidth >= window.innerHeight) ? "cover" : "contain")}
+        />
+      ) : (
+        <video
+          ref={stageRef}
+          className={`remote ${placeholder !== null ? "hidden-video" : ""}`}
+          style={{ objectFit: fit }}
+          autoPlay
+          playsInline
+          muted
+          onLoadedMetadata={updateFit}
+          onResize={updateFit}
+        />
+      )}
+      {/* In the iPhone app the app itself plays the call's sound (the phone's call system). */}
+      {!call.native &&
+        s.participants.map((p) => <RemoteAudio key={p.id} stream={p.stream} muted={!call.audible(p)} onBlocked={(b) => onAudioBlocked(p.id, b)} />)}
 
       {placeholder !== null && stage && (
         <div className="no-video">
@@ -891,7 +901,7 @@ function PersonTile({ p, active, showVideo, onMore }: { p: Participant; active: 
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const v = ref.current;
-    if (v && v.srcObject !== p.stream) {
+    if (v && !isNativeStream(p.stream) && v.srcObject !== p.stream) {
       v.srcObject = p.stream;
       v.play().catch(() => {});
     }
@@ -907,7 +917,7 @@ function PersonTile({ p, active, showVideo, onMore }: { p: Participant; active: 
     >
       {showVideo && p.stream ? (
         <div className="avatar">
-          <video ref={ref} autoPlay playsInline muted />
+          {isNativeStream(p.stream) ? <NativeVideo stream={p.stream} className="avatar-video" /> : <video ref={ref} autoPlay playsInline muted />}
         </div>
       ) : (
         <Avatar photo={p.photo} fallback={initials(p.name)} />
@@ -926,7 +936,7 @@ function initials(name: string) {
 }
 
 /** After hanging up: call again, a new call, save the transcript. */
-function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: CallController; s: CallState; onSave: () => void; onRejoin: () => void; onKeep?: () => void; storeFailed?: boolean }) {
+function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: CallLike; s: CallState; onSave: () => void; onRejoin: () => void; onKeep?: () => void; storeFailed?: boolean }) {
   const t = useT();
   const [keep, setKeep] = useState(false);
   useEffect(() => setKeep(keepsTalks()), []);

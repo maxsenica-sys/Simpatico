@@ -11,6 +11,7 @@ import { LanguageLine } from "./LanguageLine";
 import { Logo } from "./Logo";
 import { initials } from "./ProfileScreen";
 import { joinsFromPhone } from "@/lib/phoneCalls";
+import { NativeVideo, isNativeStream } from "./NativeVideo";
 
 const NAME_KEY = "talk.name";
 const GENDER_KEY = "talk.gender";
@@ -78,7 +79,7 @@ export function JoinScreen({
     setEditing(!n.trim());
   }, []);
   useEffect(() => {
-    if (video.current && stream) {
+    if (video.current && stream && !isNativeStream(stream)) {
       video.current.srcObject = stream;
       video.current.play().catch(() => {});
     }
@@ -126,7 +127,7 @@ export function JoinScreen({
       </header>
       <div className="preview">
         {hasVideo ? (
-          <video ref={video} className="mirror" autoPlay playsInline muted />
+          isNativeStream(stream) ? <NativeVideo stream={stream} className="preview-video" /> : <video ref={video} className="mirror" autoPlay playsInline muted />
         ) : refused ? (
           <div className="preview-empty media-off">
             <div className="media-off-icon" aria-hidden="true">
@@ -159,7 +160,7 @@ export function JoinScreen({
             {stream ? "" : t("cameraStarting")}
           </div>
         )}
-        {stream && !refused && <MediaCheck stream={stream} />}
+        {stream && !refused && !isNativeStream(stream) && <MediaCheck stream={stream} />}
       </div>
       <section className="join-panel">
         <LanguageLine />

@@ -5,6 +5,7 @@ import type { StringKey } from "@/i18n";
 import { isNativeApp } from "@/lib/env";
 import { phoneCallsStatus, ringTestState, setPhoneCalls, startRingTest, type RingTest, type RingTestReason } from "@/lib/phoneCalls";
 import { getAllowance } from "@/lib/usage";
+import { nativeCallsChoice } from "@/lib/nativeCall";
 
 /**
  * The owner's iPhone only: "Phone app calls", an experiment (lib/phoneCalls.ts). Calls are told
@@ -47,7 +48,8 @@ export function PhoneCallsSwitch() {
         />
       </label>
       <p className="muted small">{t("phoneCallsHint")}</p>
-      {on && <RingTestButton />}
+      {/* Only an app that answers the test (mobile/ios/App/App/PhoneCalls.swift, kind "test"): the one with native calls. */}
+      {on && nativeCallsChoice() !== null && <RingTestButton />}
     </div>
   );
 }

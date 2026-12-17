@@ -379,7 +379,8 @@ final class CallSession: NSObject {
         connect()
         // Sound: CallKit activates it for a call it knows (PhoneCalls.swift). Without one (switched
         // off, not allowed here, or it didn't take the call), turn it on ourselves.
-        audioTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in self?.ensureAudio(final: false) }
+        // Phone app calls switched off: no call system will take the sound, so turn it on now.
+        audioTimer = Timer.scheduledTimer(withTimeInterval: PhoneCalls.shared.isOn ? 3 : 0.2, repeats: false) { [weak self] _ in self?.ensureAudio(final: false) }
         log("native_start", ["video": cameraWanted, "callkit": PhoneCalls.shared.hasCall])
     }
 
@@ -1522,6 +1523,8 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
         let fit: String
         let radius: CGFloat
         let mirror: Bool
+        /** Drawn above the page (a small picture over an opaque panel); touches still go to the page. */
+        let over: Bool
     }
 
     private final class Shown {
@@ -1534,6 +1537,9 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
     weak var webView: WKWebView?
     weak var plugin: SimpaticoRTCPlugin?
     private var container: UIView?
+    private var overContainer: UIView?
+    /** The colour behind the video (the page's own background, so light and dark both look right). */
+    var background = UIColor(red: 11 / 255, green: 13 / 255, blue: 16 / 255, alpha: 1)
     private var slots: [Slot] = []
     private var shown: [String: Shown] = [:]
     private var savedBackground: UIColor?
@@ -1556,8 +1562,10 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
             setSeeThrough(false, web)
             return
         }
-        let box = ensureContainer(web)
-        setSeeThrough(true, web)
+        let under = ensureContainer(web)
+        under.backgroundColor = background
+        let overBox = ensureOver(web)
+        setSeeThrough(slots.contains { !$0.over }, web)
         var keep = Set<String>()
         for slot in slots {
             keep.insert(slot.id)
@@ -1571,8 +1579,9 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
                 v.backgroundColor = .clear
                 s = Shown(view: v)
                 shown[slot.id] = s
-                box.addSubview(v)
             }
+            let box = slot.over ? overBox : under
+            if s.view.superview !== box { box.addSubview(s.view) }
             s.view.transform = .identity
             s.view.frame = slot.frame
             s.view.layer.cornerRadius = slot.radius
@@ -1616,6 +1625,20 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
         c.backgroundColor = UIColor(red: 11 / 255, green: 13 / 255, blue: 16 / 255, alpha: 1)
         web.insertSubview(c, at: 0)
         container = c
+        return c
+    }
+
+    private func ensureOver(_ web: WKWebView) -> UIView {
+        if let c = overContainer, c.superview === web {
+            web.bringSubviewToFront(c)
+            return c
+        }
+        let c = UIView(frame: web.bounds)
+        c.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        c.isUserInteractionEnabled = false
+        c.backgroundColor = .clear
+        web.addSubview(c)
+        overContainer = c
         return c
     }
 
@@ -1829,12 +1852,24 @@ public class SimpaticoRTCPlugin: CAPPlugin, CAPBridgedPlugin {
         let slots: [VideoViews.Slot] = list.compactMap { d in
             guard let id = d["slot"] as? String, let track = d["track"] as? String else { return nil }
             let n: (String) -> CGFloat = { k in CGFloat((d[k] as? NSNumber)?.doubleValue ?? 0) }
-            return VideoViews.Slot(id: id, track: track, frame: CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), fit: d["fit"] as? String ?? "cover", radius: n("radius"), mirror: d["mirror"] as? Bool ?? false)
+            return VideoViews.Slot(id: id, track: track, frame: CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), fit: d["fit"] as? String ?? "cover", radius: n("radius"), mirror: d["mirror"] as? Bool ?? false, over: d["over"] as? Bool ?? false)
         }
+        let bg = call.getString("bg").flatMap(SimpaticoRTCPlugin.color)
         DispatchQueue.main.async {
+            if let bg = bg { VideoViews.shared.background = bg }
             VideoViews.shared.set(slots)
             call.resolve()
         }
+    }
+}
+
+extension SimpaticoRTCPlugin {
+    /** "rgb(r, g, b)" or "rgba(r, g, b, a)" from getComputedStyle. */
+    static func color(_ css: String) -> UIColor? {
+        let nums = css.split(whereSeparator: { !"0123456789.".contains($0) }).compactMap { Double($0) }
+        guard nums.count >= 3 else { return nil }
+        if nums.count >= 4 && nums[3] == 0 { return nil }
+        return UIColor(red: nums[0] / 255, green: nums[1] / 255, blue: nums[2] / 255, alpha: 1)
     }
 }
 

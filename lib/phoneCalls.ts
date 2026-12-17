@@ -14,9 +14,12 @@
  * Off, or anywhere but the iPhone app, nothing here does anything.
  */
 import { useEffect, useState } from "react";
-import type { CallController } from "./call";
+import type { CallLike, CallState } from "./call";
 import { isNativeApp } from "./env";
 import { nativeCalls, type NativeCalls } from "./native";
+import { nativeCallsOn } from "./nativeCall";
+import { myCallCode } from "./profile";
+import { loadRecent, samePerson } from "./recent";
 import { deviceId } from "./usage";
 
 /** The phone's setting, mirrored here so a call can check it without waiting on the app. */
@@ -29,6 +32,8 @@ const SENT_KEY = "talk.phoneCalls.token";
 const APNS_KEY = "talk.notify.token";
 /** sessionStorage: Accept was pressed on the phone's call screen for this room (the page reloads on the way). */
 const JOIN_KEY = "talk.phoneCalls.join";
+/** sessionStorage: the same, for the call screen (the phone already has this call, answered). */
+const ANSWER_KEY = "talk.phoneCalls.answer";
 /** An Accept, End or Recents tap older than this (held while the app started) is ignored. */
 const STALE_MS = 2 * 60_000;
 const CODE = /^[a-z0-9]{6}$|^[a-z0-9]{10}$/;
@@ -229,6 +234,12 @@ export function installPhoneCalls() {
     handled.set(id, Date.now());
     changed();
     write(session(), JOIN_KEY, JSON.stringify({ room: id, at: Date.now() }));
+    write(session(), ANSWER_KEY, JSON.stringify({ room: id, at: Date.now() }));
+    if (nativeCallsOn()) {
+      // Calls run in the app itself (lib/nativeCall.ts): the call is already joined, with sound,
+      // and the phone's call system keeps it (Recents, the green pill, End and Mute there).
+      return go(`/r/${id}`);
+    }
     whenVisible(() => {
       void n.end({ id, reason: "remote" }).catch(() => {});
       // A moment for the phone to hand the sound back before the app asks for the microphone.
@@ -286,9 +297,121 @@ export function joinsFromPhone(): boolean {
 }
 
 /**
- * The call screen's hook. Calls in the app are no longer told to the phone's call system (it
- * would take the sound over and pause the app's microphone and camera): ringing only, above.
+ * The call screen's hook. A call run in the app itself (lib/nativeCall.ts) is told to the phone's
+ * call system, like any phone call: listed in Recents, the green pill, End and Mute on the call
+ * screen (the app handles those itself, mobile/ios/App/App/NativeCall.swift). A call run in the
+ * page is not (the phone's call system would take the sound over and pause the page's microphone
+ * and camera): ringing only, above.
  */
-export function usePhoneCall(call: CallController) {
-  void call;
+export function usePhoneCall(call: CallLike) {
+  useEffect(() => {
+    const n = bridge();
+    if (!n || !call.native || !isOn()) return;
+    installPhoneCalls();
+    const t = new Tracked(n, call);
+    t.update(call.getState());
+    const stop = call.subscribe(() => t.update(call.getState()));
+    return () => {
+      stop();
+      t.stop();
+    };
+  }, [call]);
+}
+
+/** One call, as the phone's call system is told it (the app ends it and mutes it itself). */
+class Tracked {
+  private room: string;
+  private kind: "out" | "in" | null = null;
+  private waited = false;
+  private done = false;
+  private connected = false;
+  private name = "";
+  private handle: string;
+  private timers: ReturnType<typeof setTimeout>[] = [];
+
+  constructor(
+    private n: NativeCalls,
+    call: CallLike,
+  ) {
+    this.room = call.info.room;
+    this.handle = this.room;
+  }
+
+  /** The person this room is with, if it's someone in Recent (our room, or their call card). */
+  private callee(): string | null {
+    if (this.room === myCallCode()) return null;
+    return loadRecent().find((p) => p.pair === this.room || p.room === this.room)?.name ?? null;
+  }
+
+  /** The room that calls `name` again: our own room with them once known, else this one. */
+  private handleFor(name: string): string {
+    const p = loadRecent().find((r) => samePerson(r.name, name));
+    return p?.pair ?? (this.room === myCallCode() ? this.room : (p?.room ?? this.room));
+  }
+
+  update(s: CallState) {
+    if (this.done) return;
+    if (["ended", "gone", "full", "replaced", "unavailable", "limit"].includes(s.phase)) return this.stop();
+    if (s.kind !== "pair" || s.phase === "joining") return;
+    const video = !s.audioOnly;
+    const other = s.participants.find((p) => p.connected) ?? s.participants[0];
+    if (!this.kind) {
+      if (consumeAnswer(this.room)) {
+        // Accepted on the phone's call screen: the phone already has this call, answered.
+        this.kind = "in";
+      } else if (s.phase === "waiting") {
+        // Alone in the room: I'm calling. Someone known: listed now; otherwise once someone comes.
+        this.waited = true;
+        const name = this.callee();
+        if (name) this.report("out", name, video);
+        return;
+      } else if (other) {
+        // I waited first: my call, now with a name. Otherwise someone was already here: I'm
+        // answering their call (from the app's own ring screen or a notification).
+        this.report(this.waited ? "out" : "in", other.name, video);
+      } else return;
+    }
+    if (s.phase === "connected" && other && !this.connected) {
+      this.connected = true;
+      this.name = other.name;
+      this.handle = this.handleFor(other.name);
+      void this.n.connected({ id: this.room, name: this.name, handle: this.handle }).catch(() => {});
+      // Our own room with them is worked out a moment after connecting (lib/pair.ts): use it once known.
+      this.timers.push(...[4_000, 12_000].map((ms) => setTimeout(() => this.refreshHandle(), ms)));
+    }
+  }
+
+  private report(kind: "out" | "in", name: string, video: boolean) {
+    this.kind = kind;
+    this.name = name;
+    this.handle = this.handleFor(name);
+    const o = { id: this.room, name, handle: this.handle, video };
+    void (kind === "out" ? this.n.outgoing(o) : this.n.incoming(o)).catch(() => {});
+  }
+
+  private refreshHandle() {
+    if (this.done || !this.name) return;
+    const handle = this.handleFor(this.name);
+    if (handle === this.handle) return;
+    this.handle = handle;
+    void this.n.connected({ id: this.room, handle }).catch(() => {});
+  }
+
+  stop() {
+    this.done = true;
+    for (const t of this.timers) clearTimeout(t);
+  }
+}
+
+function consumeAnswer(room: string): boolean {
+  const raw = read(session(), ANSWER_KEY);
+  if (!raw) return false;
+  try {
+    const { room: r, at } = JSON.parse(raw) as { room: string; at: number };
+    if (r !== room) return false;
+    write(session(), ANSWER_KEY, null);
+    return Date.now() - at < 10 * 60_000;
+  } catch {
+    return false;
+  }
 }

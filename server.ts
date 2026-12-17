@@ -104,6 +104,9 @@ const server = createServer((req, res) => {
   if (path === "/api/apns/key" && req.method === "GET") {
     return isOwner(url.query.device) ? json(res, 200, { configured: apnsConfigured() }) : json(res, 403, { error: "not-owner" });
   }
+  // Calls run natively in the iPhone app (lib/nativeCall.ts); NATIVE_CALLS=off turns that off for
+  // every phone at its next start (calls then run in the page, as before).
+  if (path === "/api/native-calls" && req.method === "GET") return json(res, 200, { on: process.env.NATIVE_CALLS !== "off" });
   if (path === "/api/rooms" && req.method === "POST") {
     const kind = url.query.kind === "group" ? "group" : "pair";
     const room = createRoom(kind);

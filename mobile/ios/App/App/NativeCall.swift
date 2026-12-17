@@ -960,16 +960,14 @@ final class CallSession: NSObject {
         let constraints = LKRTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
         guard let pc = CallEngine.shared.factory.peerConnection(with: config, constraints: constraints, delegate: self) else { return link }
         link.pc = pc
-        if let a = audioTrack {
+        // Only the offerer adds the audio slot. The answerer takes over the offered one after
+        // setRemoteDescription (onSignal): a slot added here by the answerer is never matched to
+        // the offer, so its microphone would never be sent (no sound either way).
+        if offerer {
             let i = LKRTCRtpTransceiverInit()
             i.direction = .sendRecv
             i.streamIds = [peerId]
-            link.audio = pc.addTransceiver(with: a, init: i)
-        } else if offerer {
-            let i = LKRTCRtpTransceiverInit()
-            i.direction = .sendRecv
-            i.streamIds = [peerId]
-            link.audio = pc.addTransceiver(of: .audio, init: i)
+            if let a = audioTrack { link.audio = pc.addTransceiver(with: a, init: i) } else { link.audio = pc.addTransceiver(of: .audio, init: i) }
         }
         if offerer {
             // Always a two-way video slot, even with the camera off: it can be turned on later
@@ -1447,6 +1445,10 @@ final class CallSession: NSObject {
             "camRunning": camera?.running ?? false,
             "camLive": camera?.live ?? false,
             "hidden": hidden,
+            // Per call link: audio slots, how many are matched to the call, and how many send our mic.
+            "audioSlots": links.values.reduce(0) { $0 + ($1.pc?.transceivers.filter { $0.mediaType == .audio }.count ?? 0) },
+            "audioMatched": links.values.reduce(0) { $0 + ($1.pc?.transceivers.filter { $0.mediaType == .audio && $0.mid.count > 0 }.count ?? 0) },
+            "audioSending": links.values.reduce(0) { $0 + ($1.audio?.sender.track != nil ? 1 : 0) },
         ])
     }
 

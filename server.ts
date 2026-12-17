@@ -9,11 +9,13 @@ import { clientError, dashboard, feedback, source } from "./server/admin";
 import { getIceServers } from "./server/ice";
 import { startPhrasebookSchedule } from "./server/phrasebook";
 import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
-import { cardOwner, limited, noteSeat, notifyRingEnded, notifyWaiting, voipAnswered, wasSeated, pushKey, pushSubscribe, pushUnsubscribe, pushVoip, readBody } from "./server/push";
+import { limited, noteSeat, notifyWaiting, pushKey, pushSubscribe, pushUnsubscribe, pushVoip, readBody } from "./server/push";
 import { askEnd, askFor, askReplyRoute, askRoute, type AskReply } from "./server/ask";
 import { apnsConfigured, setApnsKey } from "./server/apns";
 import { getRoom } from "./server/rooms";
-import { ringEnd, ringFrom, ringIn, ringSeen, ringStart, roomOfToken, type RingState } from "./server/ring";
+import { ringFrom, ringIn } from "./server/ring";
+import { callerGone, callerOf, endRing, mayAnswer, retellCaller, ringDeliveredRoute, ringReplyRoute, ringStateRoute, startRing, tellCaller } from "./server/calling";
+import { voipTestRoute, voipTestState } from "./server/ringtest";
 import { saveUpload, serveMedia } from "./server/media";
 import { InPersonSession } from "./server/inperson";
 import type { InPersonClientMsg } from "./shared/protocol";
@@ -75,13 +77,18 @@ const server = createServer((req, res) => {
   if (path === "/api/block" && req.method === "POST") return void blockRoute(req, res);
   if (path === "/api/report-person" && req.method === "POST") return void reportRoute(req, res);
   if (path === "/api/active" && req.method === "POST") return void markActive(req, res);
-  if (path === "/api/ring/reply" && req.method === "POST") return void ringReply(req, res);
+  if (path === "/api/ring/reply" && req.method === "POST") return void ringReplyRoute(req, res);
+  if (path === "/api/ring/delivered" && req.method === "POST") return void ringDeliveredRoute(req, res);
+  if (path === "/api/ring/state" && req.method === "GET") return ringStateRoute(url.query.room, url.query.seat, res);
   if (path === "/api/ask" && req.method === "POST") return void askRoute(req, res);
   if (path === "/api/ask/reply" && req.method === "POST") return void askReplyRoute(req, res);
   if (path === "/api/waiting" && req.method === "GET") return presence(typeof url.query.codes === "string" ? url.query.codes : "", res);
   if (path === "/api/push/subscribe" && req.method === "POST") return void pushSubscribe(req, res);
   if (path === "/api/push/unsubscribe" && req.method === "POST") return void pushUnsubscribe(req, res);
   if (path === "/api/push/voip" && req.method === "POST") return void pushVoip(req, res);
+  if (path === "/api/push/voip/test" && req.method === "POST") return void voipTestRoute(req, res);
+  const vt = path.match(/^\/api\/push\/voip\/test\/([\w-]{16,64})$/);
+  if (vt && req.method === "GET") return voipTestState(vt[1], res);
   if (path === "/api/usage" && req.method === "GET") {
     const id = url.query.device;
     if (!validDevice(id)) return json(res, 400, { error: "bad-request" });
@@ -253,12 +260,18 @@ wss.on("connection", (ws, req) => {
       // Call cards: remember who has been here (only they may follow it), and tell the phones
       // that follow this card that someone is waiting.
       if (room.kind === "pair") noteSeat(room.code, peer.id);
+      // The caller back on a new connection while it rings: where the call stands, again.
+      if (!result.fresh && room.kind === "pair") retellCaller(room, peer.id);
       if (result.fresh && room.kind === "pair") {
         const present = new Set([...room.peers.values()].filter((p) => p.ws).map((p) => p.id));
-        // Alone here: this is a call ringing. Someone was already here: the ring is answered.
+        // Alone here: this is a call ringing (server/calling.ts follows it for the caller).
+        // Someone was already here: the ring is answered.
         const code = room.code;
-        const ring = present.size === 1 ? ringStart(code, peer.id) : (endRing(code, "answered", peer.id), null);
-        notifyWaiting(code, peer.name, peer.id, present, ring ? { token: ring.token, onSent: () => tellCaller(code, "seen") } : undefined);
+        if (present.size === 1) startRing(room, peer, present);
+        else {
+          endRing(code, "answered", peer.id);
+          notifyWaiting(code, peer.name, peer.id, present);
+        }
         // "Are you free?": once both are here, the question is done. One of them calling instead
         // of waiting for an answer ends a question nobody has answered yet.
         askEnd(code, present.size === 1);
@@ -353,20 +366,6 @@ async function leaveBeacon(req: import("node:http").IncomingMessage, res: import
   res.end();
 }
 
-/** Nothing rings in this room any more (answered: `seat` joined). Phones ringing full screen stop. */
-function endRing(code: string, why: "answered" | "left", seat?: string) {
-  ringEnd(code);
-  notifyRingEnded(code, why, seat);
-}
-
-/**
- * `seat` left room `code`: if they were the one calling, phones ringing full screen stop. (The
- * ring itself is left as it was: it ends by itself once the caller is gone, as it always has.)
- */
-function callerGone(code: string, seat: string) {
-  if (ringFrom(code) === seat) notifyRingEnded(code, "left");
-}
-
 /**
  * "Active now": phones with Simpatico open on the home screen say so every 20 s, for the
  * private rooms they share with people (lib/pair.ts). Afterwards, for an hour, "Active 5 min ago"
@@ -427,11 +426,12 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
     const room = getRoom(code);
     const inRoom = room ? [...room.peers.values()].filter((p) => p.ws && p.id !== seat).map((p) => p.name) : [];
     if (inRoom.length) waiting[code] = inRoom;
-    // Someone alone in there is calling: this phone has now seen it, so the caller hears "ringing".
+    // Someone alone in there is calling: this phone's open app now shows its ring screen
+    // (components/IncomingCall.tsx), so it is really ringing: the caller hears "Ringing".
     const ring = room && inRoom.length ? ringIn(code, callerOf(room)) : null;
     if (ring && mayAnswer(code, ring.from, seat ?? "")) {
       ringing[code] = ring.at;
-      tellCaller(code, "seen");
+      tellCaller(code, "ringing");
     }
     const a = askFor(code, seat ?? "", now);
     if (a?.answer) answers[code] = a.answer;
@@ -446,57 +446,6 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
     }
   }
   return json(res, 200, { waiting, active: here, seen, ringing, asks, answers });
-}
-
-/** The one person connected to this room (they are calling whoever shares it), else null. */
-function callerOf(room: NonNullable<ReturnType<typeof getRoom>>): string | null {
-  const on = [...room.peers.values()].filter((p) => p.ws);
-  return on.length === 1 ? on[0].id : null;
-}
-
-/**
- * Is `seat` someone this call is ringing for? Two people's private room: the other one. A call
- * card: its owner when a caller waits there; when the owner opens it, anyone who has been there.
- */
-function mayAnswer(code: string, caller: string, seat: string): boolean {
-  if (!seat || seat === caller) return false;
-  const owner = cardOwner(code);
-  return !owner || owner === seat || (owner === caller && wasSeated(code, seat));
-}
-
-/** Tell the person waiting alone in `code` how their call is going. "seen" is said once. */
-function tellCaller(code: string, state: RingState) {
-  const room = getRoom(code);
-  const caller = room ? callerOf(room) : null;
-  const ring = room && ringIn(code, caller);
-  if (!room || !caller || !ring) return;
-  if (state === "seen") {
-    if (ring.reply || !ringSeen(ring)) return;
-  } else ring.reply = state;
-  send(room.peers.get(caller)?.ws, { t: "ring", state });
-  log("ring", { room: code, state });
-}
-
-/**
- * POST /api/ring/reply { reply: "busy" | "soon", room, seat } or { reply, token }: the person
- * being called answers without joining. From the app: the room and their seat (for a call card,
- * a seat that has really been there). From a notification's buttons: the one-time token it carried.
- */
-async function ringReply(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
-  const b = (await readBody(req, 2048)) as { room?: unknown; seat?: unknown; token?: unknown; reply?: unknown; voip?: unknown } | null;
-  const reply = b?.reply === "busy" || b?.reply === "soon" ? b.reply : null;
-  let code: string | null = null;
-  if (typeof b?.token === "string" && b.token.length < 64) code = roomOfToken(b.token);
-  else if (typeof b?.room === "string" && CODE.test(b.room) && typeof b.seat === "string" && SEAT_ID.test(b.seat)) {
-    const room = getRoom(b.room);
-    const ring = room && ringIn(b.room, callerOf(room));
-    if (ring && mayAnswer(b.room, ring.from, b.seat)) code = b.room;
-  }
-  if (!reply || !code) return json(res, 200, { ok: false });
-  // From the iPhone app's own call screen (Decline): that phone has stopped ringing already.
-  voipAnswered(code, b?.voip);
-  tellCaller(code, reply);
-  return json(res, 200, { ok: true });
 }
 
 /** The owner's code (or later a promo code): this phone has no free-minute limit. */

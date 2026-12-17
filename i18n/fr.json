@@ -512,5 +512,20 @@
   "moveInTitle": "Transfert de tes données Simpatico",
   "moveInAsk": "Ce navigateur a déjà des données Simpatico. Les remplacer par celles que tu apportes ? Tes conversations enregistrées sont ajoutées dans tous les cas.",
   "moveInReplace": "Remplacer",
-  "moveInKeep": "Garder celles d'ici"
+  "moveInKeep": "Garder celles d'ici",
+  "ringUnreachedSent": "Son téléphone n'a pas sonné. Nous lui avons envoyé une notification.",
+  "ringUnreachedNone": "Impossible de joindre son téléphone. Envoyez-lui le lien.",
+  "ringTest": "Tester la sonnerie",
+  "ringTestCallName": "Appel test Simpatico",
+  "ringTestSoon": "Verrouillez votre téléphone maintenant. Il sonnera dans quelques secondes.",
+  "ringTestSent": "Appel de votre téléphone en cours. Verrouillez-le pour voir l'appel.",
+  "ringTestRang": "Ça marche : votre téléphone a sonné.",
+  "ringTestFailed": "Votre téléphone n'a pas sonné.",
+  "ringTestWhyNotifications": "Les notifications de Simpatico sont désactivées sur ce téléphone, les appels ne peuvent donc pas le faire sonner. Activez-les et réessayez.",
+  "ringTestWhyUnregistered": "Ce téléphone n'est pas encore enregistré pour les appels. Fermez l'app, rouvrez-la et réessayez.",
+  "ringTestWhyRefused": "Apple a refusé l'adresse de ce téléphone pour les appels. Fermez l'app, rouvrez-la et réessayez.",
+  "ringTestWhyNotShown": "L'appel est arrivé, mais le téléphone ne l'a pas affiché.",
+  "ringTestWhyNoAnswer": "L'appel n'est pas arrivé. Vérifiez que le téléphone est connecté.",
+  "ringTestWhyOff": "Les appels ne peuvent pas encore faire sonner les iPhone. Ajoutez d'abord la clé de notifications iPhone.",
+  "ringTestWhyError": "Un problème est survenu. Réessayez dans une minute."
 }

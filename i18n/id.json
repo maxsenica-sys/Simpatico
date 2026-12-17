@@ -512,5 +512,20 @@
   "moveInTitle": "Memindahkan data Simpatico-mu",
   "moveInAsk": "Browser ini sudah punya data Simpatico. Ganti dengan yang kamu bawa? Percakapan tersimpan tetap ditambahkan.",
   "moveInReplace": "Ganti",
-  "moveInKeep": "Simpan yang di sini"
+  "moveInKeep": "Simpan yang di sini",
+  "ringUnreachedSent": "Ponselnya tidak berdering. Kami sudah mengirim notifikasi.",
+  "ringUnreachedNone": "Kami tidak bisa menjangkau ponselnya. Kirimkan tautannya.",
+  "ringTest": "Uji dering saya",
+  "ringTestCallName": "Panggilan uji Simpatico",
+  "ringTestSoon": "Kunci ponselmu sekarang. Ponsel akan berdering dalam beberapa detik.",
+  "ringTestSent": "Sedang memanggil ponselmu. Kunci ponsel untuk melihat panggilannya.",
+  "ringTestRang": "Berhasil: ponselmu berdering.",
+  "ringTestFailed": "Ponselmu tidak berdering.",
+  "ringTestWhyNotifications": "Notifikasi Simpatico mati di ponsel ini, jadi panggilan tidak bisa membuatnya berdering. Nyalakan lalu coba lagi.",
+  "ringTestWhyUnregistered": "Ponsel ini belum terdaftar untuk panggilan. Tutup aplikasinya, buka lagi, lalu coba sekali lagi.",
+  "ringTestWhyRefused": "Apple menolak alamat ponsel ini untuk panggilan. Tutup aplikasinya, buka lagi, lalu coba sekali lagi.",
+  "ringTestWhyNotShown": "Panggilan sampai, tetapi ponsel tidak menampilkannya.",
+  "ringTestWhyNoAnswer": "Panggilan tidak sampai. Pastikan ponsel terhubung ke internet.",
+  "ringTestWhyOff": "Panggilan belum bisa membuat iPhone berdering. Tambahkan dulu kunci notifikasi iPhone.",
+  "ringTestWhyError": "Terjadi kesalahan. Coba lagi dalam satu menit."
 }

@@ -518,6 +518,7 @@
   "sourceThanks": "Thanks, that helps.",
   "planRow": "Plan and codes",
   "activeAgo": "Active {n} min ago",
+  "activeToday": "Active today",
   "showActive": "Show when I'm active",
   "showActiveHint": "Others see \"Active 5 min ago\". Off hides it both ways.",
   "captionBoxHint": "A dark band behind the captions, so they stay easy to read over a bright video.",

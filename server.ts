@@ -19,7 +19,8 @@ import { voipTestRoute, voipTestState } from "./server/ringtest";
 import { saveUpload, serveMedia } from "./server/media";
 import { InPersonSession } from "./server/inperson";
 import type { InPersonClientMsg } from "./shared/protocol";
-import { append, device } from "./server/store";
+import { append, dataFile, device } from "./server/store";
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { wwwRedirect } from "./shared/site";
 
 /** Client events kept on disk to diagnose dropped calls: connection health only. */
@@ -257,6 +258,7 @@ wss.on("connection", (ws, req) => {
         iceServers: await getIceServers(),
         mediaKey: peer.mediaKey,
       });
+      if (msg.presence) callPresenceOn(ws, msg.presence);
       catchUp(peer);
       if (!sonioxConfigured()) {
         send(ws, { t: "captions", state: "unavailable", side: "theirs" });
@@ -323,6 +325,7 @@ wss.on("connection", (ws, req) => {
         break;
       }
       case "leave":
+        callPresenceOff(ws);
         removePeer(room, peer, "left");
         callerGone(room.code, peer.id);
         break;
@@ -330,6 +333,7 @@ wss.on("connection", (ws, req) => {
   });
 
   ws.on("close", () => {
+    callPresenceOff(ws);
     if (!room || !peer) return;
     disconnect(room, peer, ws);
     // The caller's connection dropped while ringing: if they haven't come back in a few seconds,
@@ -346,6 +350,8 @@ server.listen(port, () => {
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     log("shutdown", { sig });
+    presenceDirty = true;
+    savePresence();
     for (const ws of wss.clients) ws.close(1012, "restart");
     server.close();
     setTimeout(() => process.exit(0), 500).unref();
@@ -375,12 +381,90 @@ async function leaveBeacon(req: import("node:http").IncomingMessage, res: import
 
 /**
  * "Active now": phones with Simpatico open on the home screen say so every 20 s, for the
- * private rooms they share with people (lib/pair.ts). Afterwards, for an hour, "Active 5 min ago"
- * (whole minutes only). Kept in memory, never stored; someone who turns it off is forgotten at once.
+ * private rooms they share with people (lib/pair.ts), and so does a phone in a call, from its
+ * call connection (callPresence below), until the moment the call ends. Afterwards "Active 5 min
+ * ago" to the minute for an hour, then "Active today" (worked out on the other phone, in its own
+ * time zone). The last time, without any name, is kept on disk for a day and a half so a server
+ * restart doesn't lose it; someone who turns it off is forgotten at once.
  */
 const active = new Map<string, Map<string, { name: string; at: number; gone?: boolean }>>();
 const ACTIVE_MS = 45_000;
-const SEEN_MS = 60 * 60_000;
+const SEEN_MS = 36 * 60 * 60_000;
+const PRESENCE_FILE = dataFile("presence.json");
+let presenceDirty = false;
+
+function savePresence() {
+  if (!presenceDirty) return;
+  presenceDirty = false;
+  const now = Date.now();
+  const out: [string, string, number][] = [];
+  for (const [code, m] of active) for (const [seat, x] of m) if (now - x.at < SEEN_MS) out.push([code, seat, x.at]);
+  try {
+    writeFileSync(PRESENCE_FILE + ".tmp", JSON.stringify(out));
+    renameSync(PRESENCE_FILE + ".tmp", PRESENCE_FILE);
+  } catch {}
+}
+try {
+  const now = Date.now();
+  for (const [code, seat, at] of JSON.parse(readFileSync(PRESENCE_FILE, "utf8")) as [string, string, number][]) {
+    if (typeof code !== "string" || typeof seat !== "string" || typeof at !== "number" || now - at >= SEEN_MS) continue;
+    let m = active.get(code);
+    if (!m) active.set(code, (m = new Map()));
+    m.set(seat, { name: "", at: Math.min(at, now), gone: true });
+  }
+} catch {}
+setInterval(savePresence, 30_000).unref();
+
+/** Phones in a call: active for those private rooms until the call's connection closes. */
+const callPresence = new Map<import("ws").WebSocket, { name: string; rooms: { code: string; seat: string }[] }>();
+
+function setPresence(rooms: { code: string; seat: string }[], name: string, gone: boolean, now = Date.now()) {
+  for (const r of rooms) {
+    let m = active.get(r.code);
+    if (gone) {
+      const x = m?.get(r.seat);
+      if (x) m!.set(r.seat, { name: x.name, at: now, gone: true });
+      continue;
+    }
+    if (!m) active.set(r.code, (m = new Map()));
+    m.set(r.seat, { name, at: now });
+  }
+  presenceDirty = true;
+}
+
+function callPresenceOn(ws: import("ws").WebSocket, p: unknown) {
+  const b = p as { name?: unknown; rooms?: unknown } | null;
+  if (!b || typeof b !== "object") return;
+  const name = typeof b.name === "string" ? b.name.replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40) : "";
+  const rooms = (Array.isArray(b.rooms) ? (b.rooms as { code?: unknown; seat?: unknown }[]) : [])
+    .slice(0, 50)
+    .filter((r): r is { code: string; seat: string } => typeof r?.code === "string" && CODE.test(r.code) && typeof r.seat === "string" && SEAT_ID.test(r.seat));
+  if (!name || !rooms.length) return;
+  callPresence.set(ws, { name, rooms });
+  setPresence(rooms, name, false);
+}
+
+/** The call is over here (hung up, or the connection closed): "last active" is now. */
+function callPresenceOff(ws: import("ws").WebSocket) {
+  const p = callPresence.get(ws);
+  if (!p) return;
+  callPresence.delete(ws);
+  setPresence(p.rooms, p.name, true);
+}
+
+function inCall(code: string, seat: string): boolean {
+  for (const [ws, p] of callPresence) if (ws.readyState === ws.OPEN && p.rooms.some((r) => r.code === code && r.seat === seat)) return true;
+  return false;
+}
+
+// Still in the call: keep it "now".
+setInterval(() => {
+  const now = Date.now();
+  for (const [ws, p] of callPresence) {
+    if (ws.readyState === ws.OPEN) setPresence(p.rooms, p.name, false, now);
+    else callPresenceOff(ws);
+  }
+}, 15_000).unref();
 const CODE = /^[a-z0-9]{10}$/;
 const SEAT_ID = /^[\w-]{8,64}$/;
 
@@ -398,8 +482,9 @@ async function markActive(req: import("node:http").IncomingMessage, res: import(
       m?.delete(r.seat);
       continue;
     }
-    // Left the app: no longer "now", but "a minute ago" from here.
+    // Left the app: no longer "now", but "a minute ago" from here (unless it's now in a call there).
     if (b?.gone === true) {
+      if (inCall(r.code, r.seat)) continue;
       const x = m?.get(r.seat);
       if (x) m!.set(r.seat, { name: x.name, at: now, gone: true });
       continue;
@@ -409,6 +494,7 @@ async function markActive(req: import("node:http").IncomingMessage, res: import(
     m.set(r.seat, { name, at: now });
   }
   if (active.size > 50_000) for (const [c, m] of active) if (![...m.values()].some((x) => now - x.at < SEEN_MS)) active.delete(c);
+  presenceDirty = true;
   res.writeHead(204);
   res.end();
 }
@@ -422,6 +508,8 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
   const waiting: Record<string, string[]> = {};
   const here: Record<string, string[]> = {};
   const seen: Record<string, number> = {};
+  /** How long ago (ms) anyone else last had it open or ended a call in it, within a day and a half. */
+  const seenAgo: Record<string, number> = {};
   const ringing: Record<string, number> = {};
   // "Are you free?": a question waiting for me (with the token to answer it), or my own question and its answer.
   const asks: Record<string, { name: string; token: string; at: number }> = {};
@@ -447,12 +535,16 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
     const on = others.filter((x) => !x.gone && now - x.at < ACTIVE_MS).map((x) => x.name);
     if (on.length) here[code] = on;
     else {
-      // The most recent time anyone else had it open, in whole minutes (1 at least), within the hour.
+      // The most recent time anyone else had it open: exactly how long ago (the other phone says
+      // "N min ago" or "today" in its own time), and, for pages from before, whole minutes within the hour.
       const last = Math.max(0, ...others.map((x) => x.at));
-      if (last && now - last < SEEN_MS) seen[code] = Math.max(1, Math.floor((now - last) / 60_000));
+      if (last && now - last < SEEN_MS) {
+        seenAgo[code] = now - last;
+        if (now - last < 60 * 60_000) seen[code] = Math.max(1, Math.floor((now - last) / 60_000));
+      }
     }
   }
-  return json(res, 200, { waiting, active: here, seen, ringing, asks, answers });
+  return json(res, 200, { waiting, active: here, seen, seenAgo, ringing, asks, answers });
 }
 
 /** The owner's code (or later a promo code): this phone has no free-minute limit. */

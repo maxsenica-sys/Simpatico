@@ -7,7 +7,7 @@ import { canShareLink, shareLink } from "@/lib/native";
 import { loadProfile } from "@/lib/profile";
 import { notifyEnabled, pushPermission, refreshPushPermission, setNotify } from "@/lib/push";
 import { forgetRecent, loadRecent, samePerson, type RecentPerson } from "@/lib/recent";
-import type { Waiting } from "@/lib/waiting";
+import { activeLabel, type Waiting } from "@/lib/waiting";
 import { baseLang } from "@/shared/lang";
 import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
@@ -90,7 +90,7 @@ export function RecentRow({
   people: RecentPerson[];
   waiting?: Waiting[];
   active?: RecentPerson[];
-  /** Minutes since they last had the app open (private rooms, within the hour). */
+  /** When they were last active (epoch ms on this phone's clock): app open or the end of a call. */
   seen?: Record<string, number>;
   onPick: (p: RecentPerson, color: string) => void;
   onDetails: (p: RecentPerson, color: string) => void;
@@ -116,9 +116,10 @@ export function RecentRow({
           const isActive = !isWaiting && active.some((a) => samePerson(a.name, p.name));
           const color = colorFor(p.name);
           const ask = p.pair ? asked[p.pair] : undefined;
+          const seenLabel = p.pair ? activeLabel(seen[p.pair]) : null;
           // After "Waiting now": their answer (a yes is the moment to call), else a quiet "Asked"
           // (the green dot still says they're active now).
-          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : p.pair && seen[p.pair] ? t("activeAgo", { n: String(seen[p.pair]) }) : when(p.at);
+          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : seenLabel ? (seenLabel.key === "activeAgo" ? t("activeAgo", { n: String(seenLabel.n) }) : t("activeToday")) : when(p.at);
           const askClass = isWaiting || !ask ? "" : ask.reply ? `ask-${ask.reply}` : "asked";
           return (
             <button

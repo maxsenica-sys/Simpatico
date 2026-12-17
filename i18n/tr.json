@@ -492,6 +492,7 @@
   "sourceThanks": "Teşekkürler, çok yardımcı oldu.",
   "planRow": "Plan ve kodlar",
   "activeAgo": "{n} dk önce aktifti",
+  "activeToday": "Bugün aktifti",
   "showActive": "Aktif olduğumu göster",
   "showActiveHint": "Diğerleri \"5 dk önce aktifti\" görür. Kapalıyken iki taraf da görmez.",
   "captionBoxHint": "Altyazıların arkasında koyu bir şerit; parlak görüntüde de kolay okunur.",

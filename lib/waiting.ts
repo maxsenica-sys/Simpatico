@@ -2,14 +2,14 @@
 import { useEffect, useState } from "react";
 import { peerIdFor } from "./prefs";
 import { myCallCode } from "./profile";
-import { samePerson, type RecentPerson } from "./recent";
+import { loadRecent, samePerson, type RecentPerson } from "./recent";
 import { isBlockedName } from "./blocks";
 import { noteMyAsks, PRESENCE_NOW, type AskIn, type MyAsk } from "./ask";
 
 /** `ringAt`: they are alone in the room, calling (when the ring began, to tell one ring from the next). */
 export type Waiting = { name: string; room: string; person: RecentPerson | null; ringAt?: number };
 /** `asks`: "Are you free?" questions waiting for my answer (lib/ask.ts). */
-/** `seen`: for a private room (pair code), how many minutes ago the other person last had the app open, within the hour. */
+/** `seen`: for a private room (pair code), when the other person was last active (this phone's clock, ms): app open or call ended. */
 export type Presence = { waiting: Waiting[]; active: RecentPerson[]; seen: Record<string, number>; asks: AskIn[] };
 
 const SHOW_KEY = "talk.showActive";
@@ -39,6 +39,8 @@ type Answer = {
   waiting: Record<string, string[]>;
   active?: Record<string, string[]>;
   seen?: Record<string, number>;
+  /** Exactly how long ago (ms), up to a day and a half. */
+  seenAgo?: Record<string, number>;
   ringing?: Record<string, number>;
   asks?: Record<string, { name: string; token: string; at: number }>;
   answers?: Record<string, MyAsk>;
@@ -120,7 +122,13 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
           }
           const active = show ? recent.filter((p) => p.pair && res.active?.[p.pair]?.length) : [];
           const seen: Record<string, number> = {};
-          if (show) for (const p of recent) if (p.pair && typeof res.seen?.[p.pair] === "number" && !isBlockedName(p.name)) seen[p.pair] = res.seen[p.pair];
+          const now = Date.now();
+          if (show)
+            for (const p of recent) {
+              if (!p.pair || isBlockedName(p.name)) continue;
+              const ago = res.seenAgo?.[p.pair] ?? (typeof res.seen?.[p.pair] === "number" ? res.seen[p.pair] * 60_000 : undefined);
+              if (typeof ago === "number" && ago >= 0) seen[p.pair] = now - ago;
+            }
           // "Are you free?": questions to me (from the person of that private room, or someone on my card).
           const asks: AskIn[] = [];
           for (const [room, a] of Object.entries(res.asks ?? {})) {
@@ -165,4 +173,30 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, me, announce]);
   return state;
+}
+
+/**
+ * "Active N min ago" (0 to 59, to the minute), then "Active today" (this phone's own day), else
+ * nothing (the list shows when they last talked). `at`: when they were last active (usePresence).
+ */
+export function activeLabel(at: number | undefined, now = Date.now()): { key: "activeAgo"; n: number } | { key: "activeToday" } | null {
+  if (typeof at !== "number") return null;
+  const ms = Math.max(0, now - at);
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return { key: "activeAgo", n: min };
+  const a = new Date(at);
+  const b = new Date(now);
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate() ? { key: "activeToday" } : null;
+}
+
+/** Sent with a call's join: "Active now" while in the call, last active when it ends (server.ts callPresence). */
+export function callPresence(name: string | undefined): { name: string; rooms: { code: string; seat: string }[] } | undefined {
+  if (typeof window === "undefined" || !showActive()) return undefined;
+  const n = (name ?? "").trim();
+  if (!n) return undefined;
+  const rooms = loadRecent()
+    .filter((r) => r.pair && !isBlockedName(r.name))
+    .map((r) => ({ code: r.pair!, seat: peerIdFor(r.pair!) }))
+    .slice(0, 50);
+  return rooms.length ? { name: n, rooms } : undefined;
 }

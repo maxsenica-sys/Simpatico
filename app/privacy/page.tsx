@@ -120,9 +120,11 @@ export default function Privacy() {
         <p>
           When two people have been in a call together, their devices agree on a private room of their own, so either can call the other again from Recent without
           sending a link. Each device has a random key kept only on that device; the two devices swap keys over the call&rsquo;s own encrypted connection and work
-          out the same room code from them. Our server never sees the keys. While the Simpatico home screen is open, your device tells our server, for each of those
-          private rooms, that you are available (your first name), and asks who else is available or already waiting in those rooms, and in your call card room.
-          This is kept only in memory and forgotten after 45 seconds; only people who share that private room with you can see it.
+          out the same room code from them. Our server never sees the keys. While the Simpatico home screen is open, and while you are in a call, your device tells
+          our server, for each of those private rooms, that you are available (your first name), and asks who else is available or already waiting in those rooms,
+          and in your call card room. Your name is kept only in memory. When you leave the app or the call ends, only the time is kept, without your name, for a day
+          and a half, so the other person can see &ldquo;Active 5 min ago&rdquo; or &ldquo;Active today&rdquo;. Only people who share that private room with you
+          can see it, and turning off &ldquo;Show when I&rsquo;m active&rdquo; removes it at once.
         </p>
         <h3>&ldquo;Someone&rsquo;s waiting&rdquo; notifications</h3>
         <p>

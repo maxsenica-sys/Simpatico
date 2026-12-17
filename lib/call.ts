@@ -1,4 +1,5 @@
 "use client";
+import { callPresence } from "./waiting";
 import { AudioOutbox } from "./outbox";
 import { deviceId } from "./usage";
 import type { ParticipantLang } from "@/shared/lang";
@@ -864,6 +865,7 @@ export class CallController {
           gender: this.opts.gender,
           profile: this.opts.profile,
           inRoom: this.state.inRoom,
+          presence: callPresence(this.opts.name),
         } satisfies ClientMsg),
       );
     };

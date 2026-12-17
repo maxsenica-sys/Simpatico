@@ -492,6 +492,7 @@
   "sourceThanks": "Merci, ça nous aide.",
   "planRow": "Forfait et codes",
   "activeAgo": "Actif il y a {n} min",
+  "activeToday": "Actif aujourd'hui",
   "showActive": "Montrer quand je suis actif",
   "showActiveHint": "Les autres voient « Actif il y a 5 min ». Désactivé, personne ne le voit.",
   "captionBoxHint": "Une bande sombre derrière les sous-titres, pour les lire facilement sur une vidéo claire.",

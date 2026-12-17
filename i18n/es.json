@@ -492,6 +492,7 @@
   "sourceThanks": "Gracias, nos ayuda.",
   "planRow": "Plan y códigos",
   "activeAgo": "Activo hace {n} min",
+  "activeToday": "Activo hoy",
   "showActive": "Mostrar cuándo estoy activo",
   "showActiveHint": "Otros ven \"Activo hace 5 min\". Desactivado, nadie lo ve.",
   "captionBoxHint": "Una franja oscura detrás de los subtítulos, para leerlos bien sobre un vídeo claro.",

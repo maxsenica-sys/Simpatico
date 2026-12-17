@@ -46,7 +46,7 @@ export type SignalData =
 
 export type ClientMsg =
   /** `device`: the id this phone made up for itself (free minutes are counted per phone, for whoever starts the call). */
-  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile }
+  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile; presence?: CallPresence }
   /** Ask one peer (or every peer) to send a fresh offer: our connection to them is gone. */
   | { t: "need-offer"; to?: string }
   | { t: "signal"; to: string; data: SignalData }
@@ -68,6 +68,8 @@ export type ClientMsg =
  * after them; "steady" shows the settled phrases only.
  */
 export type CaptionStyle = "steady" | "instant";
+/** "Active now" while in this call, for the private rooms this phone shares with people (server.ts callPresence). */
+export type CallPresence = { name: string; rooms: { code: string; seat: string }[] };
 
 /**
  * Optional: how translations should refer to this person, for languages that mark gender even

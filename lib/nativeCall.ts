@@ -17,7 +17,8 @@
  * Anywhere else (browsers, Android, an older app) none of this is used: lib/call.ts runs the call.
  */
 import type { ParticipantLang } from "@/shared/lang";
-import type { CaptionStage, CaptionState, CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfile } from "@/shared/protocol";
+import type { CallPresence, CaptionStage, CaptionState, CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfile } from "@/shared/protocol";
+import { callPresence } from "./waiting";
 import { TYPED_MAX } from "@/shared/protocol";
 import type { CallState, Caption, MediaError, MediaRef, Participant, Problem, TranscriptLine } from "./call";
 import { worst } from "./call";
@@ -81,6 +82,7 @@ export type JoinTemplate = {
   captionStyle?: CaptionStyle;
   gender?: Gender;
   profile?: SpeakerProfile;
+  presence?: CallPresence;
 };
 
 export type Slot = { slot: string; track: string; x: number; y: number; w: number; h: number; fit: "cover" | "contain"; radius: number; mirror: boolean; over: boolean };
@@ -165,6 +167,7 @@ export function nativeIdentity(lang: ParticipantLang) {
       captionStyle: prefs.style,
       gender: g === "m" || g === "f" ? (g as Gender) : undefined,
       profile: speakerProfile(me, [spoken.speaks, ...(spoken.known ?? [])].slice(0, 3)),
+      presence: callPresence(read("talk.name") ?? undefined),
     } as JoinTemplate,
     photo: loadPhoto(),
     key: myKey(),
@@ -479,6 +482,7 @@ export class NativeCallController {
       gender: this.opts.gender,
       profile: this.opts.profile,
       inRoom: this.state.inRoom,
+      presence: callPresence(this.opts.name),
     };
     try {
       const r = await p.start({

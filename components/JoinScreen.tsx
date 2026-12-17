@@ -215,18 +215,6 @@ export function JoinScreen({
             {t("nameRequired")}
           </span>
         )}
-        {/* Sitting together, each on your own phone (one-to-one or group): no echo between them. */}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={inRoom}
-            onChange={(e) => setInRoom(e.target.checked)}
-          />
-          <span>
-            {t("inRoomLabel")}
-            <small className="muted">{t("inRoomHint")}</small>
-          </span>
-        </label>
         {refused ? (
           <button className="btn big secondary" onClick={() => join(false)}>
             {t("joinAnyway")}
@@ -241,7 +229,7 @@ export function JoinScreen({
               {t("joinVideo")}
             </button>
             <button
-              className="btn big secondary"
+              className="link join-audio"
               disabled={!stream}
               onClick={() => join(true)}
             >
@@ -257,9 +245,23 @@ export function JoinScreen({
             {t("join")}
           </button>
         )}
-        <KeepSign />
-        {/* The reassurance only: the policy itself is on the Me page, Support and Terms. */}
-        <p className="muted consent">{t("consent")}</p>
+        {/* Sitting together, each on your own phone (one-to-one or group): no echo between them. */}
+        <label className="check join-same">
+          <input
+            type="checkbox"
+            checked={inRoom}
+            onChange={(e) => setInRoom(e.target.checked)}
+          />
+          <span>
+            {t("inRoomLabel")}
+            {inRoom && <small className="muted">{t("inRoomHint")}</small>}
+          </span>
+        </label>
+        <div className="join-foot">
+          <KeepSign />
+          {/* The reassurance only: the policy itself is on the Me page, Support and Terms. */}
+          <p className="muted consent">{t("consent")}</p>
+        </div>
       </section>
     </main>
   );

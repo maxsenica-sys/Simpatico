@@ -1853,3 +1853,14 @@ button, input, select, textarea { font-family: inherit; }
 .self .native-video-box, .preview .native-video-box, .avatar .native-video-box { width: 100%; height: 100%; }
 .chat-pip-tile .native-video-box { position: absolute; inset: 0; }
 .nv-clear { background: transparent !important; }
+
+/* Join screen, kept quiet: one main button, the rest small. */
+.join .media-check { flex-wrap: nowrap; }
+.join .join-audio { align-self: center; font-size: 0.95rem; padding: 4px 10px; margin-top: -4px; }
+.join .join-audio:disabled { opacity: 0.5; }
+.join .join-same { align-self: center; font-size: 0.88rem; font-weight: 500; color: var(--muted); }
+.join .join-same input { width: 18px; height: 18px; }
+.join .join-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; opacity: 0.85; }
+.join .join-foot .keep-sign { flex-direction: row; justify-content: center; gap: 10px; }
+.join .join-foot .keep-line { font-size: 0.8rem; }
+.join .join-foot .consent { font-size: 0.74rem; margin: 0; }

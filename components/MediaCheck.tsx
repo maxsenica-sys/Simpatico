@@ -88,7 +88,8 @@ export function MediaCheck({ stream }: { stream: MediaStream }) {
   const bars = 5;
   return (
     <div className="media-check" aria-live="polite">
-      {hasCam && (
+      {/* The picture itself shows the camera works: only say so while it's starting. */}
+      {hasCam && !camOk && (
         <span className={`mc-pill ${camOk ? "ok" : ""}`}>
           <CamGlyph />
           {camOk ? t("camOk") : t("cameraStarting")}

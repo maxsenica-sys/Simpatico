@@ -37,7 +37,7 @@ const join = async (page, person, url) => {
   await page.locator(".field input").fill(person.name);
   await page.locator(".gender-select").selectOption(person.gender ?? "x");
   if (person.inRoom) await page.locator(".check input").check();
-  await page.locator(person.audioOnly ? ".btn.big.secondary" : ".btn.primary.big").click();
+  await page.locator(person.audioOnly ? ".join-audio" : ".btn.primary.big").click();
 };
 /** Captions on `page` from the person named `from` (the uppercase label before each line). */
 const captionsFrom = (page, from) =>

@@ -106,7 +106,11 @@ const server = createServer((req, res) => {
   }
   // Calls run natively in the iPhone app (lib/nativeCall.ts); NATIVE_CALLS=off turns that off for
   // every phone at its next start (calls then run in the page, as before).
-  if (path === "/api/native-calls" && req.method === "GET") return json(res, 200, { on: process.env.NATIVE_CALLS !== "off" });
+  if (path === "/api/native-calls" && req.method === "GET") {
+    // Asked only by the iPhone app build that has native calls (nothing about the phone is logged).
+    log("native_calls_check", {});
+    return json(res, 200, { on: process.env.NATIVE_CALLS !== "off" });
+  }
   if (path === "/api/rooms" && req.method === "POST") {
     const kind = url.query.kind === "group" ? "group" : "pair";
     const room = createRoom(kind);

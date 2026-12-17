@@ -179,10 +179,12 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
  * "Active N min ago" (0 to 59, to the minute), then "Active today" (this phone's own day), else
  * nothing (the list shows when they last talked). `at`: when they were last active (usePresence).
  */
-export function activeLabel(at: number | undefined, now = Date.now()): { key: "activeAgo"; n: number } | { key: "activeToday" } | null {
+export function activeLabel(at: number | undefined, now = Date.now()): { key: "activeNow" } | { key: "activeAgo"; n: number } | { key: "activeToday" } | null {
   if (typeof at !== "number") return null;
   const ms = Math.max(0, now - at);
   const min = Math.floor(ms / 60_000);
+  // Under a minute since they left: still "Active now"; then "Active 1 min ago" to 59.
+  if (min < 1) return { key: "activeNow" };
   if (min < 60) return { key: "activeAgo", n: min };
   const a = new Date(at);
   const b = new Date(now);

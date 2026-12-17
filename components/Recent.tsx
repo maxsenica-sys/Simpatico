@@ -119,7 +119,7 @@ export function RecentRow({
           const seenLabel = p.pair ? activeLabel(seen[p.pair]) : null;
           // After "Waiting now": their answer (a yes is the moment to call), else a quiet "Asked"
           // (the green dot still says they're active now).
-          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : seenLabel ? (seenLabel.key === "activeAgo" ? t("activeAgo", { n: String(seenLabel.n) }) : t("activeToday")) : when(p.at);
+          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : seenLabel ? (seenLabel.key === "activeAgo" ? t("activeAgo", { n: String(seenLabel.n) }) : t(seenLabel.key)) : when(p.at);
           const askClass = isWaiting || !ask ? "" : ask.reply ? `ask-${ask.reply}` : "asked";
           return (
             <button

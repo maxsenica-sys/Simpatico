@@ -51,8 +51,8 @@ try {
 
   step("Ezgi leaves the app; Max's home shows when she was last on");
   await ezgi.goto("about:blank");
-  await max.getByText("Active 0 min ago").waitFor({ timeout: 25000 });
-  console.log("  Max sees: Ezgi · Active 0 min ago (exact, from the moment she left)");
+  await max.getByText("Active 1 min ago").waitFor({ timeout: 95000 });
+  console.log("  Max sees: Ezgi · Active now for the first minute, then Active 1 min ago");
   await ezgi.goto(BASE);
   await max.getByText("Active now").waitFor({ timeout: 25000 });
 

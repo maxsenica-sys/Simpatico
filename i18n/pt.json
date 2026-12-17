@@ -512,5 +512,20 @@
   "moveInTitle": "Trazendo seus dados do Simpatico",
   "moveInAsk": "Este navegador já tem dados do Simpatico. Substituir pelos que você trouxe? Suas conversas salvas são adicionadas de qualquer forma.",
   "moveInReplace": "Substituir",
-  "moveInKeep": "Manter os daqui"
+  "moveInKeep": "Manter os daqui",
+  "ringUnreachedSent": "O telefone dessa pessoa não tocou. Enviamos uma notificação.",
+  "ringUnreachedNone": "Não conseguimos alcançar o telefone dessa pessoa. Envie o link para ela.",
+  "ringTest": "Testar o toque",
+  "ringTestCallName": "Chamada de teste do Simpatico",
+  "ringTestSoon": "Bloqueie o telefone agora. Ele vai tocar em alguns segundos.",
+  "ringTestSent": "Ligando para o seu telefone agora. Bloqueie-o para ver a chamada.",
+  "ringTestRang": "Funciona: seu telefone tocou.",
+  "ringTestFailed": "Seu telefone não tocou.",
+  "ringTestWhyNotifications": "As notificações do Simpatico estão desativadas neste telefone, então as chamadas não podem fazê-lo tocar. Ative-as e tente de novo.",
+  "ringTestWhyUnregistered": "Este telefone ainda não está registrado para chamadas. Feche o app, abra de novo e tente outra vez.",
+  "ringTestWhyRefused": "A Apple recusou o endereço deste telefone para chamadas. Feche o app, abra de novo e tente outra vez.",
+  "ringTestWhyNotShown": "A chamada chegou, mas o telefone não a mostrou.",
+  "ringTestWhyNoAnswer": "A chamada não chegou. Verifique se o telefone está conectado.",
+  "ringTestWhyOff": "As chamadas ainda não podem tocar em iPhones. Adicione primeiro a chave de notificações do iPhone.",
+  "ringTestWhyError": "Algo deu errado. Tente de novo em um minuto."
 }

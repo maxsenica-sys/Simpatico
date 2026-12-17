@@ -98,9 +98,29 @@ export type CaptionStage =
 
 export type CaptionState = "ok" | "paused" | "unavailable";
 
+/**
+ * How a call is going, told to the one waiting alone in the room (the caller):
+ *  - "ringing": it is really ringing on at least one of their phones: that phone's call screen said
+ *    it is showing the ring (a delivery receipt), or their open app has picked the call up;
+ *  - "unreached": nothing like that within a few seconds, and no phone could be rung full screen.
+ *    `sent` says whether a notification went to them instead ("notification") or nothing could be
+ *    sent at all ("none");
+ *  - "busy" / "soon": they answered without joining;
+ *  - "seen": what older servers said once a notification had gone out (no longer sent).
+ */
+export type RingState = "ringing" | "unreached" | "busy" | "soon" | "seen";
+export type RingSent = "notification" | "none";
+/** The ring message as the server sends it (server/calling.ts). */
+export type RingMsg = { t: "ring"; state: RingState; sent?: RingSent };
+
 export type ServerMsg =
   | { t: "pong" }
-  /** To someone waiting alone: the other phone is ringing ("seen"), or answered without joining. */
+  /**
+   * To someone waiting alone: how their call is going. The full message is RingMsg above. It is
+   * listed here as lib/call.ts reads it today: that file keeps whatever `state` arrives (so
+   * "ringing" and "unreached" reach the call screen as they are) but types it with these three
+   * only. When lib/call.ts is next changed: put RingMsg here and type CallState.ring as RingState.
+   */
   | { t: "ring"; state: "seen" | "busy" | "soon" }
   | { t: "joined"; selfId: string; fresh: boolean; kind: RoomKind; max: number; peers: PeerInfo[]; iceServers: RTCIceServer[]; mediaKey?: string }
   /** A photo or video someone sent into the call's messages (kept only while the call is on). */

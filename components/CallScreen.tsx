@@ -7,6 +7,8 @@ import { worst, type CallController, type CallState, type Participant } from "@/
 import { CAPTION_SIZES, loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { saveTranscript, transcriptText } from "@/lib/transcriptFile";
 import { langInfo } from "@/shared/lang";
+import type { RingSent, RingState } from "@/shared/protocol";
+import { peerIdFor } from "@/lib/prefs";
 import { useT } from "@/lib/i18n";
 import { BRAND } from "@/shared/brand";
 import { Captions } from "./Captions";
@@ -103,6 +105,25 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
     const timer = setTimeout(() => setWaitedLong(true), 15_000);
     return () => clearTimeout(timer);
   }, [s.phase]);
+  // lib/call.ts keeps whatever ring state the server sends, but types only the older three
+  // (shared/protocol.ts, RingState): "ringing" and "unreached" arrive here as they are.
+  const ring = s.ring as RingState | null;
+  // Their phone didn't ring: whether a notification went to them instead (the socket message says
+  // so, but lib/call.ts keeps only the state, so it is asked once). "unknown": couldn't ask.
+  const [unreached, setUnreached] = useState<RingSent | "unknown" | null>(null);
+  useEffect(() => {
+    if (ring !== "unreached") return setUnreached(null);
+    let live = true;
+    const code = call.info.room;
+    fetch(`/api/ring/state?room=${encodeURIComponent(code)}&seat=${encodeURIComponent(peerIdFor(code))}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ state: RingState | "calling" | null; sent?: RingSent }>) : null))
+      .then((r) => live && setUnreached(r?.sent ?? "unknown"))
+      .catch(() => live && setUnreached("unknown"));
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ring]);
   useEffect(() => {
     if (!callee || s.phase !== "waiting" || (s.ring !== "busy" && s.ring !== "soon")) return;
     void noteWhenHidden(t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee }), `/r/${call.info.room}`);
@@ -365,7 +386,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
         : group
           ? t("waitingGroup")
           : callee
-            ? t(s.ring === "busy" ? "ringBusy" : s.ring === "soon" ? "ringSoon" : s.ring === "seen" ? "ringingName" : "callingName", { name: callee })
+            ? t(ring === "busy" ? "ringBusy" : ring === "soon" ? "ringSoon" : ring === "ringing" || ring === "seen" ? "ringingName" : "callingName", { name: callee })
             : t("waiting")
       : s.phase === "joining" || s.phase === "connecting"
         ? s.reconnecting
@@ -589,6 +610,15 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallController;
             <>
               <p className="muted small ring-hint">{t("ringNoAnswer", { name: callee ?? "" })}</p>
               <ShareLink url={shareUrl} compact />
+            </>
+          )}
+          {/* Nothing rang on their side: say so plainly, and what went instead. */}
+          {calling && ring === "unreached" && unreached && (
+            <>
+              <p className="muted small ring-hint" role="status">
+                {unreached === "notification" ? t("ringUnreachedSent") : unreached === "none" ? t("ringUnreachedNone") : t("ringNoAnswer", { name: callee ?? "" })}
+              </p>
+              {(unreached !== "notification" || waitedLong) && <ShareLink url={shareUrl} compact />}
             </>
           )}
           {s.phase === "waiting" && neverConnected && (

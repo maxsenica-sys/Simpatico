@@ -335,8 +335,43 @@ function voipFor(endpoint: string): Sub | null {
   return null;
 }
 
+/**
+ * Is this VoIP token registered, and is it linked to a phone whose notifications are registered
+ * (only then does it ring for calls)? Null: not registered (never, or forgotten).
+ */
+export function voipRegistration(token: string): "linked" | "unlinked" | null {
+  const v = load().get(`voip:${token.toLowerCase()}`);
+  if (!v?.voip) return null;
+  return v.of && load().has(v.of) ? "linked" : "unlinked";
+}
+
+/** The push service says this VoIP token is no longer that app's: forget it, so it can't swallow rings. */
+export function forgetVoip(token: string) {
+  if (load().delete(`voip:${token.toLowerCase()}`)) persist();
+}
+
 /** Rooms whose ring went to a phone as a VoIP push: VoIP entry -> that phone's seat in the room. */
 const voipRung = new Map<string, Map<string, string>>();
+
+/**
+ * Following one ring as it is sent (server/calling.ts). Each phone it goes to is one push to wait
+ * for (`sending`), and is answered once through `onSent`: "voip" (its call screen was sent the
+ * ring), "notification" (a ringing notification was taken), or null (nothing could be sent).
+ */
+export type RingReach = {
+  token: string;
+  sending?: () => void;
+  onSent: (how: "voip" | "notification" | null) => void;
+};
+
+/**
+ * The phones each ring went to as a VoIP push, by ring token, for their delivery receipts: the
+ * phone's notification entry and the words of its ringing notification (to ring it that way if its
+ * call screen can't show the call), and what its receipt said.
+ */
+type Rung = { code: string; at: number; reach: RingReach; phones: Map<string, { apns: string; body: string; key: string; receipt: "shown" | "not-shown" | null }> };
+const rungByToken = new Map<string, Rung>();
+const RUNG_MS = 3 * 60_000;
 
 /**
  * The ring in `code` is over: someone answered (`joinerSeat` joined), or the caller left. Each
@@ -345,6 +380,7 @@ const voipRung = new Map<string, Map<string, string>>();
  */
 export function notifyRingEnded(code: string, why: "answered" | "left", joinerSeat?: string) {
   try {
+    for (const [token, r] of rungByToken) if (r.code === code) rungByToken.delete(token);
     const rung = voipRung.get(code);
     if (!rung) return;
     voipRung.delete(code);
@@ -372,12 +408,66 @@ export function voipAnswered(code: string, token: unknown) {
 }
 
 /**
+ * A phone's delivery receipt for ring `token` (server/calling.ts): its VoIP push `voip` arrived and
+ * its call screen is showing the ring (`shown`), or isn't. Not showing it: that phone gets the
+ * ringing notification instead, right away. Null: this ring wasn't sent to that phone as a VoIP
+ * push (or the ring is over); a second receipt from the same phone changes nothing.
+ */
+export function voipReceipt(token: string, voip: string, shown: boolean): "shown" | "not-shown" | null {
+  const r = rungByToken.get(token);
+  const p = r?.phones.get(voip.toLowerCase());
+  if (!r || !p) return null;
+  if (p.receipt) return p.receipt;
+  p.receipt = shown ? "shown" : "not-shown";
+  if (shown) return p.receipt;
+  // Nothing to stop on that phone, and the ringing notification instead.
+  voipRung.get(r.code)?.delete(`voip:${voip.toLowerCase()}`);
+  const sub = load().get(p.apns);
+  r.reach.sending?.();
+  if (!sub?.apns) {
+    r.reach.onSent(null);
+    return p.receipt;
+  }
+  void alertTo(sub, r.code, p.body, { token, key: p.key }).then((ok) => r.reach.onSent(ok ? "notification" : null));
+  return p.receipt;
+}
+
+/**
+ * The ringing (or "waiting") notification to one iPhone. Resolves true when the push service took
+ * it. A failed one doesn't hold back the next try (see QUIET_MS), and a phone without the app any
+ * more is forgotten.
+ */
+function alertTo(sub: Sub, code: string, body: string, ring?: { token: string; key: string }): Promise<boolean> {
+  // A ringing call has its own sound and three answers on the notification ("CALL": the app holds
+  // the buttons and their words); otherwise a plain one ("WAIT").
+  const payload = {
+    aps: { alert: { title: "Simpatico", body }, sound: ring ? RING_SOUND : "default", category: ring ? "CALL" : "WAIT", "thread-id": code, "interruption-level": "active" },
+    url: `/r/${code}`,
+    ...(ring ? { token: ring.token } : {}),
+  };
+  return sendApns(sub.apns!, payload, { collapseId: `wait-${code}`, ttl: 120 }).then((r) => {
+    if (r.kind === "ok") {
+      log("push_sent", { room: code });
+      return true;
+    }
+    if (ring) lastSent.delete(ring.key);
+    // Gone: the app was removed from that phone.
+    if (r.kind === "gone") {
+      load().delete(sub.endpoint);
+      persist();
+    }
+    log("push_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
+    return false;
+  });
+}
+
+/**
  * `joiner` (seat id `joinerSeat`) just opened call card `code`; `present` = seat ids in the
  * room now. Never throws: a notification problem must not affect calls. With `ring` (the joiner is
- * alone, so this is a call ringing): the notification carries two quick answers, and `onSent`
- * runs when a phone has been reached.
+ * alone, so this is a call ringing): the notification carries two quick answers, and `ring` hears
+ * what became of each phone's push (server/calling.ts tells the caller whether the call rang).
  */
-export function notifyWaiting(code: string, name: string, joinerSeat: string, present: Set<string>, ring?: { token: string; onSent: () => void }) {
+export function notifyWaiting(code: string, name: string, joinerSeat: string, present: Set<string>, ring?: RingReach) {
   try {
     const web = pushConfigured();
     const app = apnsConfigured();
@@ -401,33 +491,21 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
       if (voip) {
         if (lastSent.get(`${voip.endpoint}|${ring!.token}`)) continue;
         lastSent.set(`${voip.endpoint}|${ring!.token}`, now);
-      } else if (now - (lastSent.get(key) ?? 0) < QUIET_MS) continue;
+      } else if (now - (lastSent.get(key) ?? 0) < QUIET_MS) {
+        // The same notice went to this phone a moment ago (a failed one isn't kept): for a ring,
+        // that phone has been sent a notification.
+        if (ring) {
+          ring.sending?.();
+          ring.onSent("notification");
+        }
+        continue;
+      }
       lastSent.set(key, now);
       const body = sub.text.replace(/\{name\}/g, name);
+      ring?.sending?.();
       if (sub.apns) {
-        // The iPhone app. A ringing call has its own sound and three answers on the notification
-        // ("CALL": the app holds the buttons and their words); otherwise a plain one ("WAIT").
-        const payload = {
-          aps: { alert: { title: "Simpatico", body }, sound: ring ? RING_SOUND : "default", category: ring ? "CALL" : "WAIT", "thread-id": code, "interruption-level": "active" },
-          url: `/r/${code}`,
-          ...(ring ? { token: ring.token } : {}),
-        };
-        const alert = () =>
-          void sendApns(sub.apns!, payload, { collapseId: `wait-${code}`, ttl: 120 }).then((r) => {
-            if (r.kind === "ok") {
-              log("push_sent", { room: code });
-              ring?.onSent();
-              return;
-            }
-            // Gone: the app was removed from that phone.
-            if (r.kind === "gone") {
-              load().delete(sub.endpoint);
-              persist();
-            }
-            log("push_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
-          });
         if (!voip || !ring) {
-          alert();
+          void alertTo(sub, code, body, ring && { token: ring.token, key }).then((ok) => ring?.onSent(ok ? "notification" : null));
           continue;
         }
         // The phone's own call screen, for half a minute (a ring nobody can answer is no use later).
@@ -435,19 +513,28 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
         const rung = voipRung.get(code) ?? new Map<string, string>();
         rung.set(voip.endpoint, f.seat);
         voipRung.set(code, rung);
-        void sendApns(voip.voip!, { kind: "ring", room: code, name, token: ring.token, video: true }, { voip: true, ttl: 30 }).then((r) => {
+        const receipts = rungByToken.get(ring.token) ?? { code, at: now, reach: ring, phones: new Map() };
+        receipts.phones.set(voip.voip!, { apns: sub.endpoint, body, key, receipt: null });
+        rungByToken.set(ring.token, receipts);
+        if (rungByToken.size > 5_000) for (const [t, r] of rungByToken) if (now - r.at > RUNG_MS) rungByToken.delete(t);
+        void sendApns(voip.voip!, { kind: "ring", room: code, name, token: ring.token, video: true }, { voip: true, ttl: 30 }).then(async (r) => {
           if (r.kind === "ok") {
             log("voip_sent", { room: code });
-            ring.onSent();
+            // Its receipt can come before this answer: a call screen that said it isn't showing
+            // the call is already getting the ringing notification.
+            ring.onSent(receipts.phones.get(voip.voip!)?.receipt === "not-shown" ? null : "voip");
             return;
           }
           rung.delete(voip.endpoint);
+          receipts.phones.delete(voip.voip!);
+          // Gone: that token is no longer the app's (removed, reinstalled, a new token). Forgotten
+          // at once, so it can't swallow the next ring; the app sends its new one when it opens.
           if (r.kind === "gone") {
             load().delete(voip.endpoint);
             persist();
           }
           log("voip_failed", { room: code, status: r.kind === "gone" ? 410 : r.status || r.reason });
-          alert();
+          ring.onSent((await alertTo(sub, code, body, { token: ring.token, key })) ? "notification" : null);
         });
         continue;
       }
@@ -455,15 +542,17 @@ export function notifyWaiting(code: string, name: string, joinerSeat: string, pr
         .sendNotification({ endpoint: sub.endpoint, keys: sub.keys! }, JSON.stringify({ title: "Simpatico", body, url: `/r/${code}`, tag: `wait-${code}`, ...(ring && sub.acts ? { token: ring.token, acts: sub.acts } : {}) }), { TTL: 120, urgency: "high" })
         .then(() => {
           log("push_sent", { room: code });
-          ring?.onSent();
+          ring?.onSent("notification");
         })
         .catch((err: { statusCode?: number }) => {
+          lastSent.delete(key);
           // Gone: the phone unsubscribed, the app was removed or permission was revoked.
           if (err?.statusCode === 404 || err?.statusCode === 410) {
             load().delete(sub.endpoint);
             persist();
           }
           log("push_failed", { room: code, status: err?.statusCode ?? String(err) });
+          ring?.onSent(null);
         });
     }
     if (lastSent.size > 50_000) for (const [k, t] of lastSent) if (now - t > QUIET_MS) lastSent.delete(k);

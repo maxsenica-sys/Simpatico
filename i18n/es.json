@@ -512,5 +512,20 @@
   "moveInTitle": "Trayendo tus datos de Simpatico",
   "moveInAsk": "Este navegador ya tiene datos de Simpatico. ¿Reemplazarlos por los que traes? Tus conversaciones guardadas se añaden de todos modos.",
   "moveInReplace": "Reemplazar",
-  "moveInKeep": "Conservar lo de aquí"
+  "moveInKeep": "Conservar lo de aquí",
+  "ringUnreachedSent": "Su teléfono no sonó. Le enviamos una notificación.",
+  "ringUnreachedNone": "No pudimos comunicarnos con su teléfono. Envíale el enlace.",
+  "ringTest": "Probar el timbre",
+  "ringTestCallName": "Llamada de prueba de Simpatico",
+  "ringTestSoon": "Bloquea el teléfono ahora. Sonará en unos segundos.",
+  "ringTestSent": "Llamando a tu teléfono. Bloquéalo para ver la llamada.",
+  "ringTestRang": "Funciona: tu teléfono sonó.",
+  "ringTestFailed": "Tu teléfono no sonó.",
+  "ringTestWhyNotifications": "Las notificaciones de Simpatico están desactivadas en este teléfono, así que las llamadas no pueden hacerlo sonar. Actívalas y vuelve a intentarlo.",
+  "ringTestWhyUnregistered": "Este teléfono aún no está registrado para llamadas. Cierra la app, ábrela de nuevo y vuelve a intentarlo.",
+  "ringTestWhyRefused": "Apple rechazó la dirección de este teléfono para llamadas. Cierra la app, ábrela de nuevo y vuelve a intentarlo.",
+  "ringTestWhyNotShown": "La llamada llegó, pero el teléfono no la mostró.",
+  "ringTestWhyNoAnswer": "La llamada no llegó. Comprueba que el teléfono tenga conexión.",
+  "ringTestWhyOff": "Las llamadas aún no pueden hacer sonar iPhones. Primero añade la clave de notificaciones de iPhone.",
+  "ringTestWhyError": "Algo salió mal. Inténtalo de nuevo en un minuto."
 }

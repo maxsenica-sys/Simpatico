@@ -1690,6 +1690,9 @@ button, input, select, textarea { font-family: inherit; }
 /* The owner's "Phone app calls" switch (components/PhoneCallsSwitch.tsx), beside the push key. */
 .phone-calls { width: 100%; margin-top: 6px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); font-size: 0.9rem; }
 .phone-calls p { margin: 6px 0 0; }
+/* "Test my ringing", under the switch: the button, then how the test went. */
+.ring-test { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 10px; }
+.ring-test p { margin: 0; }
 .push-key-ok { font-size: 0.8rem; color: #3ddc84; text-align: center; }
 .push-key-body .free-bad { text-align: center; }
 .code-added { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 600; color: #3ddc84; }

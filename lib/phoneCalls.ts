@@ -115,6 +115,45 @@ async function tellServer(token: string | null, on: boolean) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// "Test my ringing" (components/PhoneCallsSwitch.tsx, server/ringtest.ts): a few seconds after the
+// tap, the server rings this phone like a real call, so the person can lock it and see.
+
+/** Why the test didn't ring (the server's reasons, see server/ringtest.ts). */
+export type RingTestReason = "notifications" | "unregistered" | "refused" | "not-shown" | "no-answer" | "off" | "error";
+export type RingTest = { state: "waiting" | "sent" | "rang" | "failed"; reason?: RingTestReason };
+
+/**
+ * Starts a test ring. `name`: what the call screen shows, in this phone's language. Returns the
+ * test's id and where it stands; no id when it couldn't start at all.
+ */
+export async function startRingTest(name: string): Promise<RingTest & { id?: string }> {
+  const n = bridge();
+  const device = deviceId();
+  if (!n || !device) return { state: "failed", reason: "unregistered" };
+  try {
+    const s = await n.status();
+    if (!s.available || !s.on || !s.token) return { state: "failed", reason: "unregistered" };
+    // The registration the server has, brought up to date first (a new token, new notifications).
+    await tellServer(s.token, true);
+    const r = await fetch("/api/push/voip/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device, token: s.token, name: name.slice(0, 60) }) });
+    if (!r.ok) return { state: "failed", reason: "error" };
+    return (await r.json()) as RingTest & { id: string };
+  } catch {
+    return { state: "failed", reason: "error" };
+  }
+}
+
+/** Where test `id` stands now; null if the server can't say (forgotten, or offline). */
+export async function ringTestState(id: string): Promise<RingTest | null> {
+  try {
+    const r = await fetch(`/api/push/voip/test/${encodeURIComponent(id)}`, { cache: "no-store" });
+    return r.ok ? ((await r.json()) as RingTest) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Events from the phone's call screen, for the whole app (installed once, on every page).
 
 /** Rooms the phone's call screen has rung for, and when (the app's own ring screen stays out of the way). */

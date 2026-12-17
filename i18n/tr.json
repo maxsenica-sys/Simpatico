@@ -512,5 +512,20 @@
   "moveInTitle": "Simpatico verilerin taşınıyor",
   "moveInAsk": "Bu tarayıcıda zaten Simpatico verisi var. Getirdiklerinle değiştirilsin mi? Kayıtlı konuşmaların her durumda eklenir.",
   "moveInReplace": "Değiştir",
-  "moveInKeep": "Buradakini koru"
+  "moveInKeep": "Buradakini koru",
+  "ringUnreachedSent": "Telefonu çalmadı. Ona bir bildirim gönderdik.",
+  "ringUnreachedNone": "Telefonuna ulaşamadık. Ona bağlantıyı gönder.",
+  "ringTest": "Çalmayı test et",
+  "ringTestCallName": "Simpatico test araması",
+  "ringTestSoon": "Şimdi telefonunu kilitle. Birkaç saniye içinde çalacak.",
+  "ringTestSent": "Telefonun şimdi aranıyor. Aramayı görmek için kilitle.",
+  "ringTestRang": "Çalışıyor: telefonun çaldı.",
+  "ringTestFailed": "Telefonun çalmadı.",
+  "ringTestWhyNotifications": "Bu telefonda Simpatico bildirimleri kapalı, bu yüzden aramalar çalamıyor. Bildirimleri aç ve tekrar dene.",
+  "ringTestWhyUnregistered": "Bu telefon henüz aramalar için kayıtlı değil. Uygulamayı kapatıp yeniden aç ve bir kez daha dene.",
+  "ringTestWhyRefused": "Apple bu telefonun arama adresini reddetti. Uygulamayı kapatıp yeniden aç ve bir kez daha dene.",
+  "ringTestWhyNotShown": "Arama geldi ama telefon onu göstermedi.",
+  "ringTestWhyNoAnswer": "Arama ulaşmadı. Telefonun internete bağlı olduğundan emin ol.",
+  "ringTestWhyOff": "Aramalar henüz iPhone'ları çaldıramıyor. Önce iPhone bildirim anahtarını ekle.",
+  "ringTestWhyError": "Bir şeyler ters gitti. Bir dakika sonra tekrar dene."
 }

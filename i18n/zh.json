@@ -512,5 +512,20 @@
   "moveInTitle": "正在搬运你的 Simpatico 数据",
   "moveInAsk": "这个浏览器里已经有 Simpatico 数据。要用你带来的数据替换吗？已保存的对话都会加进来。",
   "moveInReplace": "替换",
-  "moveInKeep": "保留这里的"
+  "moveInKeep": "保留这里的",
+  "ringUnreachedSent": "对方的手机没有响铃。我们已给对方发送了通知。",
+  "ringUnreachedNone": "联系不上对方的手机。把链接发给对方吧。",
+  "ringTest": "测试来电响铃",
+  "ringTestCallName": "Simpatico 测试来电",
+  "ringTestSoon": "现在锁上手机，几秒后就会响铃。",
+  "ringTestSent": "正在呼叫你的手机。锁屏即可看到来电。",
+  "ringTestRang": "正常：你的手机响了。",
+  "ringTestFailed": "你的手机没有响铃。",
+  "ringTestWhyNotifications": "这部手机关闭了 Simpatico 的通知，来电无法让它响铃。请打开通知后再试。",
+  "ringTestWhyUnregistered": "这部手机还没有注册来电。请关闭 App，重新打开后再试一次。",
+  "ringTestWhyRefused": "Apple 拒绝了这部手机的来电地址。请关闭 App，重新打开后再试一次。",
+  "ringTestWhyNotShown": "来电已送达，但手机没有显示。",
+  "ringTestWhyNoAnswer": "来电没有送达。请检查手机是否联网。",
+  "ringTestWhyOff": "来电暂时无法让 iPhone 响铃。请先添加 iPhone 通知密钥。",
+  "ringTestWhyError": "出了点问题。请一分钟后再试。"
 }

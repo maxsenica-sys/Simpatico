@@ -538,5 +538,20 @@
   "moveInTitle": "Bringing your Simpatico data over",
   "moveInAsk": "This browser already has Simpatico data. Replace it with what you brought? Your saved conversations are added either way.",
   "moveInReplace": "Replace",
-  "moveInKeep": "Keep what's here"
+  "moveInKeep": "Keep what's here",
+  "ringUnreachedSent": "Their phone didn't ring. We sent them a notification.",
+  "ringUnreachedNone": "We couldn't reach their phone. Send them the link.",
+  "ringTest": "Test my ringing",
+  "ringTestCallName": "Simpatico test call",
+  "ringTestSoon": "Lock your phone now. It will ring in a few seconds.",
+  "ringTestSent": "Calling your phone now. Lock it to see the call.",
+  "ringTestRang": "It works: your phone rang.",
+  "ringTestFailed": "Your phone didn't ring.",
+  "ringTestWhyNotifications": "Notifications for Simpatico are off on this phone, so calls can't ring it. Turn them on and try again.",
+  "ringTestWhyUnregistered": "This phone isn't registered for calls yet. Close the app, open it again and try once more.",
+  "ringTestWhyRefused": "Apple refused this phone's address for calls. Close the app, open it again and try once more.",
+  "ringTestWhyNotShown": "The call arrived, but the phone didn't show it.",
+  "ringTestWhyNoAnswer": "The call didn't arrive. Check that the phone is online.",
+  "ringTestWhyOff": "Calls can't ring iPhones yet. Add the iPhone notifications key first.",
+  "ringTestWhyError": "Something went wrong. Try again in a minute."
 }

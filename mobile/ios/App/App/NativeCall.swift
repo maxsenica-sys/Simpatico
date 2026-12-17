@@ -47,6 +47,9 @@ final class CallEngine: NSObject {
         if let f = _factory { return f }
         CallEngine.configureAudioSession()
         let apm = LKRTCDefaultAudioProcessingModule(config: nil, capturePostProcessingDelegate: micTap, renderPreProcessingDelegate: renderTap)
+        // Set again through the properties too (the way the WebRTC library's own SDK does it).
+        apm.capturePostProcessingDelegate = micTap
+        apm.renderPreProcessingDelegate = renderTap
         self.apm = apm
         let f = LKRTCPeerConnectionFactory(audioDeviceModuleType: .platformDefault, bypassVoiceProcessing: false, encoderFactory: LKRTCDefaultVideoEncoderFactory(), decoderFactory: LKRTCDefaultVideoDecoderFactory(), audioProcessingModule: apm)
         _factory = f
@@ -314,6 +317,9 @@ final class CallSession: NSObject {
 
     private let captions = CaptionAudio()
     private let outbox = AudioOutbox()
+    private var healthTimer: Timer?
+    private var healthReports = 0
+    private var flushedFrames = 0
     private var weakChecks = 0
     private var goodChecks = 0
     private var degraded = false
@@ -381,7 +387,6 @@ final class CallSession: NSObject {
         // off, not allowed here, or it didn't take the call), turn it on ourselves.
         // Phone app calls switched off: no call system will take the sound, so turn it on now.
         audioTimer = Timer.scheduledTimer(withTimeInterval: PhoneCalls.shared.isOn ? 3 : 0.2, repeats: false) { [weak self] _ in self?.ensureAudio(final: false) }
-        log("native_start", ["video": cameraWanted, "callkit": PhoneCalls.shared.hasCall])
     }
 
     private func micAllowed() {
@@ -437,6 +442,9 @@ final class CallSession: NSObject {
         stopped = true
         for o in observers { NotificationCenter.default.removeObserver(o) }
         observers = []
+        if !links.isEmpty || startedAt != nil { reportHealth(final: true) }
+        healthTimer?.invalidate()
+        healthTimer = nil
         for t in [wsTimer, pingTimer, pongTimer, statusTimer, audioTimer] { t?.invalidate() }
         wsTimer = nil
         pingTimer = nil
@@ -788,6 +796,7 @@ final class CallSession: NSObject {
         for item in outbox.drain() {
             switch item {
             case .audio(let d):
+                flushedFrames += 1
                 inFlight += d.count
                 task.send(.data(d)) { [weak self] _ in DispatchQueue.main.async { self?.inFlight -= d.count } }
             case .text(let s):
@@ -806,8 +815,18 @@ final class CallSession: NSObject {
             pongTimer = nil
             return
         case "joined":
+            let first = joined == nil && healthTimer == nil
             joined = socket
             flushOutbox()
+            if first {
+                log("native_start", ["video": cameraWanted, "callkit": PhoneCalls.shared.hasCall, "phoneCalls": PhoneCalls.shared.isOn])
+                // How the call's microphone, captions and camera are doing (numbers only, never sound or words).
+                healthTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+                    guard let self = self else { return }
+                    self.healthReports += 1
+                    if self.healthReports <= 6 || self.healthReports % 12 == 0 { self.reportHealth(final: false) }
+                }
+            }
             selfId = msg["selfId"] as? String ?? ""
             kind = msg["kind"] as? String ?? "pair"
             maxPeople = msg["max"] as? Int ?? 2
@@ -1392,6 +1411,44 @@ final class CallSession: NSObject {
     }
 
     // MARK: Microphone for captions
+
+    /** The call's health, for finding out why captions or the camera don't work on a phone. Numbers only. */
+    private func reportHealth(final: Bool) {
+        let engine = CallEngine.shared
+        let rtc = LKRTCAudioSession.sharedInstance()
+        let mic: String
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted: mic = "granted"
+        case .denied: mic = "denied"
+        default: mic = "undetermined"
+        }
+        log(final ? "native_health_end" : "native_health", [
+            "t": healthReports * 5,
+            "tapBuffers": engine.micTap.buffers,
+            "tapRate": engine.micTap.rate,
+            "tapPeak": Int(engine.micTap.rawPeak),
+            "renderBuffers": engine.renderTap.buffers,
+            "chunks": captions.chunks,
+            "maxDb": Int(captions.maxDb),
+            "opens": captions.opens,
+            "framesMade": captions.sent,
+            "framesSent": flushedFrames,
+            "captionsOn": captions.enabled,
+            "muted": muted,
+            "noMic": noMic,
+            "micTrack": audioTrack != nil,
+            "micPermission": mic,
+            "callKitAudio": engine.callKitAudio,
+            "manualAudio": engine.manualAudio,
+            "audioEnabled": rtc.isAudioEnabled,
+            "sessionActive": rtc.isActive,
+            "people": links.count,
+            "camOn": camOn,
+            "camRunning": camera?.running ?? false,
+            "camLive": camera?.live ?? false,
+            "hidden": hidden,
+        ])
+    }
 
     private func micChunk(_ c: MicChunk) {
         guard !stopped else { return }

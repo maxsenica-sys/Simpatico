@@ -285,8 +285,21 @@ export function unregisterSlot(id: string) {
 let cleared = new Set<Element>();
 function clearAround(now: Set<Element>) {
   for (const el of cleared) if (!now.has(el)) el.classList.remove("nv-clear");
-  for (const el of now) if (!cleared.has(el)) el.classList.add("nv-clear");
+  // Every time: React sets className on re-render, which drops the class.
+  for (const el of now) if (!el.classList.contains("nv-clear")) el.classList.add("nv-clear");
   cleared = now;
+}
+
+/** The rounded corners the picture is shown with: its own, or those of the frame it fills. */
+function cornerRadius(el: HTMLElement, r: DOMRect): number {
+  let radius = parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+  let p = el.parentElement;
+  for (let i = 0; i < 2 && p && !radius; i++, p = p.parentElement) {
+    const pr = p.getBoundingClientRect();
+    if (Math.abs(pr.width - r.width) > 3 || Math.abs(pr.height - r.height) > 3) break;
+    radius = parseFloat(getComputedStyle(p).borderTopLeftRadius) || 0;
+  }
+  return radius;
 }
 
 function measureSlots() {
@@ -300,11 +313,13 @@ function measureSlots() {
     if (r.width < 2 || r.height < 2) continue;
     const cs = getComputedStyle(s.el);
     if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0) continue;
-    const radius = parseFloat(cs.borderTopLeftRadius) || 0;
+    const radius = cornerRadius(s.el, r);
     list.push({ slot: id, track: s.track, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), fit: s.fit, radius, mirror: s.mirror, over: s.over });
     if (!s.over) for (let el = s.el.parentElement; el; el = el.parentElement) clear.add(el);
   }
   clearAround(clear);
+  // The app stacks them in this order, the last on top: the big picture underneath, small ones over it.
+  list.sort((a, b) => b.w * b.h - a.w * a.h);
   sendSlots(list);
   slotLoop = requestAnimationFrame(measureSlots);
 }

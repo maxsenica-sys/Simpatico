@@ -28,6 +28,12 @@ struct MicChunk {
 final class MicTap: NSObject, LKRTCAudioCustomProcessingDelegate {
     /** Where chunks go (set once by the engine; called on the main queue). */
     var onChunk: ((MicChunk) -> Void)?
+    /** For the call's health report (numbers only): buffers seen, the rate they come at, the loudest raw sample. */
+    private(set) var buffers = 0
+    private(set) var rate = 0
+    private(set) var rawPeak: Float = 0
+    /** Samples come in 16-bit range as floats; if this build gives -1...1 instead, they're used as they are. */
+    private var scale: Float = 1 / 32768
     private var ratio: Double = 3
     private var chunk = [Int16](repeating: 0, count: 1600)
     private var n = 0
@@ -39,6 +45,7 @@ final class MicTap: NSObject, LKRTCAudioCustomProcessingDelegate {
     private var prev: Float = 0
 
     func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels: Int) {
+        rate = sampleRateHz
         ratio = max(1, Double(sampleRateHz) / 16000)
         n = 0
         acc = 0
@@ -51,10 +58,23 @@ final class MicTap: NSObject, LKRTCAudioCustomProcessingDelegate {
     func audioProcessingProcess(audioBuffer: LKRTCAudioBuffer) {
         guard audioBuffer.channels > 0 else { return }
         let frames = Int(audioBuffer.frames)
+        guard frames > 0 else { return }
         let ch = audioBuffer.rawBuffer(forChannel: 0)
+        // Buffers are always 10 ms: the rate follows from their size (whatever initialize said).
+        let r = frames * 100
+        if r != rate && r >= 8000 {
+            rate = r
+            ratio = max(1, Double(r) / 16000)
+        }
+        buffers += 1
+        var peak: Float = 0
+        for i in 0..<frames { peak = max(peak, abs(ch[i])) }
+        rawPeak = max(rawPeak, peak)
+        // A live microphone in 16-bit range goes well past 4 within a second or two.
+        if buffers == 300 && rawPeak > 0 && rawPeak <= 4 { scale = 1 }
         for i in 0..<frames {
             // WebRTC keeps samples in 16-bit range as floats.
-            acc += ch[i] / 32768
+            acc += ch[i] * scale
             accN += 1
             t += 1
             if t >= ratio {
@@ -89,6 +109,7 @@ final class MicTap: NSObject, LKRTCAudioCustomProcessingDelegate {
 final class RenderTap: NSObject, LKRTCAudioCustomProcessingDelegate {
     private let lock = NSLock()
     private var peak: Float = -120
+    private(set) var buffers = 0
 
     func audioProcessingInitialize(sampleRate sampleRateHz: Int, channels: Int) {}
 
@@ -97,6 +118,7 @@ final class RenderTap: NSObject, LKRTCAudioCustomProcessingDelegate {
         let frames = Int(audioBuffer.frames)
         guard frames > 0 else { return }
         let ch = audioBuffer.rawBuffer(forChannel: 0)
+        buffers += 1
         var e: Float = 0
         for i in 0..<frames {
             let s = ch[i] / 32768
@@ -258,9 +280,16 @@ final class CaptionAudio {
     /** When the microphone last gave sound (for "is my microphone working" checks). */
     private(set) var lastSoundAt: Date?
     private(set) var lastFrameAt: Date?
+    /** For the call's health report (numbers only). */
+    private(set) var chunks = 0
+    private(set) var opens = 0
+    private(set) var sent = 0
+    private(set) var maxDb: Float = -120
 
     func push(_ c: MicChunk, remoteDb: Float) {
         lastFrameAt = Date()
+        chunks += 1
+        maxDb = max(maxDb, c.db)
         if c.db > -100 { lastSoundAt = lastFrameAt }
         let db: Float = enabled ? c.db : -120
         let pcm: [Int16] = enabled ? c.pcm : [Int16](repeating: 0, count: c.pcm.count)
@@ -272,6 +301,7 @@ final class CaptionAudio {
             return
         }
         if ev == .start {
+            opens += 1
             sentencePeak = max(db, preroll.map { $0.db }.max() ?? -120)
             onSpeech?(true)
             for p in preroll { send(p.pcm, p.db) }
@@ -298,6 +328,7 @@ final class CaptionAudio {
                 frame.append(UInt8(v >> 8))
             }
         }
+        sent += 1
         onFrame?(frame, db)
     }
 }

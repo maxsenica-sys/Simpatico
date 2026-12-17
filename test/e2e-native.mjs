@@ -182,6 +182,31 @@ try {
     return out;
   });
   if (covering.length) fail(`covering the video: ${covering.join(" | ")}`);
+  // My own picture: everything painted over its box (including the other person's box behind it) is see-through.
+  const selfCover = await app.evaluate(() => {
+    const box = document.querySelector('.self [data-native-video="local"]');
+    if (!box) return ["no self box"];
+    const r = box.getBoundingClientRect();
+    const out = [];
+    for (const el of document.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2)) {
+      if (el === box) continue;
+      const cs = getComputedStyle(el);
+      const bgc = cs.backgroundColor;
+      const m = /rgba?\(([^)]+)\)/.exec(bgc);
+      const alpha = m ? Number(m[1].split(",")[3] ?? 1) : 1;
+      if (alpha > 0.05 || cs.backgroundImage !== "none") out.push(`${el.tagName}.${el.className} ${bgc} ${cs.backgroundImage.slice(0, 50)}`);
+    }
+    return out;
+  });
+  if (selfCover.length) fail(`painted over my own picture: ${selfCover.join(" | ")}`);
+  // The app draws them in list order (the last on top): my small picture must come after the big one.
+  const order = await app.evaluate(() => window.__rtc.slots.map((s) => s.track));
+  if (order.indexOf("local") < order.length - 1) fail(`my picture would be drawn under the other person's: ${order}`);
+  const selfSlot = await app.evaluate(() => window.__rtc.slots.find((s) => s.track === "local"));
+  if (!(selfSlot.radius > 0)) fail(`my picture should have the frame's rounded corners: ${JSON.stringify(selfSlot)}`);
+  // Still see-through after the screen updates (React re-renders the frame's class).
+  await app.waitForTimeout(1500);
+  if (!(await app.evaluate(() => document.querySelector(".self")?.classList.contains("nv-clear")))) fail("my picture's frame went opaque again after a re-render");
 
   step("Mute goes to the app, and the screen follows what the app says");
   await app.getByRole("button", { name: /^mute/i }).first().click();

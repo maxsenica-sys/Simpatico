@@ -1847,6 +1847,127 @@ button, input, select, textarea { font-family: inherit; }
 .move-in { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 16px; text-align: center; max-width: 480px; margin: 0 auto; }
 .move-in h1 { font-size: 20px; margin: 0; }
 
+/* ---------------------------------------------------------------- small phones
+   Every iPhone from iOS 15 on, down to the 320x568 SE (1st gen), and Safari with its bars
+   (375x548 on an SE): short screens fit by giving up space, never words.
+   - Tap targets: anything tappable is at least 44px tall to the finger, even where it looks smaller
+     (padding with a matching negative margin keeps the look).
+   - Join screen (opened from a link or a QR code): one screen, no scrolling. The preview takes
+     what height is left (up to the usual 34%), never less than a strip with its two pills.
+   - Calls on short screens and phones on their side: fewer caption lines, closer to the bottom,
+     so the top bar, the people, your own words, your picture and the captions never overlap. */
+.bsheet-close { width: 44px; height: 44px; top: 8px; right: 8px; }
+.card-chip { height: 44px; }
+.all-contacts, .contacts-add { display: inline-flex; align-items: center; min-height: 44px; padding-inline: 8px; margin-block: -12px; margin-inline-end: -8px; }
+.join .joining-as .link, .langline .link { min-height: 44px; padding-inline: 6px; margin-block: -12px; }
+.join .join-panel .join-audio { min-height: 44px; margin-block: -8px -2px; }
+.join .join-panel .join-same { min-height: 44px; align-items: center; margin-block: -6px; }
+.join .join-same input { margin-top: 0; }
+.ip-chips .chip { min-height: 44px; }
+.media-check .mc-pill { white-space: nowrap; }
+.mc-test { position: relative; }
+.mc-test::after { content: ""; position: absolute; inset: -6px -2px; }
+
+/* Join: the preview gives way first (a strip, not a crop of the buttons). */
+@media (orientation: portrait) and (max-width: 599px) {
+  .join { min-height: 100dvh; }
+  .join .preview { flex: 1 1 auto; height: 0; min-height: 104px; aspect-ratio: auto; }
+}
+@media (max-height: 760px) {
+  .join { gap: 12px; padding-top: calc(10px + var(--safe-t)); padding-bottom: calc(10px + var(--safe-b)); }
+  .join .join-panel { gap: 12px; }
+  .join .join-panel .join-foot { margin-top: 0; }
+}
+@media (max-height: 640px) {
+  .join { gap: 10px; }
+  .join-head { min-height: 40px; }
+  .join .join-back { width: 40px; height: 40px; }
+  .join .join-panel { gap: 10px; }
+  .join .langline { min-height: 28px; }
+  .join .joining-as { padding: 4px 12px; }
+  .join .joining-as .avatar { width: 30px; height: 30px; font-size: 0.8rem; }
+  .join .btn.big { min-height: 50px; padding-block: 10px; }
+  .join .who-row .field input, .join .gender-select { min-height: 44px; padding-block: 8px; }
+  .join .who-row .field { gap: 4px; }
+  .join .join-panel .join-foot { gap: 4px; }
+}
+@media (orientation: portrait) and (max-height: 520px) {
+  .join .preview { min-height: 88px; }
+  .join .gender-why { display: none; }
+}
+@media (max-width: 340px) {
+  .join .media-check { left: 6px; right: 6px; gap: 4px; }
+  .join .mc-pill { padding-inline: 9px; gap: 5px; }
+}
+
+/* Join on a phone on its side: the picture on the left under the logo, everything else on the right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .join {
+    max-width: 920px; height: 100dvh; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head panel" "preview panel"; column-gap: 24px; row-gap: 10px;
+    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  }
+  .join-head { grid-area: head; }
+  .join .preview { grid-area: preview; height: 100%; max-height: none; min-height: 0; aspect-ratio: auto; align-self: stretch; }
+  .join .join-panel { grid-area: panel; align-self: center; max-height: 100%; overflow-y: auto; padding: 2px; }
+}
+
+/* In person setup: Start stays on screen on a short phone. */
+@media (max-height: 900px) {
+  .ip-setup { gap: 10px; }
+  .ip-choice { padding: 12px 14px; }
+}
+@media (max-height: 700px) {
+  .ip-setup { gap: 10px; padding-top: calc(var(--safe-t) + 10px); }
+  .ip-setup h1 { font-size: 1.45rem; margin: 0; }
+  .ip-setup > p { font-size: 0.92rem; line-height: 1.38; }
+  .ip-choice { padding: 10px 14px; }
+  .ip-chips { margin-top: 4px; }
+  .ip-more { margin-top: 6px; min-height: 44px; }
+}
+@media (max-height: 600px) {
+  .ip-setup .btn.big { min-height: 50px; padding-block: 10px; }
+  .ip-choice small { font-size: 0.84rem; }
+}
+
+/* Me on the smallest phones: the minutes chip stays one line. */
+@media (max-width: 350px) { .free-chip-in { flex-wrap: nowrap; white-space: nowrap; } }
+
+/* Calls on a short phone held upright (SE, 8, 8 Plus): three caption lines, a little lower. */
+@media (orientation: portrait) and (max-height: 760px) {
+  :root { --cap-lines: 3; --cap-bottom: 40px; }
+  .person .avatar { width: 46px; height: 46px; }
+  .call .own-words.reading .own-box { max-height: calc(0.95rem * 1.35 * 2.2); }
+}
+@media (orientation: portrait) and (max-height: 600px) { .call .person-lang { display: none; } }
+/* A phone on its side: two caption lines near the bottom, the buttons in one row at the top
+   (to the side of the running time), your picture sized by the height and kept between the two. */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root { --cap-lines: 2; --cap-bottom: 12px; --cap-size: clamp(20px, 6vh, 26px); }
+  .call .captions-zone { padding-top: 28px; }
+  .call .topbar { flex-direction: row; justify-content: space-between; align-items: flex-start; }
+  .call .controls { align-self: auto; justify-content: flex-end; flex-wrap: nowrap; }
+  .call .pills { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .call .pills-l { flex-wrap: nowrap; }
+  .call .cc-pill { white-space: nowrap; }
+  .call .person .avatar { width: 40px; height: 40px; }
+  .call .person-lang { display: none; }
+  .call .own-words.reading .own-box { max-height: calc(0.95rem * 1.35 * 2.2); }
+  .self { width: calc(34vh * 0.75); --self-top: calc(max(var(--safe-t), 8px) + 84px); }
+  .self.big { width: calc(60vh * 0.75); }
+  .call .top-stack { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
+  .call .own-words { max-width: 60%; }
+  .call.group .people { justify-content: flex-start; }
+  /* Waiting: the card under the buttons, clear of your picture in the corner. */
+  .call-status { justify-content: flex-start; gap: 8px; padding: calc(max(var(--safe-t), 8px) + 80px) calc(34vh * 0.75 + 28px) 12px; overflow-y: auto; }
+  .call-status .spinner { width: 20px; height: 20px; border-width: 2px; flex: none; }
+  .call-status p { margin: 0; }
+  .call-status .share { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; padding: 10px 14px; margin-top: 0; }
+  .call-status .share-title { flex-basis: 100%; }
+  .call-status .share-actions .btn { flex: none; min-width: 160px; }
+  .call-status .cancel-wait { margin-top: 0; }
+}
+
 /* ---------------------------------------------------------------- tablets and desktops
    One layout per kind of screen, not a phone layout blown up. Three sizes:
    - phones (anything under 600 wide, and every phone on its side, which is never 600 tall):

@@ -30,6 +30,9 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: "never",
+    // iPad too lays the pages out at the window's own width, as on iPhone. (The iPad default,
+    // desktop mode, ignores the page's width setting and can show it shrunk, in Split View too.)
+    preferredContentMode: "mobile",
     // Calls run in the web view: let video play inline and audio start without a tap.
     allowsLinkPreview: false,
     // Notifications are answered by our own code (AppDelegate.swift), not by Capacitor's router,

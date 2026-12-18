@@ -85,100 +85,106 @@ export function Home() {
         </button>
       </header>
 
-
-      {first && (
-        <button className="waiting-banner" onClick={() => router.push(`/r/${first.room}`)}>
-          <span className="waiting-av">
-            <Avatar photo={first.person?.photo} fallback={initials(first.name)} />
-            <span className="live-dot" aria-hidden="true" />
-          </span>
-          <span className="waiting-text">
-            <b>{waiting.length > 1 ? t("waitingMany", { name: first.name, n: String(waiting.length - 1) }) : t("waitingBanner", { name: first.name })}</b>
-            <small>{t("waitingNow")}</small>
-          </span>
-          <span className="waiting-join">{t("joinNow")}</span>
-        </button>
-      )}
-
-      <UnsavedTalk />
-      <CodeFromLink />
-      {/* Once per phone: call notifications offered here, so nobody has to find the setting. */}
-      <NotifyAsk />
-      <FreeLine className="home-free" />
-
-      <nav className="home-actions">
-        <div className="htile-row">
-          <button className="htile" onClick={() => start("group")} disabled={busy}>
-            <span className="htile-icon" aria-hidden="true">
-              <PeopleIcon />
+      {/* Two panes on a wide screen (tablet on its side, desktop): what you can start on one side,
+          your people on the other. On a phone or an upright tablet the two wrappers take no part
+          in the layout (display: contents) and everything is one column. */}
+      <div className="home-main">
+        {first && (
+          <button className="waiting-banner" onClick={() => router.push(`/r/${first.room}`)}>
+            <span className="waiting-av">
+              <Avatar photo={first.person?.photo} fallback={initials(first.name)} />
+              <span className="live-dot" aria-hidden="true" />
             </span>
-            <span className="htile-text">
-              <b>{t("startGroup")}</b>
-              <small>{t("tileGroupSub")}</small>
+            <span className="waiting-text">
+              <b>{waiting.length > 1 ? t("waitingMany", { name: first.name, n: String(waiting.length - 1) }) : t("waitingBanner", { name: first.name })}</b>
+              <small>{t("waitingNow")}</small>
             </span>
+            <span className="waiting-join">{t("joinNow")}</span>
           </button>
-          <button className="htile" onClick={() => router.push("/talk")}>
-            <span className="htile-icon mint" aria-hidden="true">
-              <FaceIcon />
-            </span>
-            <span className="htile-text">
-              <b>{t("ipTile")}</b>
-              <small>{t("ipTileSub")}</small>
-            </span>
-          </button>
-        </div>
-      </nav>
+        )}
 
-      {recent.length > 0 && (
-        <RecentRow
-          people={recent}
-          waiting={waiting}
-          active={active}
-          seen={seen}
-          onPick={(p, color) => {
-            // Straight into a call with them: their waiting room, else our own room. Only people
-            // from before this existed (no shared room yet) get the card with an invite.
-            const w = waiting.find((x) => x.person && samePerson(x.person.name, p.name));
-            if (w) router.push(`/r/${w.room}`);
-            else if (p.pair) router.push(`/r/${p.pair}`);
-            else setPerson({ p, color });
-          }}
-          onDetails={(p, color) => setPerson({ p, color })}
-          headRight={
-            <Link href="/contacts" className="all-contacts">
-              {t("allContacts")} ›
-            </Link>
-          }
-        />
-      )}
+        <UnsavedTalk />
+        <CodeFromLink />
+        {/* Once per phone: call notifications offered here, so nobody has to find the setting. */}
+        <NotifyAsk />
+        <FreeLine className="home-free" />
 
-      {/* First time here (nobody in Recent yet): what the app does, in three plain lines. */}
-      {recent.length === 0 && !first && (
-        <section className="how" aria-label={t("howTitle")}>
-          <p className="how-title">{t("howTitle")}</p>
-          <div className="how-step">
-            <VideoIcon />
-            <div>
-              <b>{t("how1")}</b>
-              <small>{t("how1Sub")}</small>
-            </div>
+        <nav className="home-actions">
+          <div className="htile-row">
+            <button className="htile" onClick={() => start("group")} disabled={busy}>
+              <span className="htile-icon" aria-hidden="true">
+                <PeopleIcon />
+              </span>
+              <span className="htile-text">
+                <b>{t("startGroup")}</b>
+                <small>{t("tileGroupSub")}</small>
+              </span>
+            </button>
+            <button className="htile" onClick={() => router.push("/talk")}>
+              <span className="htile-icon mint" aria-hidden="true">
+                <FaceIcon />
+              </span>
+              <span className="htile-text">
+                <b>{t("ipTile")}</b>
+                <small>{t("ipTileSub")}</small>
+              </span>
+            </button>
           </div>
-          <div className="how-step">
-            <LinkIcon />
-            <div>
-              <b>{t("how2")}</b>
-              <small>{t("how2Sub")}</small>
+        </nav>
+      </div>
+
+      <div className="home-side">
+        {recent.length > 0 && (
+          <RecentRow
+            people={recent}
+            waiting={waiting}
+            active={active}
+            seen={seen}
+            onPick={(p, color) => {
+              // Straight into a call with them: their waiting room, else our own room. Only people
+              // from before this existed (no shared room yet) get the card with an invite.
+              const w = waiting.find((x) => x.person && samePerson(x.person.name, p.name));
+              if (w) router.push(`/r/${w.room}`);
+              else if (p.pair) router.push(`/r/${p.pair}`);
+              else setPerson({ p, color });
+            }}
+            onDetails={(p, color) => setPerson({ p, color })}
+            headRight={
+              <Link href="/contacts" className="all-contacts">
+                {t("allContacts")} ›
+              </Link>
+            }
+          />
+        )}
+
+        {/* First time here (nobody in Recent yet): what the app does, in three plain lines. */}
+        {recent.length === 0 && !first && (
+          <section className="how" aria-label={t("howTitle")}>
+            <p className="how-title">{t("howTitle")}</p>
+            <div className="how-step">
+              <VideoIcon />
+              <div>
+                <b>{t("how1")}</b>
+                <small>{t("how1Sub")}</small>
+              </div>
             </div>
-          </div>
-          <div className="how-step">
-            <CaptionIcon />
-            <div>
-              <b>{t("how3")}</b>
-              <small>{t("how3Sub")}</small>
+            <div className="how-step">
+              <LinkIcon />
+              <div>
+                <b>{t("how2")}</b>
+                <small>{t("how2Sub")}</small>
+              </div>
             </div>
-          </div>
-        </section>
-      )}
+            <div className="how-step">
+              <CaptionIcon />
+              <div>
+                <b>{t("how3")}</b>
+                <small>{t("how3Sub")}</small>
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
 
       <footer className="home-foot">
         {install ? (

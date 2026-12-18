@@ -77,3 +77,17 @@ if (process.env.ADD_MEMBERS === "1") {
     console.log(`Added ${u.attributes.firstName} to "Team": ${res.ok ? "yes" : `no (${res.status} ${(json.errors ?? []).map((e) => e.detail ?? e.title).join("; ")})`}`);
   }
 }
+
+// Links that open the app (Universal Links): the site's file, and Apple's copy of it (what phones read).
+for (const [label, url] of [
+  ["Site", "https://simpaticocalls.com/.well-known/apple-app-site-association"],
+  ["Apple's copy", "https://app-site-association.cdn-apple.com/a/v1/simpaticocalls.com"],
+]) {
+  try {
+    const res = await fetch(url, { redirect: "manual" });
+    const text = await res.text();
+    console.log(`App links (${label}): HTTP ${res.status}, ${res.headers.get("content-type") ?? "no type"}, app listed: ${text.includes("P5C9YZ5CFB.app.simpatico") ? "yes" : "no"}`);
+  } catch (err) {
+    console.log(`App links (${label}): ${err instanceof Error ? err.message : "failed"}`);
+  }
+}

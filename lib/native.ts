@@ -72,9 +72,12 @@ export function canShareLink(): boolean {
 
 /** Share a link, with an optional friendly message in front of it. */
 export async function shareLink(url: string, text?: string): Promise<void> {
+  // The invitation and the link as one message, the link on its own line: every app (Messages,
+  // WhatsApp, Mail...) then shows it as a link to tap. Given separately, some apps dropped the link
+  // or showed it as plain text.
   const native = plugins()?.Share;
-  if (native) return void (await native.share({ url, text }).catch(() => {}));
-  await navigator.share?.(text ? { text, url } : { url }).catch(() => {});
+  if (native) return void (await native.share(text ? { text: `${text}\n\n${url}` } : { url }).catch(() => {}));
+  await navigator.share?.(text ? { text: `${text}\n\n${url}` } : { url }).catch(() => {});
 }
 
 /**

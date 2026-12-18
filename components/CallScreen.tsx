@@ -11,6 +11,7 @@ import { langInfo } from "@/shared/lang";
 import type { RingSent, RingState } from "@/shared/protocol";
 import { peerIdFor } from "@/lib/prefs";
 import { useT } from "@/lib/i18n";
+import { feel } from "@/lib/haptics";
 import { BRAND } from "@/shared/brand";
 import { Captions } from "./Captions";
 import { CaptionBox } from "./CaptionBox";
@@ -34,6 +35,8 @@ import { answerSource, sourceAsked } from "@/lib/source";
 
 const OWN_LINE_MS = 5000;
 const NO_VIDEO_GRACE_MS = 4000;
+/** How long "can't talk right now" shows before going back home. */
+const DECLINED_MS = 3500;
 
 export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; shareUrl: string; onRejoin: () => void }) {
   const t = useT();
@@ -342,6 +345,22 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       return next;
     });
 
+  // They declined ("can't talk right now") or will call back, before anyone answered: like a phone,
+  // say so for a moment, then back home on its own.
+  const declinedNow = !group && !!callee && s.phase === "waiting" && !s.peerLeft && s.startedAt === null && (s.ring === "busy" || s.ring === "soon");
+  useEffect(() => {
+    if (!declinedNow) return;
+    feel("end");
+    const id = window.setTimeout(() => {
+      try {
+        call.cancel();
+      } catch {}
+      window.location.assign("/");
+    }, DECLINED_MS);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [declinedNow]);
+
   if (s.phase === "ended") return <EndScreen call={call} s={s} onSave={save} onRejoin={onRejoin}  onKeep={() => stash(false)} storeFailed={storeFailed} />;
   if (s.phase === "limit")
     return <LimitNotice />;
@@ -398,6 +417,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   // Calling a person by name (not waiting with a link to send), and whether they answered "not now".
   const calling = s.phase === "waiting" && !s.peerLeft && !group && !!callee;
   const answeredAway = s.ring === "busy" || s.ring === "soon";
+  // They declined ("can't talk right now") or will call back: like a phone, say so, then back home.
+  const declined = calling && answeredAway && neverConnected;
 
   // What to show instead of the stage video, if anything.
   const settled = connectedAt !== null && now - connectedAt > NO_VIDEO_GRACE_MS;
@@ -633,7 +654,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           )}
           {s.phase === "waiting" && neverConnected && (
             <button className="btn secondary cancel-wait" onClick={goHome}>
-              {t("cancelCall")}
+              {t(declined ? "backHome" : "cancelCall")}
             </button>
           )}
         </div>

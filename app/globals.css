@@ -2062,3 +2062,17 @@ button, input, select, textarea { font-family: inherit; }
 .qr-scan-close { position: absolute; top: calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 14px); right: calc(env(safe-area-inset-right, 0px) + 14px); z-index: 2; font-size: 1.6rem; }
 .qr-scan-hint { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 40px); margin: 0 auto; max-width: 420px; z-index: 2; text-align: center; font-weight: 600; padding: 10px 14px; border-radius: 14px; background: rgba(0, 0, 0, 0.6); color: #fff; }
 .qr-scan-hint.warn { color: #ffd479; }
+
+/* "I'm in the same room" on: a green pill at the top, and More in green (it lives there). */
+.cc-pill.room-on { color: #7ff0a3; border-color: rgba(52, 199, 89, 0.7); background: rgba(52, 199, 89, 0.16); }
+.cc-pill.room-on .dot { background: #34c759; box-shadow: 0 0 6px #34c759; }
+.ctrl.green .round { background: rgba(52, 199, 89, 0.3); box-shadow: 0 0 0 2px #34c759; color: #c8ffd9; }
+.ctrl.green .ctrl-label { color: #7ff0a3; }
+
+/* A declined call (components/CallScreen.tsx): the whole screen, like a phone, before going home. */
+.declined-screen { position: fixed; inset: 0; z-index: 2147483000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: calc(var(--safe-t) + 24px) 24px calc(var(--safe-b) + 24px); background: var(--bg); text-align: center; animation: rise 0.2s ease; }
+.declined-tag { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #ff8a80; }
+.declined-screen .declined-av { width: 112px; height: 112px; font-size: 2.4rem; margin: 6px 0 2px; }
+.declined-screen h2 { margin: 0; font-size: 1.7rem; }
+.declined-screen p { margin: 0; color: var(--muted); font-size: 1.05rem; max-width: 30ch; }
+.declined-home { margin-top: 18px; min-width: 200px; }

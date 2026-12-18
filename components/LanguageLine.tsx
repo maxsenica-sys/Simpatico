@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n";
-import { langFromChoice } from "@/lib/prefs";
+import { autoDetect, langFromChoice } from "@/lib/prefs";
 import { loadProfile } from "@/lib/profile";
 import { baseLang, langInfo } from "@/shared/lang";
 import { LANGUAGES } from "@/shared/languages";
@@ -40,6 +40,9 @@ export function LanguageLine() {
   // Where you're from ("Me") gives the variety: "Australian English".
   const [from, setFrom] = useState<string | null>(null);
   useEffect(() => setFrom(loadProfile().from), []);
+  // "Detect my language automatically" (Me): said here too, so it's clear it's on.
+  const [auto, setAuto] = useState(false);
+  useEffect(() => setAuto(autoDetect()), []);
   const current = baseLang(lang.speaks) ?? "en";
   return (
     <div className="langline">
@@ -62,7 +65,7 @@ export function LanguageLine() {
         </select>
       ) : (
         <>
-          <span>{t("youSpeak", { lang: (from && regionalName(current, from, baseLang(lang.ui) ?? current)) || inlineName(current, baseLang(lang.ui) ?? current, langInfo(lang.speaks).native) })}</span>
+          <span>{t("youSpeak", { lang: (from && regionalName(current, from, baseLang(lang.ui) ?? current)) || inlineName(current, baseLang(lang.ui) ?? current, langInfo(lang.speaks).native) })}{auto ? ` / ${t("autoLangShort")}` : ""}</span>
           <span className="dot">·</span>
           <button className="link" onClick={() => setOpen(true)}>
             {t("change")}

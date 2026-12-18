@@ -1,4 +1,5 @@
 "use client";
+import { createPortal } from "react-dom";
 import { RECOVERY_DAYS, callTalkId, getTalk, keepsTalks, mergeLines, setKeepTalks, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
 import { LimitNotice } from "./FreeMinutes";
 import Link from "next/link";
@@ -36,7 +37,7 @@ import { answerSource, sourceAsked } from "@/lib/source";
 const OWN_LINE_MS = 5000;
 const NO_VIDEO_GRACE_MS = 4000;
 /** How long "can't talk right now" shows before going back home. */
-const DECLINED_MS = 3500;
+const DECLINED_MS = 2500;
 
 export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; shareUrl: string; onRejoin: () => void }) {
   const t = useT();
@@ -97,10 +98,15 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   // it's going: ringing on their phone, or their quick answer. Away from the app meanwhile, a
   // notification says when they answer or join.
   const [callee, setCallee] = useState<string | null>(null);
+  const [calleePhoto, setCalleePhoto] = useState<string | null>(null);
   const [waitedLong, setWaitedLong] = useState(false);
   useEffect(() => {
     const code = call.info.room;
-    if (code !== myCallCode()) setCallee(loadRecent().find((p) => p.pair === code || p.room === code)?.name ?? null);
+    if (code !== myCallCode()) {
+      const who = loadRecent().find((p) => p.pair === code || p.room === code);
+      setCallee(who?.name ?? null);
+      setCalleePhoto(who?.photo ?? null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -586,6 +592,19 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${split ? "split" : ""}`}
       style={{ ["--cap-size" as string]: CAPTION_SIZES[prefs.size] }}
     >
+      {/* They declined, or will call back: the whole screen says so, like a phone, then home. */}
+      {declined && callee && typeof document !== "undefined" && createPortal(
+        <div className="declined-screen" role="alertdialog" aria-modal="true" aria-label={t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}>
+          <span className="declined-tag">{t("callEnded")}</span>
+          <Avatar className="avatar declined-av" photo={calleePhoto} fallback={initials(callee)} />
+          <h2>{callee}</h2>
+          <p>{t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}</p>
+          <button className="btn secondary declined-home" onClick={goHome}>
+            {t("backHome")}
+          </button>
+        </div>,
+        document.body,
+      )}
       {call.native ? (
         <NativeVideo
           stream={placeholder === null ? stage?.stream : null}
@@ -632,7 +651,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         </button>
       )}
 
-      {status && (
+      {status && !declined && (
         <div className="call-status">
           {!(calling && answeredAway) && <div className="spinner" aria-hidden="true" />}
           <p>{status}</p>
@@ -704,6 +723,13 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
               {ccState === "ok" ? t("captionsOn") : ccState === "paused" ? t("captionsPaused") : t("captionsUnavailable")}
             </button>
             {group && <span className="cc-pill count">{t("peopleCount", { n: String(s.participants.length + 1) })}</span>}
+            {/* "I'm in the same room" is on: always visible, in green, and a tap opens where it's changed. */}
+            {s.inRoom && (
+              <button className="cc-pill room-on" onClick={() => setMore(true)} aria-label={t("sameRoomQuiet")} title={t("sameRoomQuiet")}>
+                <span className="dot" />
+                {t("sameRoomPill")}
+              </button>
+            )}
             </div>
             {/* How long the call has run: small, faint and still, centred under the buttons. */}
             {s.startedAt !== null && (
@@ -731,7 +757,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
             </Ctrl>
             {/* Things changed once or rarely live under More, so five buttons fit in one row
                 with their labels on one line in every language. */}
-            <Ctrl label={t("lblMore")} title={t("moreTitle")} active={s.inRoom} onClick={() => setMore((v) => !v)}>
+            <Ctrl label={t("lblMore")} title={t("moreTitle")} green={s.inRoom} onClick={() => setMore((v) => !v)}>
               <MoreIcon />
             </Ctrl>
             <Ctrl label={t("lblEnd")} title={t("endCall")} danger onClick={end}>
@@ -765,7 +791,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
                 <RoomIcon />
                 <span>
                   {t("inRoomLabel")}
-                  <small>{t("inRoomHint")}</small>
+                  <small>{s.inRoom && s.participants.some((p) => p.inRoom) ? t("sameRoomQuiet") : t("inRoomHint")}</small>
                 </span>
                 <i className="more-check" aria-hidden="true">
                   {s.inRoom ? "✓" : ""}
@@ -1095,6 +1121,7 @@ function Ctrl({
   title,
   danger,
   active,
+  green,
   badge,
   onClick,
   children,
@@ -1103,13 +1130,15 @@ function Ctrl({
   title: string;
   danger?: boolean;
   active?: boolean;
+  /** Something under it is on (More: "I'm in the same room"): the button in green. */
+  green?: boolean;
   /** A count on the button (new photos and videos on Text). */
   badge?: number;
   onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button className={`ctrl ${danger ? "danger" : ""} ${active ? "active" : ""}`} aria-label={title} title={title} onClick={onClick}>
+    <button className={`ctrl ${danger ? "danger" : ""} ${active ? "active" : ""} ${green ? "green" : ""}`} aria-label={title} title={title} onClick={onClick}>
       <span className="round">
         {children}
         {!!badge && <span className="badge">{badge}</span>}

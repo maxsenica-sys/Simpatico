@@ -532,5 +532,8 @@
   "scanCode": "Kod tara",
   "scanHint": "Kamerayı birinin Simpatico QR koduna doğrult",
   "scanNotOurs": "Bu bir Simpatico kodu değil",
-  "scanNoCamera": "Kamera kullanılamıyor. Ayarlar'dan izin ver, sonra tekrar dene."
+  "scanNoCamera": "Kamera kullanılamıyor. Ayarlar'dan izin ver, sonra tekrar dene.",
+  "sameRoomPill": "Aynı odada",
+  "sameRoomQuiet": "Aynı odada: birbirinizi doğrudan duyuyorsunuz, bu yüzden telefonlar birbirinin sesini çalmaz.",
+  "autoLangShort": "Otomatik algılama"
 }

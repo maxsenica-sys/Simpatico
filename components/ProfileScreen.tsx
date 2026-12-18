@@ -320,7 +320,7 @@ export function ProfileScreen() {
           </div>
 
           <div className="me-group">
-            <NavRow icon="globe" label={t("iSpeak")} value={langInfo(lang.speaks).native} page="speak" onOpen={() => open("speak")} />
+            <NavRow icon="globe" label={t("iSpeak")} value={auto ? `${langInfo(lang.speaks).native} / ${t("autoLangShort")}` : langInfo(lang.speaks).native} page="speak" onOpen={() => open("speak")} />
             <NavRow icon="cc" label={t("captionsTitle")} value={t(prefs.style === "steady" ? "styleSteady" : "styleInstant")} page="captions" onOpen={() => open("captions")} />
             <NavRow
               icon="book"

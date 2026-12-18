@@ -532,5 +532,8 @@
   "scanCode": "Pindai kode",
   "scanHint": "Arahkan kamera ke kode QR Simpatico seseorang",
   "scanNotOurs": "Itu bukan kode Simpatico",
-  "scanNoCamera": "Kamera tidak bisa dipakai. Izinkan di Pengaturan, lalu coba lagi."
+  "scanNoCamera": "Kamera tidak bisa dipakai. Izinkan di Pengaturan, lalu coba lagi.",
+  "sameRoomPill": "Satu ruangan",
+  "sameRoomQuiet": "Satu ruangan: kalian saling mendengar langsung, jadi ponsel tidak memutar suara satu sama lain.",
+  "autoLangShort": "Deteksi otomatis"
 }

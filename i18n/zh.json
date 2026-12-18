@@ -532,5 +532,8 @@
   "scanCode": "扫描二维码",
   "scanHint": "将相机对准对方的 Simpatico 二维码",
   "scanNotOurs": "这不是 Simpatico 的二维码",
-  "scanNoCamera": "无法使用相机。请在设置中允许，然后重试。"
+  "scanNoCamera": "无法使用相机。请在设置中允许，然后重试。",
+  "sameRoomPill": "同一房间",
+  "sameRoomQuiet": "同一房间：你们能直接听到对方，所以手机不会播放对方的声音。",
+  "autoLangShort": "自动识别"
 }

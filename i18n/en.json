@@ -558,5 +558,8 @@
   "scanCode": "Scan a code",
   "scanHint": "Point the camera at someone's Simpatico QR code",
   "scanNotOurs": "That's not a Simpatico code",
-  "scanNoCamera": "Can't use the camera. Allow it in Settings, then try again."
+  "scanNoCamera": "Can't use the camera. Allow it in Settings, then try again.",
+  "sameRoomPill": "Same room",
+  "sameRoomQuiet": "Same room: you hear each other directly, so your phones don't play each other's sound.",
+  "autoLangShort": "Auto-detect"
 }

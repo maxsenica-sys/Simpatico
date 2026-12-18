@@ -72,7 +72,8 @@ try {
 
   step("She taps Can't talk: Max is told, then taken back home on his own, like a phone");
   await ezgi.getByRole("button", { name: "Can't talk" }).click();
-  await max.getByText("Ezgi can't talk right now").waitFor({ timeout: 8000 });
+  await max.getByRole("alertdialog", { name: "Ezgi can't talk right now" }).waitFor({ timeout: 8000 });
+  await max.waitForTimeout(300);
   await shot(max, "caller-busy");
   await max.getByRole("button", { name: "Back to home" }).waitFor({ timeout: 3000 });
   if (await incoming().count()) throw new Error("the incoming call is still up after answering");
@@ -85,7 +86,7 @@ try {
   await call();
   await incoming().waitFor({ timeout: 20000 });
   await ezgi.getByRole("button", { name: "Call you back soon" }).click();
-  await max.getByText("Ezgi will call you back soon").waitFor({ timeout: 8000 });
+  await max.getByRole("alertdialog", { name: "Ezgi will call you back soon" }).waitFor({ timeout: 8000 });
 
   step("Third time she accepts: straight into the call");
   await max.waitForURL(BASE + "/", { timeout: 8000 });

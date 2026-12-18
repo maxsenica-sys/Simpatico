@@ -532,5 +532,8 @@
   "scanCode": "Scanner un code",
   "scanHint": "Pointez la caméra vers le code QR Simpatico de quelqu'un",
   "scanNotOurs": "Ce n'est pas un code Simpatico",
-  "scanNoCamera": "Impossible d'utiliser la caméra. Autorisez-la dans Réglages, puis réessayez."
+  "scanNoCamera": "Impossible d'utiliser la caméra. Autorisez-la dans Réglages, puis réessayez.",
+  "sameRoomPill": "Même pièce",
+  "sameRoomQuiet": "Même pièce : vous vous entendez directement, donc les téléphones ne diffusent pas le son de l'autre.",
+  "autoLangShort": "Détection auto"
 }

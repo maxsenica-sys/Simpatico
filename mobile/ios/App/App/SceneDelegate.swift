@@ -23,6 +23,12 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         SceneDelegateProxy.shared.scene(scene, openURLContexts: URLContexts)
     }
 
+    func windowScene(_ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace, interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation, traitCollection previousTraitCollection: UITraitCollection) {
+        // The window turned (or, on iPad, was resized: Split View, Slide Over, Stage Manager): the
+        // camera's pictures follow the screen's new way up (NativeCall.swift, LocalCamera).
+        NotificationCenter.default.post(name: LocalCamera.screenChanged, object: nil)
+    }
+
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
         // A Simpatico call in the Phone app's Recents was tapped (PhoneCalls.swift): call back.
         if PhoneCalls.shared.open(userActivity) { return }

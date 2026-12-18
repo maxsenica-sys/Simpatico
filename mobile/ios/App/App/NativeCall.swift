@@ -146,6 +146,11 @@ final class LocalCamera: NSObject {
     var onChange: (() -> Void)?
     private var observers: [NSObjectProtocol] = []
 
+    /** The window turned or was resized (posted by SceneDelegate): the pictures follow the screen's way up. */
+    static let screenChanged = Notification.Name("SimpaticoScreenChanged")
+    /** LiveKit's capturer: reads the screen's way up again (it does so itself only when the device turns). */
+    private static let readOrientation = NSSelectorFromString("deviceOrientationDidChange:")
+
     init(factory: LKRTCPeerConnectionFactory) {
         source = factory.videoSource()
         capturer = LKRTCCameraVideoCapturer(delegate: source)
@@ -153,6 +158,20 @@ final class LocalCamera: NSObject {
         super.init()
         let nc = NotificationCenter.default
         let session = capturer.captureSession
+        // iPad: keep the camera on in Split View, Slide Over and Stage Manager. Without this iOS pauses
+        // it whenever another app shares the screen (iPadOS 16 and later, on iPads that allow it;
+        // elsewhere that pause is handled like any other below, and the camera comes back after it).
+        if #available(iOS 16.0, *), session.isMultitaskingCameraAccessSupported, !session.isMultitaskingCameraAccessEnabled {
+            session.beginConfiguration()
+            session.isMultitaskingCameraAccessEnabled = true
+            session.commitConfiguration()
+        }
+        // Which way up the pictures go (to the others, and in my own preview) follows the screen:
+        // portrait, landscape, and upside down on iPad. The capturer reads the screen's orientation
+        // when the device turns, which can be a moment before the window itself has turned; read it
+        // again once the window has (or was resized), and when the app comes back to the front.
+        observers.append(nc.addObserver(forName: LocalCamera.screenChanged, object: nil, queue: .main) { [weak self] _ in self?.followScreen() })
+        observers.append(nc.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.followScreen() })
         observers.append(nc.addObserver(forName: .AVCaptureSessionWasInterrupted, object: session, queue: .main) { [weak self] _ in
             self?.interrupted = true
             self?.onChange?()
@@ -173,6 +192,12 @@ final class LocalCamera: NSObject {
 
     var live: Bool { running && !interrupted }
 
+    /** Main queue. A no-op if a later capturer no longer has this method. */
+    private func followScreen() {
+        guard running, capturer.responds(to: LocalCamera.readOrientation) else { return }
+        _ = capturer.perform(LocalCamera.readOrientation, with: nil)
+    }
+
     static var canSwitch: Bool {
         let devices = LKRTCCameraVideoCapturer.captureDevices()
         return devices.contains { $0.position == .front } && devices.contains { $0.position == .back }
@@ -188,7 +213,14 @@ final class LocalCamera: NSObject {
             let target = 960 * 540
             let preferred = self.capturer.preferredOutputPixelFormat()
             let usable = formats.filter { f in f.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 24 } }
-            let pick = usable.min { a, b in
+            // The smallest format of at least 960x540, scaled down to that; only if the camera has none,
+            // the nearest. (A camera without a 960x540 format, as some iPads' may be, would otherwise
+            // get 640x480, sent cropped to 640x360. Where 960x540 exists, it is chosen as before.)
+            let bigEnough = usable.filter { f in
+                let d = CMVideoFormatDescriptionGetDimensions(f.formatDescription)
+                return d.width >= 960 && d.height >= 540
+            }
+            let pick = (bigEnough.isEmpty ? usable : bigEnough).min { a, b in
                 let da = CMVideoFormatDescriptionGetDimensions(a.formatDescription)
                 let db = CMVideoFormatDescriptionGetDimensions(b.formatDescription)
                 let sa = abs(Int(da.width) * Int(da.height) - target) + (CMFormatDescriptionGetMediaSubType(a.formatDescription) == preferred ? 0 : 1)
@@ -1600,15 +1632,31 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
     /** The colour behind the video (the page's own background, so light and dark both look right). */
     var background = UIColor(red: 11 / 255, green: 13 / 255, blue: 16 / 255, alpha: 1)
     private var slots: [Slot] = []
+    /** The page's width in its own pixels when the slots were measured (0: not sent, an older page). */
+    private var pageWidth: CGFloat = 0
     private var shown: [String: Shown] = [:]
     private var savedBackground: UIColor?
     private var seeThrough = false
     /** The camera shown before a call starts (the Join screen), handed to the call when it starts. */
     private var preview: LocalCamera?
 
-    func set(_ list: [Slot]) {
+    func set(_ list: [Slot], pageWidth: CGFloat = 0) {
         slots = list
+        self.pageWidth = pageWidth
         refresh()
+    }
+
+    /**
+     * Page pixels to screen points. The page is laid out at the window's width (width=device-width,
+     * scale 1), so they are the same, on any iPhone or iPad, in any orientation or window size. Only
+     * if iOS shows the page zoomed out (an iPad web view can lay a page out wider than a narrow
+     * window and shrink it to fit) are the boxes shrunk to match. Never enlarged: the page can't be
+     * zoomed in, so a larger ratio is only a measurement from before the window was resized.
+     */
+    private func pageScale(_ web: WKWebView) -> CGFloat {
+        guard pageWidth > 0, web.bounds.width > 0 else { return 1 }
+        let k = web.bounds.width / pageWidth
+        return k < 0.99 ? k : 1
     }
 
     /** Draw the slots again (a track or slot changed). Main queue. */
@@ -1625,14 +1673,16 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
         under.backgroundColor = background
         let overBox = ensureOver(web)
         setSeeThrough(slots.contains { !$0.over }, web)
+        let k = pageScale(web)
         var keep = Set<String>()
         for slot in slots {
             keep.insert(slot.id)
+            let frame = k == 1 ? slot.frame : CGRect(x: slot.frame.minX * k, y: slot.frame.minY * k, width: slot.frame.width * k, height: slot.frame.height * k)
             let s: Shown
             if let have = shown[slot.id] {
                 s = have
             } else {
-                let v = LKRTCMTLVideoView(frame: slot.frame)
+                let v = LKRTCMTLVideoView(frame: frame)
                 v.delegate = self
                 v.clipsToBounds = true
                 v.backgroundColor = .clear
@@ -1642,8 +1692,8 @@ final class VideoViews: NSObject, LKRTCVideoViewDelegate {
             let box = slot.over ? overBox : under
             if s.view.superview !== box { box.addSubview(s.view) }
             s.view.transform = .identity
-            s.view.frame = slot.frame
-            s.view.layer.cornerRadius = slot.radius
+            s.view.frame = frame
+            s.view.layer.cornerRadius = slot.radius * k
             s.view.videoContentMode = slot.fit == "contain" ? .scaleAspectFit : .scaleAspectFill
             let found = track(for: slot.track)
             if s.track !== found?.0 {
@@ -1914,9 +1964,10 @@ public class SimpaticoRTCPlugin: CAPPlugin, CAPBridgedPlugin {
             return VideoViews.Slot(id: id, track: track, frame: CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")), fit: d["fit"] as? String ?? "cover", radius: n("radius"), mirror: d["mirror"] as? Bool ?? false, over: d["over"] as? Bool ?? false)
         }
         let bg = call.getString("bg").flatMap(SimpaticoRTCPlugin.color)
+        let pageWidth = CGFloat(call.getDouble("vw") ?? 0)
         DispatchQueue.main.async {
             if let bg = bg { VideoViews.shared.background = bg }
-            VideoViews.shared.set(slots)
+            VideoViews.shared.set(slots, pageWidth: pageWidth)
             call.resolve()
         }
     }

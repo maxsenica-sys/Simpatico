@@ -103,7 +103,8 @@ type Plugin = {
   retry(o: { room: string }): Promise<void>;
   fixVideo(o: { room: string }): Promise<void>;
   leave(o: { room: string }): Promise<void>;
-  slots(o: { slots: Slot[]; bg?: string }): Promise<void>;
+  /** `vw`: the page's width in CSS pixels, so the app can match a page iOS shows zoomed out (iPad). */
+  slots(o: { slots: Slot[]; bg?: string; vw?: number }): Promise<void>;
   addListener(event: string, cb: (e: Record<string, unknown>) => void): Promise<Listener>;
 };
 
@@ -343,10 +344,13 @@ function backdrop(): string | undefined {
 
 function sendSlots(list: Slot[]) {
   const bg = list.length ? backdrop() : undefined;
-  const key = JSON.stringify(list) + bg;
+  // The boxes are in CSS pixels; the app draws in screen points. They are the same unless iOS shows
+  // the page zoomed out (an iPad web view in a narrow window can): the app compares this with its width.
+  const vw = list.length && typeof window !== "undefined" ? window.innerWidth : undefined;
+  const key = JSON.stringify(list) + bg + vw;
   if (key === lastSent) return;
   lastSent = key;
-  void plugin()?.slots({ slots: list, bg }).catch(() => {});
+  void plugin()?.slots({ slots: list, bg, vw }).catch(() => {});
 }
 
 /** The camera before the call (Join screen), drawn by the app; stopped when the screen goes. */

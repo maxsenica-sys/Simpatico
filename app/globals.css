@@ -438,7 +438,8 @@ p { margin: 0; line-height: 1.5; }
 .chat-pip.big .chat-pip-avatar { font-size: clamp(1.2rem, 10vmin, 2.2rem); }
 .chat-pip-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 6px 4px; font-size: 0.68rem; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); }
 
-@media (min-width: 900px) {
+/* Side by side on a wide landscape screen; an upright tablet keeps one column (see "tablets and desktops"). */
+@media (min-width: 900px) and (orientation: landscape) {
   .join { max-width: 960px; display: grid; grid-template-columns: 1.2fr 1fr; grid-template-rows: auto 1fr; align-items: center; column-gap: 32px; }
   .join-head { grid-column: 1 / -1; justify-content: flex-start; }
   .preview { aspect-ratio: 4 / 3; max-height: none; }
@@ -1845,6 +1846,194 @@ button, input, select, textarea { font-family: inherit; }
 /* /move and /move-out: bringing data over from the old address */
 .move-in { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px 16px; text-align: center; max-width: 480px; margin: 0 auto; }
 .move-in h1 { font-size: 20px; margin: 0; }
+
+/* ---------------------------------------------------------------- tablets and desktops
+   One layout per kind of screen, not a phone layout blown up. Three sizes:
+   - phones (anything under 600 wide, and every phone on its side, which is never 600 tall):
+     the rules above, unchanged;
+   - "tablet": at least 600 wide and 600 tall (an iPad upright, an iPad app in split view, a
+     desktop window): wider columns, bigger type and tap targets, lists in two columns;
+   - "wide": a tablet on its side or a desktop (at least 900 wide, landscape, 600 tall): two panes
+     side by side where a screen has two kinds of content.
+   Everything keeps clear of the notch and home bar (safe areas) in both orientations. */
+.home-main, .home-side { display: contents; }
+
+@media (min-width: 600px) and (min-height: 600px) {
+  /* A touch bigger everywhere (most sizes are in rem). */
+  html { font-size: 16.5px; }
+
+  /* The bar at the bottom: its three buttons close together in the middle, not at the far edges. */
+  .tabbar { padding-inline: max(28px, calc(50% - 260px)); }
+  .with-tabs { padding-bottom: calc(118px + var(--safe-b)) !important; }
+
+  /* Home: a wider column; the glow behind it fills the screen, not just the column. */
+  .home2, .home2.with-tabs {
+    max-width: 760px; overflow: visible; gap: 20px;
+    padding-top: calc(20px + var(--safe-t));
+    padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px));
+  }
+  .home2.has-recent, .home2:not(.has-recent), .home2.has-waiting { gap: 20px; }
+  .home2::before { position: fixed; inset: -18vh -10vw auto; height: 75vh; }
+  .home-top { min-height: 56px; }
+  .home-top .logo.small { font-size: 1.45rem; }
+  .home-top .logo.small svg { width: 36px; height: 36px; }
+  .card-chip { height: 44px; padding: 0 18px 0 14px; font-size: 0.95rem; }
+  .home2 .home-free { font-size: 0.88rem; }
+  /* Group call and In person: two tall tiles, the line under each always shown. */
+  .home2 .htile-row { gap: 16px; }
+  .home2.with-tabs .htile-row .htile { flex-direction: column; align-items: flex-start; gap: 18px; padding: 22px; border-radius: 26px; }
+  .home2.with-tabs .htile-row .htile-icon { width: 54px; height: 54px; border-radius: 16px; }
+  .home2.with-tabs .htile-row .htile-text b { font-size: 1.2rem; }
+  .home2.with-tabs .htile-row .htile-text small { display: block; font-size: 0.92rem; }
+  .home2 .recent-head h2 { font-size: 1.1rem; }
+  .home2 .how { padding: 8px 22px; }
+  .home2 .how-step { padding: 14px 0; gap: 18px; }
+  .home2 .how-step svg { width: 26px; height: 26px; }
+  .home2 .how-step b { font-size: 1.05rem; }
+  .home2 .how-step small { display: block; font-size: 0.92rem; }
+
+  /* People (home and Contacts): cards in two columns instead of one long list. */
+  .recent-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border: 0; border-radius: 0; background: none; overflow: visible; }
+  .recent-list .rp, .recent-list .rp + .rp {
+    gap: 14px; padding: 14px 14px 14px 16px; border: 1px solid var(--line); border-radius: 18px; background: rgba(255, 255, 255, 0.04);
+  }
+  .with-tabs .recent-list .rp { padding-top: 14px; padding-bottom: 14px; }
+  .recent-list .rp:hover { border-color: rgba(255, 255, 255, 0.2); }
+  /* Home: five people (an odd number) leave a gap at the end, so the most recent gets a whole row. */
+  .home2 .recent-list .rp:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  .recent-list .rp-av, .has-recent .recent-list .rp-av, .with-tabs .recent-list .rp-av { width: 52px; height: 52px; font-size: 1.1rem; }
+  .recent-list .rp b, .has-recent .recent-list .rp b { font-size: 1.05rem; }
+  .recent-list .rp small { font-size: 0.86rem; }
+  .rp-call { width: 42px; height: 42px; }
+  .recent-list .rp-dot { width: 14px; height: 14px; }
+
+  /* Contacts: the same cards, a wider page. */
+  .contacts { max-width: 820px; gap: 18px; padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px)); }
+  .contacts .profile-head { min-height: 52px; }
+  .contacts .profile-head h1 { font-size: 1.35rem; }
+  .contacts-search { min-height: 48px; font-size: 1rem; }
+
+  /* Me: a wider column, rows a finger and a half tall. */
+  .profile.me-tab { max-width: 680px; --me-row: 58px; --me-fs: 17px; --me-fs-s: 14.5px; --me-fs-xs: 12.5px; --me-gap: 16px;
+    padding-top: calc(16px + var(--safe-t)); padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px)); }
+  .me-tab .profile-head h1, .me-bar h1 { font-size: 24px; }
+  .me-row { gap: 14px; padding-inline: 16px; }
+  .me-row + .me-row::before { inset-inline-start: 60px; }
+  .me-tile { width: 32px; height: 32px; }
+  .me-idrow, .me-row.me-idrow { min-height: 80px; }
+  .avatar.me-idav { width: 56px; height: 56px; font-size: 1.2rem; }
+  .me-idrow .me-lbl { font-size: 20px; }
+  .me-switchlbl { margin-inline: -16px; padding-left: 16px; padding-right: calc(16px + 52px + 14px); gap: 14px; }
+  [dir="rtl"] .me-switchlbl { padding-left: calc(16px + 52px + 14px); padding-right: 16px; }
+  .me-sub { padding-inline-start: 46px; }
+
+  /* Join: one column, the picture big and wide, the whole thing in the middle of the screen. */
+  .join { max-width: 720px; min-height: 100dvh; justify-content: center; gap: 18px; }
+  .preview { aspect-ratio: 4 / 3; max-height: 46dvh; border-radius: 24px; }
+  .join-panel { gap: 16px; }
+  .join .btn.big { min-height: 60px; font-size: 1.15rem; }
+
+  /* In person, before starting: a centred column, a little bigger. */
+  .ip-setup { max-width: 640px; min-height: 100dvh; justify-content: center; gap: 16px; padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px)); }
+  .ip-setup h1 { font-size: 2rem; }
+  .ip-choice { padding: 16px 18px; }
+  /* In person, talking: more room between the words and the screen's edges. */
+  .ip-half { padding: 20px 40px; gap: 14px; }
+  .ip-half.them { padding-bottom: calc(var(--safe-t) + 28px); }
+  .ip-half.me { padding-bottom: calc(var(--safe-b) + 28px); }
+  .ip-mid { gap: 12px; padding: 10px 16px; }
+  .ip-mid .pill { padding: 10px 18px; font-size: 0.95rem; }
+
+  /* Bottom sheets (a person, your call card): a card in the middle, a little roomier. */
+  .bsheet { max-width: 520px; padding: 14px 32px calc(28px + var(--safe-b)); gap: 12px; }
+  .bsheet-qr { width: 240px; }
+
+  /* The call. Bigger buttons; the cards and lines over the picture a little wider. */
+  .ctrl { width: 76px; gap: 5px; }
+  .round { width: 56px; height: 56px; }
+  .round svg { width: 26px; height: 26px; }
+  .ctrl-label { font-size: 0.76rem; }
+  .controls { column-gap: 6px; }
+  /* Side by side with the pills (760 wide and up): the five buttons always on one row. */
+  .topbar > .controls { flex: none; }
+  .topbar > .pills { min-width: 0; }
+  .top-stack { left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
+  .call-status { gap: 18px; }
+  .call-status h2 { font-size: 1.35rem; }
+  .call-status .share { max-width: 480px; padding: 20px; gap: 14px; }
+  .call-status .spinner { width: 34px; height: 34px; }
+  .banner, .own-line, .own-words { max-width: 640px; }
+  .person { width: 76px; }
+  .person .avatar { width: 62px; height: 62px; font-size: 1.15rem; }
+  .avatar.big { width: 160px; height: 160px; font-size: 3rem; }
+  .stage-name, .no-video .stage-name { font-size: 1.5rem; }
+
+  /* The end of a call: the same card, wider, the tiles bigger. */
+  .end-screen .end-card { max-width: 620px; gap: 14px; }
+  .end-main, .end-side { gap: 14px; }
+  .end-top { gap: 16px; }
+  .end-top .end-badge { width: 72px; height: 72px; border-radius: 22px; }
+  .end-top h1 { font-size: 1.9rem; }
+  .end-screen .end-actions { gap: 12px; }
+  .end-screen .tile { min-height: 112px; padding: 16px 12px; gap: 10px; border-radius: 22px; font-size: 1rem; }
+  .end-screen .tile.primary { min-height: 80px; font-size: 1.2rem; }
+  .end-screen .tile-icon { width: 44px; height: 44px; border-radius: 14px; font-size: 1.35rem; }
+  .end-row-head { min-height: 52px; padding: 10px 16px; font-size: 1rem; }
+  .end-row-body { padding: 0 16px 16px; }
+
+  /* Legal pages: slightly larger reading text. */
+  .legal p, .legal li { font-size: 1.03rem; }
+  .legal article { padding-inline: 8px; }
+}
+
+/* Wide: a tablet on its side, or a desktop. */
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  html { font-size: 17px; }
+
+  /* Home: two panes. What you can start on the left, your people (or how it works) on the right. */
+  .home2, .home2.with-tabs {
+    max-width: 1120px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: auto 1fr auto;
+    align-content: start; column-gap: 40px; row-gap: 24px;
+  }
+  .home-top, .home2 .home-foot { grid-column: 1 / -1; }
+  .home-main, .home-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .home-main { grid-column: 1; }
+  .home-side { grid-column: 2; }
+  .home-side:empty { display: none; }
+  .home-main:has(+ .home-side:empty) { grid-column: 1 / -1; }
+  /* The two tiles one above the other, icon beside the words. */
+  .home2 .htile-row { grid-template-columns: 1fr; gap: 14px; }
+  .home2.with-tabs .htile-row .htile { flex-direction: row; align-items: center; gap: 18px; padding: 22px 24px; }
+  /* Recent in its own pane: one card per row, it is not wide enough for two. */
+  .home-side .recent-list { grid-template-columns: 1fr; gap: 10px; }
+  .home-side .recent-head, .home-main .home-free { min-height: 28px; }
+  .home-main .home-free { display: flex; align-items: center; padding-inline: 4px; text-align: start; }
+
+  /* Contacts: three columns where they fit. */
+  .contacts { max-width: 1120px; }
+  .contacts .recent-list { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+
+  /* Me: the list in two columns, so it all fits without scrolling. A page opened from a row stays
+     one readable column in the middle. */
+  .profile.me-tab { max-width: 1040px; }
+  .me-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; row-gap: var(--me-gap); align-items: start; }
+  .me-top > .profile-head, .me-top > .pcard, .me-top > .me-legal, .me-top > div.me-group:nth-of-type(1) { grid-column: 1 / -1; }
+  .me-top > div.me-group:nth-of-type(2), .me-top > div.me-group:nth-of-type(4) { grid-column: 1; }
+  .me-top > div.me-group:nth-of-type(3) { grid-column: 2; grid-row: span 2; }
+  .me-top > .me-legal { margin-top: 0; }
+  .me-page { width: 100%; max-width: 680px; margin-inline: auto; }
+
+  /* Join: picture and buttons side by side (the rule further up), the pair in the middle of the screen. */
+  .join { max-width: 1080px; min-height: 100dvh; grid-template-rows: auto auto; align-content: center; row-gap: 24px; column-gap: 40px; }
+  .join .preview { max-height: calc(100dvh - 180px); }
+
+  /* The end of a call: the actions on the left, keep and the extras on the right. */
+  .end-screen .end-card { max-width: 960px; flex-direction: row; align-items: center; gap: 36px; }
+  .end-main, .end-side { flex: 1 1 0; max-height: 100%; }
+
+  /* The chat during a call: one readable column, not lines across the whole screen. */
+  .sheet { padding-inline: max(0px, calc((100% - 900px) / 2)); }
+}
 
 /* Video drawn by the iPhone app (components/NativeVideo.tsx, lib/nativeCall.ts): the page leaves a
    see-through box and the app draws the picture behind it. Everything the box sits in is made

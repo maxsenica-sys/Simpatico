@@ -528,5 +528,9 @@
   "ringTestWhyNotShown": "Panggilan sampai, tetapi ponsel tidak menampilkannya.",
   "ringTestWhyNoAnswer": "Panggilan tidak sampai. Pastikan ponsel terhubung ke internet.",
   "ringTestWhyOff": "Panggilan belum bisa membuat iPhone berdering. Tambahkan dulu kunci notifikasi iPhone.",
-  "ringTestWhyError": "Terjadi kesalahan. Coba lagi dalam satu menit."
+  "ringTestWhyError": "Terjadi kesalahan. Coba lagi dalam satu menit.",
+  "scanCode": "Pindai kode",
+  "scanHint": "Arahkan kamera ke kode QR Simpatico seseorang",
+  "scanNotOurs": "Itu bukan kode Simpatico",
+  "scanNoCamera": "Kamera tidak bisa dipakai. Izinkan di Pengaturan, lalu coba lagi."
 }

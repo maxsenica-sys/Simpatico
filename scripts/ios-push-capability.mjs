@@ -1,4 +1,4 @@
-// Turns on "Push Notifications" for the iPhone app's identifier in the Apple Developer account,
+// Turns on "Push Notifications" and "Associated Domains" for the iPhone app's identifier in the Apple Developer account,
 // so the App Store profile Xcode makes when uploading allows notifications. Run by
 // .github/workflows/ios-testflight.yml before the build; safe to run every time (already on:
 // nothing changes). Uses the same App Store Connect API key as the upload:
@@ -12,8 +12,14 @@ const BUNDLE_ID = process.env.BUNDLE_ID ?? "app.simpatico";
 const keyId = (process.env.KEY_ID ?? "").trim();
 const issuer = (process.env.ISSUER_ID ?? "").trim();
 
+// Push Notifications (calls and messages) and Associated Domains (call links open the app).
+const WANTED = [
+  ["PUSH_NOTIFICATIONS", "Push Notifications"],
+  ["ASSOCIATED_DOMAINS", "Associated Domains"],
+];
+
 const warn = (text) => {
-  console.log(`::warning::Push Notifications not confirmed for ${BUNDLE_ID}: ${text}`);
+  console.log(`::warning::App capabilities not confirmed for ${BUNDLE_ID}: ${text}`);
   process.exit(0);
 };
 
@@ -49,24 +55,24 @@ try {
   if (!bundle) warn("the identifier is not registered yet (Xcode registers it on the first upload; run this workflow again afterwards)");
 
   const caps = await call(auth, "GET", `/v1/bundleIds/${bundle.id}/bundleIdCapabilities?limit=200`);
-  if (caps.status === 200 && (caps.json.data ?? []).some((c) => c.attributes?.capabilityType === "PUSH_NOTIFICATIONS")) {
-    console.log(`Push Notifications is already on for ${BUNDLE_ID}.`);
-    process.exit(0);
+  const have = new Set(caps.status === 200 ? (caps.json.data ?? []).map((c) => c.attributes?.capabilityType) : []);
+  for (const [type, label] of WANTED) {
+    if (have.has(type)) {
+      console.log(`${label} is already on for ${BUNDLE_ID}.`);
+      continue;
+    }
+    const made = await call(auth, "POST", "/v1/bundleIdCapabilities", {
+      data: {
+        type: "bundleIdCapabilities",
+        attributes: { capabilityType: type },
+        relationships: { bundleId: { data: { type: "bundleIds", id: bundle.id } } },
+      },
+    });
+    // 409: it was on already (the list above could not be read, or someone just turned it on).
+    if (made.status === 201 || made.status === 200 || made.status === 409) console.log(made.status === 409 ? `${label} is already on for ${BUNDLE_ID}.` : `${label} turned on for ${BUNDLE_ID}.`);
+    else console.log(`::warning::${label} not confirmed for ${BUNDLE_ID}: turning it on: HTTP ${made.status} ${made.why}`);
   }
-
-  const made = await call(auth, "POST", "/v1/bundleIdCapabilities", {
-    data: {
-      type: "bundleIdCapabilities",
-      attributes: { capabilityType: "PUSH_NOTIFICATIONS" },
-      relationships: { bundleId: { data: { type: "bundleIds", id: bundle.id } } },
-    },
-  });
-  // 409: it was on already (the list above could not be read, or someone just turned it on).
-  if (made.status === 201 || made.status === 200 || made.status === 409) {
-    console.log(made.status === 409 ? `Push Notifications is already on for ${BUNDLE_ID}.` : `Push Notifications turned on for ${BUNDLE_ID}.`);
-    process.exit(0);
-  }
-  warn(`turning it on: HTTP ${made.status} ${made.why}`);
+  process.exit(0);
 } catch (err) {
   warn(err instanceof Error ? err.message : "unexpected error");
 }

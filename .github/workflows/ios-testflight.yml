@@ -80,7 +80,7 @@ jobs:
 
       # The App Store profile made in the upload step only allows notifications if the app's
       # identifier has them turned on. Already on: nothing changes. A problem here is a warning.
-      - name: Notifications allowed for the app
+      - name: Notifications and app links allowed for the app
         env:
           KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
           ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}

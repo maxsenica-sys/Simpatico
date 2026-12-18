@@ -1,4 +1,5 @@
 "use client";
+import { OLD_HOSTS, SITE_HOST } from "@/shared/site";
 
 /**
  * Bridges to the Simpatico app shells (Capacitor, see mobile/). The shell injects
@@ -105,6 +106,16 @@ export function nativeNotify(): NativeNotify | null {
 
 let linksInstalled = false;
 
+/** A Simpatico link (any of its addresses) as a path to open in the app, or null. */
+export function linkPath(u: URL): string | null {
+  const host = u.host.replace(/^www\./, "");
+  if (host !== SITE_HOST && !OLD_HOSTS.includes(host) && u.host !== location.host) return null;
+  if (/^\/r\/[A-Za-z0-9]{6,12}\/?$/.test(u.pathname)) return u.pathname.replace(/\/$/, "") + u.search;
+  const code = u.searchParams.get("code");
+  if ((u.pathname === "/" || u.pathname === "") && code) return `/?code=${encodeURIComponent(code)}`;
+  return null;
+}
+
 /**
  * App shells: a Simpatico call link tapped while the app is open loads that call, and so does a
  * tapped notification (or its Accept button) in the iPhone app.
@@ -116,8 +127,10 @@ export function installNativeLinks() {
   try {
     void all.App?.addListener("appUrlOpen", ({ url }) => {
       try {
+        // Call links and call cards (/r/...), and codes (/?code=...): opened here, in the app.
         const u = new URL(url);
-        if (u.pathname.startsWith("/r/")) location.assign(u.pathname + u.search);
+        const to = linkPath(u);
+        if (to && location.pathname + location.search !== to) location.assign(to);
       } catch {}
     });
   } catch {}

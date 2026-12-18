@@ -554,5 +554,9 @@
   "ringTestWhyNotShown": "The call arrived, but the phone didn't show it.",
   "ringTestWhyNoAnswer": "The call didn't arrive. Check that the phone is online.",
   "ringTestWhyOff": "Calls can't ring iPhones yet. Add the iPhone notifications key first.",
-  "ringTestWhyError": "Something went wrong. Try again in a minute."
+  "ringTestWhyError": "Something went wrong. Try again in a minute.",
+  "scanCode": "Scan a code",
+  "scanHint": "Point the camera at someone's Simpatico QR code",
+  "scanNotOurs": "That's not a Simpatico code",
+  "scanNoCamera": "Can't use the camera. Allow it in Settings, then try again."
 }

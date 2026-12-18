@@ -528,5 +528,9 @@
   "ringTestWhyNotShown": "Arama geldi ama telefon onu göstermedi.",
   "ringTestWhyNoAnswer": "Arama ulaşmadı. Telefonun internete bağlı olduğundan emin ol.",
   "ringTestWhyOff": "Aramalar henüz iPhone'ları çaldıramıyor. Önce iPhone bildirim anahtarını ekle.",
-  "ringTestWhyError": "Bir şeyler ters gitti. Bir dakika sonra tekrar dene."
+  "ringTestWhyError": "Bir şeyler ters gitti. Bir dakika sonra tekrar dene.",
+  "scanCode": "Kod tara",
+  "scanHint": "Kamerayı birinin Simpatico QR koduna doğrult",
+  "scanNotOurs": "Bu bir Simpatico kodu değil",
+  "scanNoCamera": "Kamera kullanılamıyor. Ayarlar'dan izin ver, sonra tekrar dene."
 }

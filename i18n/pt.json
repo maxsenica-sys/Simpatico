@@ -528,5 +528,9 @@
   "ringTestWhyNotShown": "A chamada chegou, mas o telefone não a mostrou.",
   "ringTestWhyNoAnswer": "A chamada não chegou. Verifique se o telefone está conectado.",
   "ringTestWhyOff": "As chamadas ainda não podem tocar em iPhones. Adicione primeiro a chave de notificações do iPhone.",
-  "ringTestWhyError": "Algo deu errado. Tente de novo em um minuto."
+  "ringTestWhyError": "Algo deu errado. Tente de novo em um minuto.",
+  "scanCode": "Ler um código",
+  "scanHint": "Aponte a câmera para o código QR do Simpatico de alguém",
+  "scanNotOurs": "Esse não é um código do Simpatico",
+  "scanNoCamera": "Não foi possível usar a câmera. Permita nos Ajustes e tente de novo."
 }

@@ -23,6 +23,24 @@ import { append, dataFile, device } from "./server/store";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { wwwRedirect } from "./shared/site";
 
+/** The iPhone app (Team ID + bundle ID) opens these paths when one is tapped outside the app. */
+const APP_SITE_ASSOCIATION = JSON.stringify({
+  applinks: {
+    apps: [],
+    details: [
+      {
+        appIDs: ["P5C9YZ5CFB.app.simpatico"],
+        appID: "P5C9YZ5CFB.app.simpatico",
+        paths: ["/r/*"],
+        components: [
+          { "/": "/r/*", comment: "call links and call cards" },
+          { "/": "/", "?": { code: "*" }, comment: "codes" },
+        ],
+      },
+    ],
+  },
+});
+
 /** Client events kept on disk to diagnose dropped calls: connection health only. */
 const CONN_EVENTS = new Set(["ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
 import { log } from "./server/log";
@@ -57,6 +75,13 @@ const server = createServer((req, res) => {
   const url = parse(req.url ?? "/", true);
   const path = url.pathname ?? "/";
   if (path === "/healthz") return json(res, 200, { ok: true });
+  // Links that open the iPhone app (Universal Links): call links, call cards and codes. Apple
+  // reads this once per install; served as is on every address (no redirect, or Apple ignores it).
+  if (path === "/.well-known/apple-app-site-association" || path === "/apple-app-site-association") {
+    req.resume();
+    res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "public, max-age=3600" });
+    return void res.end(APP_SITE_ASSOCIATION);
+  }
   // www: one address only, so a phone keeps one set of data (pages only; never the server's own addresses).
   const to = wwwRedirect(req.headers.host, req.url ?? "/");
   if (to) {

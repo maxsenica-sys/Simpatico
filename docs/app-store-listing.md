@@ -434,33 +434,46 @@ subtitle and screenshots change only with a new version (or while a version is s
 
 ## 13. When paid plans arrive
 
-The planned plans (not built yet): Free 20 minutes of captions a month; Plus A$9.99 a month for 10 hours or
-A$89.99 a year, with a 7-day free trial; Max A$17.99 a month for 30 hours or A$159.99 a year; top-up A$5.99 for 5
-hours; keeping conversations becomes a paid extra. When they are built:
+The plans are built and switched off (`PAID_PLANS`, see `docs/launch-steps.md` › Paid plans). Free: the free
+minutes each month (`FREE_MINUTES`, 300 now). Plus: A$4.99 / US$2.99 a month for 10 hours, or A$44.99 / US$26.99
+a year, with a 7-day free trial. Max: A$12.99 / US$7.99 a month for 30 hours, or A$114.99 / US$69.99 a year.
+Top-up: A$2.99 / US$1.99 for 5 extra hours. In the iPhone app only, keeping conversations comes with Plus and Max
+(on the web and Android it stays free). Before switching them on:
 
 1. Paid Apps agreement, tax and banking in App Store Connect › Business (needed before any purchase can be sold).
 2. Create the subscriptions (one subscription group, "Simpatico", with Plus and Max, monthly and yearly; the free
-   trial as an introductory offer on Plus) and the top-up as a consumable in-app purchase. Each needs a display
-   name, description and a review screenshot. Submit them with the version that adds StoreKit.
+   trial as an introductory offer on Plus) and the top-up as a consumable in-app purchase: the "App Store
+   products" workflow does this (`scripts/appstore-products.mjs`; dry run first). Each needs a review
+   screenshot of the plans page. Submit them with the version that adds StoreKit.
 3. Description: replace the "FREE TO START" paragraph with:
    ```
    FREE AND PAID PLANS
-   Simpatico is free to download, with free caption minutes every month. Plus and Max add more caption time each month, with a free trial for new subscribers. You can top up when you need extra time. Only the person who starts a call uses minutes: the people you call never pay.
+   Simpatico is free to download, with free caption minutes every month. Plus and Max add more caption time each month, with a 7-day free trial of Plus for new subscribers. You can buy extra hours when you need them. Only the person who starts a call uses minutes: the people you call never pay.
 
-   Subscriptions renew automatically unless cancelled at least 24 hours before the end of the current period. Manage or cancel them in Settings > your name > Subscriptions.
+   Plus and Max are auto-renewing subscriptions, monthly or yearly. Payment is charged to your Apple ID when you confirm the purchase. A subscription renews automatically unless it is cancelled at least 24 hours before the end of the current period, and your account is charged for the renewal within 24 hours before that. A free trial becomes the paid plan when it ends unless you cancel at least 24 hours before it ends. Any unused part of a free trial ends when you buy a subscription. Manage or cancel in Settings > your name > Subscriptions.
    Terms of use: https://simpaticocalls.com/terms
    Privacy policy: https://simpaticocalls.com/privacy
    ```
-   Apple requires the renewal wording and working links to the terms and privacy policy for subscriptions. Do not
-   put prices in the description: the App Store shows them under In-App Purchases, in local currency.
-4. If keeping conversations becomes paid, change the bullet "Keep conversations on your phone to read again or
-   save as a file, or let them delete themselves." to "With a plan, keep conversations on your phone to read
-   again or save as a file. Otherwise they delete themselves after 2 days."
-5. App Privacy: add **Purchases › Purchase History** (App Functionality) if the server stores which plan a phone
-   has bought (it will, for caption-minute metering). Not linked, unless purchases are tied to an account.
+   Apple requires the renewal wording and working links to the terms and privacy policy for subscriptions (3.1.2).
+   Do not put prices in the description: the App Store shows them under In-App Purchases, in local currency.
+4. Change the bullet "Keep conversations on your phone to read again or save as a file, or let them delete
+   themselves." to "With Plus or Max, keep conversations on your phone to read again or save as a file.
+   Otherwise they delete themselves after 2 days."
+5. App Privacy: add **Purchases › Purchase History** (App Functionality, not linked, no tracking). The server
+   stores the plan, its end date and Apple's transaction IDs against the phone's random ID (`server/usage.ts`).
+   Update the "Purchases" row in section 5 to match.
 6. Promotional text is a good place to announce the trial ("Try Plus free for 7 days.") since it needs no review.
-7. Screenshots: add one showing the plans sheet only if it reads well; Apple rejects screenshots that show
+7. Screenshots: add one showing the plans page only if it reads well; Apple rejects screenshots that show
    prices different from the store's.
+8. App Review notes: add this section to the notes in section 6 (above "UNLIMITED TEST TIME"). The reviewer's
+   "Unlimited" code still suits: with it the plans page still shows every plan and sandbox purchases still work.
+   ```
+   PURCHASES (IN-APP PURCHASE AND SUBSCRIPTIONS)
+   Me (bottom right) > Plan and codes opens the plans page: Free, Plus and Max (auto-renewing, monthly or yearly, in one subscription group; Plus has a 7-day free trial for new subscribers) and 5 extra hours (consumable). Prices come from the App Store. Each plan card shows what happens after the trial and that the plan renews automatically, next to the button. Restore purchases, Manage subscription, the terms of use and the privacy policy are on the same page.
+   Plus and Max add caption time each month and, in the iPhone app, keeping conversations on the phone. Without a plan the app still works with the free minutes each month. There are no accounts: a purchase belongs to the app on that phone, and Restore purchases brings subscriptions back after reinstalling. Every purchase is checked on our server against Apple's signed transaction, and App Store Server Notifications keep renewals, cancellations and refunds up to date.
+   The free trial is Apple's introductory offer, so the App Store sheet confirms it and its price before anything is charged.
+   ```
+9. Switch on: `fly secrets set PAID_PLANS=on` only once the version with StoreKit and the products are approved.
 
 ---
 

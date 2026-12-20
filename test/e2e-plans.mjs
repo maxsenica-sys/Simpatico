@@ -6,7 +6,7 @@
 //  - PAID_PLANS=on: Me > Plans with the App Store's prices and the trial, Buy and Restore (a
 //    purchase the server can't confirm is not finished), Apple's subscription wording, the links;
 //    the keep switch locked with "Included with Plus and Max" leading to the plans; before a call,
-//    the lock line; on the web, no purchase at all.
+//    the lock line; on the web, no purchase at all and keeping as before.
 // Usage: BASE=http://localhost:3000 node test/e2e-plans.mjs   (SHOTS=dir saves screenshots)
 import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
@@ -36,11 +36,11 @@ await app.addInitScript(() => {
   const s = (window.__store = { calls: [], listeners: {} });
   const sub = (id, title, price, unit, trial) => ({ id, title, description: "", price, currency: "USD", period: { unit, value: 1 }, ...(trial ? { intro: { period: { unit: "week", value: 1 }, count: 1, free: true, price: "US$0.00" }, introEligible: true } : {}) });
   const products = [
-    sub("app.simpatico.plus.monthly", "Plus", "US$6.99", "month", true),
-    sub("app.simpatico.plus.yearly", "Plus", "US$59.99", "year", true),
-    sub("app.simpatico.max.monthly", "Max", "US$12.99", "month", false),
-    sub("app.simpatico.max.yearly", "Max", "US$109.99", "year", false),
-    { id: "app.simpatico.topup.5h", title: "5 extra hours", description: "", price: "US$3.99", currency: "USD" },
+    sub("app.simpatico.plus.monthly", "Plus", "US$2.99", "month", true),
+    sub("app.simpatico.plus.yearly", "Plus", "US$26.99", "year", true),
+    sub("app.simpatico.max.monthly", "Max", "US$7.99", "month", false),
+    sub("app.simpatico.max.yearly", "Max", "US$69.99", "year", false),
+    { id: "app.simpatico.topup.5h", title: "5 extra hours", description: "", price: "US$1.99", currency: "USD" },
   ];
   const fake = { jws: "eyJhbGciOiJFUzI1NiJ9.e30.c2ln", id: "9001", originalId: "9001", productId: "" };
   window.Capacitor = {
@@ -126,13 +126,14 @@ if (!ON) {
     "10 hours of conversation a month",
     "30 hours of conversation a month",
     "Keep conversations on this phone",
-    "US$6.99 a month",
-    "Free for 1 week, then US$6.99 a month",
+    "US$2.99 a month",
+    "Free for 7 days, then US$2.99 a month.",
+    "Renews automatically until you cancel. Cancel at least 24 hours before the trial ends and you won't be charged.",
     "Start free trial",
-    "US$12.99 a month",
+    "US$7.99 a month",
     "Subscribe",
     "5 hours of extra time",
-    "US$3.99",
+    "US$1.99",
     "Restore purchases",
     "Subscriptions renew automatically",
     "at least 24 hours before the end of the current period",
@@ -143,12 +144,14 @@ if (!ON) {
   ])
     if (!text.includes(want)) fail(`plans page: missing "${want}" in: ${text}`);
   if (await plans.locator(".plan-card.current[data-plan='free']").count() !== 1) fail("the free plan is marked current");
+  if (!(await plans.locator(".plan-card[data-plan='max'] .plan-renew").innerText()).includes("Renews automatically until you cancel.")) fail("Max says it renews, by its button");
   await noSideways(page, "plans page");
   await shot(page, "plans");
   await shot(page, "plans-monthly", true);
   await plans.getByRole("radio", { name: "Yearly" }).click();
-  await plans.getByText("US$59.99 a year").first().waitFor({ timeout: 3000 });
-  if (!(await plans.getByText("US$109.99 a year").count())) fail("yearly prices");
+  await plans.getByText("US$26.99 a year").first().waitFor({ timeout: 3000 });
+  if (!(await plans.getByText("US$69.99 a year").count())) fail("yearly prices");
+  if (!(await plans.getByText("Free for 7 days, then US$26.99 a year.").count())) fail("yearly trial line");
   await shot(page, "plans-yearly", true);
 
   step("Buy: a record Apple didn't sign is refused and not finished");
@@ -196,7 +199,20 @@ if (!ON) {
   await w.locator(".plan-card").first().waitFor({ timeout: 10_000 });
   if (await w.locator(".plan-buy, .plan-restore, .plan-periods").count()) fail("web: no purchase UI");
   if (!(await w.getByText("Plans can be bought in the Simpatico app for iPhone.").count())) fail("web: says where plans are bought");
+  if (await w.getByText("Keep conversations on this phone").count()) fail("web: keeping isn't part of a plan here");
   await shot(w, "plans-web", true);
+
+  step("Web: keeping works as before (nothing can be bought here)");
+  await w.goto(`${BASE}/profile?p=saved`);
+  const wsw = w.locator(".talk-switch input");
+  await wsw.waitFor({ timeout: 8000 });
+  if (!(await wsw.isEnabled()) || !(await wsw.isChecked())) fail("web, plans on: keeping is on and can be changed");
+  if (await w.locator(".keep-locked").count()) fail("web, plans on: no lock");
+  if (await w.evaluate(() => localStorage.getItem("talk.keep.locked"))) fail("web, plans on: keeping never locked");
+  const wroom = await (await fetch(`${BASE}/api/rooms`, { method: "POST" })).json();
+  await w.goto(`${BASE}/r/${wroom.code}`);
+  await w.locator(".keep-sign").waitFor({ timeout: 10_000 });
+  if (!(await w.locator(".keep-sign.on").count()) || (await w.locator(".keep-locked").count())) fail("web, plans on: the kept sign shows as before");
 }
 
 await browser.close();

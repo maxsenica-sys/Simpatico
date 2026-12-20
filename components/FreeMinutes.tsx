@@ -27,9 +27,10 @@ function useAllowance(): [Allowance | null, () => void] {
 
 /** Where this phone's free minutes stand, in one line. */
 export function allowanceLine(t: ReturnType<typeof useT>, a: Allowance): string {
-  if (a.unlimited) return a.until ? t("freeUnlimitedUntil", { date: resetDay(a.until) }) : t("freeUnlimited");
-  // A plan bought in the app: its hours this month (extra hours are said apart, on the plans page).
-  if (a.store && a.monthMinutes) return t("planLeft", { left: durationText(t, monthLeft(a)), of: durationText(t, a.monthMinutes, true) });
+  if (a.unlimited) return t("freeUnlimited");
+  // A plan (bought in the app, or Max from a code): its hours this month (extra hours are said
+  // apart, on the plans page).
+  if (a.plan && a.plan !== "free" && a.monthMinutes) return t("planLeft", { left: durationText(t, monthLeft(a)), of: durationText(t, a.monthMinutes, true) });
   if (a.trialDaysLeft > 0) return t("freeTrialLeft", { n: String(a.trialDaysLeft) });
   return a.minutesLeft > 0 ? t("freeMinutesLeft", { n: String(a.minutesLeft), of: String(a.freeMinutes) }) : t("freeNoneLeft", { date: resetDay(a.resetAt) });
 }
@@ -102,6 +103,20 @@ export function durationText(t: ReturnType<typeof useT>, minutes: number, long =
   }
 }
 
+/** What a code gave, in words ("Code added: Max, 30 hours a month."); null for no code. */
+function codeAdded(t: ReturnType<typeof useT>, k: "owner" | CodeKind | null): string {
+  if (k === "unlimited" || k === "owner") return t("codeAddedUnlimited");
+  if (k === "max") return t("codeAddedMax");
+  if (k === "month") return t("codeAddedMonth");
+  return k === "minutes60" ? t("codeAddedMinutes") : t("codeNotValid");
+}
+
+/** "Max from a code" (until a date, for a month's code): said under the plan's hours. */
+export function codeLine(t: ReturnType<typeof useT>, a: Allowance): string | null {
+  if (a.unlimited || !a.planFromCode) return null;
+  return a.until ? t("planCodeUntil", { date: resetDay(a.until) }) : t("planCodeMax");
+}
+
 /** "Free", "Plus", "Max". */
 export function planName(t: ReturnType<typeof useT>, plan: Allowance["plan"]): string {
   return t(plan === "plus" ? "planPlus" : plan === "max" ? "planMax" : "planFree");
@@ -110,7 +125,7 @@ export function planName(t: ReturnType<typeof useT>, plan: Allowance["plan"]): s
 /** The chip's and the row's few words: "Free · 300 min", "Plus · 9 hr 40 min", "Unlimited". */
 function shortValue(t: ReturnType<typeof useT>, a: Allowance): [string, string] {
   if (a.unlimited) return ["", t("freeChipUnlimited")];
-  if (a.plans || a.store) return [planName(t, a.plan), durationText(t, a.minutesLeft)];
+  if (a.plans || a.store || (a.plan && a.plan !== "free")) return [planName(t, a.plan), durationText(t, a.minutesLeft)];
   return [t("freeChipFree"), a.trialDaysLeft > 0 ? daysText(t, a.trialDaysLeft) : t("minutesShort", { n: String(a.minutesLeft) })];
 }
 
@@ -222,6 +237,7 @@ function FreeSheet({ a, refresh, onClose, withCode = false }: { a: Allowance; re
         <h2>{t("freeSheetTitle")}</h2>
         <div className="free-card">
           <p className={`free-line ${!a.unlimited && a.trialDaysLeft === 0 && a.minutesLeft === 0 ? "none" : ""}`}>{allowanceLine(t, a)}</p>
+          {codeLine(t, a) && <p className="muted small">{codeLine(t, a)}</p>}
           {gave && (
             <p className="push-key-ok" role="status">
               {gave}
@@ -239,7 +255,7 @@ function FreeSheet({ a, refresh, onClose, withCode = false }: { a: Allowance; re
                   const k = await useCode(code);
                   setState(k ? "ok" : "bad");
                   if (!k) return;
-                  setGave(t(k === "unlimited" || k === "owner" ? "codeAddedUnlimited" : k === "month" ? "codeAddedMonth" : "codeAddedMinutes"));
+                  setGave(codeAdded(t, k));
                   setCode("");
                   refresh();
                 }}
@@ -293,12 +309,13 @@ export function CodesButton({ a, refresh }: { a: Allowance; refresh: () => void 
 }
 
 /**
- * The owner's phone only: make a code for someone and send it as a link (unlimited, a month
- * unlimited, or 60 extra minutes; for one person or a few). Whoever opens the link gets it.
+ * The owner's phone only: make a code for someone and send it as a link (Max with no end date,
+ * unlimited for the people the owner chooses, a month of Max, or 60 extra minutes; for one person
+ * or a few). Whoever opens the link gets it.
  */
 function GiveCodes() {
   const t = useT();
-  const [kind, setKind] = useState<CodeKind>("month");
+  const [kind, setKind] = useState<CodeKind>("max");
   const [uses, setUses] = useState(1);
   const [made, setMade] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -307,12 +324,12 @@ function GiveCodes() {
   useEffect(() => {
     void listCodes().then(setList);
   }, [made]);
-  const label = (k: CodeKind) => t(k === "unlimited" ? "codeKindUnlimited" : k === "month" ? "codeKindMonth" : "codeKindMinutes");
+  const label = (k: CodeKind) => t(k === "max" ? "codeKindMax" : k === "unlimited" ? "codeKindUnlimited" : k === "month" ? "codeKindMonth" : "codeKindMinutes");
   return (
     <div className="give-codes">
       <p className="give-title">{t("giveTitle")}</p>
       <div className="give-row" role="radiogroup" aria-label={t("giveTitle")}>
-        {(["month", "minutes60", "unlimited"] as CodeKind[]).map((k) => (
+        {(["max", "unlimited", "month", "minutes60"] as CodeKind[]).map((k) => (
           <button key={k} className={`chip ${kind === k ? "on" : ""}`} role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>
             {label(k)}
           </button>
@@ -448,9 +465,7 @@ export function CodeFromLink() {
     const url = new URL(location.href);
     url.searchParams.delete("code");
     history.replaceState(null, "", url.pathname + url.search + url.hash);
-    void useCode(code).then((k) =>
-      setMsg(t(k === "unlimited" || k === "owner" ? "codeAddedUnlimited" : k === "month" ? "codeAddedMonth" : k === "minutes60" ? "codeAddedMinutes" : "codeNotValid")),
-    );
+    void useCode(code).then((k) => setMsg(codeAdded(t, k)));
   };
   useEffect(() => {
     const code = new URL(location.href).searchParams.get("code");

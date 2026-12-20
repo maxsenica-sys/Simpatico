@@ -23,6 +23,10 @@ ok(LANGS.every((l) => files.includes(l)) && files.every((f) => LANGS.includes(f)
 const en = read("en");
 for (const l of LANGS) {
   const d = read(l);
+  // A key written twice: JSON keeps the last one, so an update to the first is silently lost.
+  const keys = [...readFileSync(join(dir, `${l}.json`), "utf8").matchAll(/^\s*"((?:[^"\\]|\\.)*)"\s*:/gm)].map((m) => m[1]);
+  const twice = keys.filter((k, i) => keys.indexOf(k) !== i);
+  ok(!twice.length, `${l}: no string written twice${twice.length ? ` (twice: ${twice.join(", ")})` : ""}`);
   const missing = Object.keys(en).filter((k) => typeof d[k] !== "string" || !d[k].trim());
   ok(!missing.length, `${l}: every string is there${missing.length ? ` (missing: ${missing.join(", ")})` : ""}`);
   const extra = Object.keys(d).filter((k) => !(k in en));

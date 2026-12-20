@@ -3,8 +3,9 @@
 //     (save as a file, copy, keep, delete in two steps with a way back, delete everything); and
 //     swiping a row to delete it, with real touches: the red Delete behind the row, Undo, a long
 //     swipe, the page still scrolling up and down, right to left the other way.
-//  2. The chat during a real two-person call: the call's video stays in a small tile over the
-//     messages, can be dragged, never sits on the text box, and the call itself is untouched.
+//  2. The chat during a real two-person call: the call's video stays in a small tile in a corner
+//     of the messages (top or bottom), can be dragged to another corner, never sits on the text
+//     box or on a message, and the call itself is untouched.
 // Against a running server wired to test/mock-soniox.ts.
 // Usage: BASE=http://localhost:3000 node test/e2e-saved.mjs   (SHOTS=<folder> for the screenshots)
 import { createRequire } from "node:module";
@@ -812,6 +813,7 @@ try {
         foot: box(document.querySelector(".sheet-foot")),
         row: box(document.querySelector(".type-row")),
         firstLine: document.querySelector(".tline") ? box(document.querySelector(".tline")) : null,
+        body: box(document.querySelector(".sheet-body")),
         W: window.innerWidth,
         H: window.innerHeight,
         sideways: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -831,6 +833,11 @@ try {
     if (s.pip.top < s.head.bottom - 1) fail(`${label}: the tile covers the chat's header (${Math.round(s.pip.top)} < ${Math.round(s.head.bottom)})`);
     if (s.pip.bottom > s.foot.top + 1 || s.pip.bottom > s.row.top + 1) fail(`${label}: the tile sits on the text box (${Math.round(s.pip.bottom)} > ${Math.round(s.foot.top)})`);
     if (s.pip.left < -1 || s.pip.right > s.W + 1 || s.sideways) fail(`${label}: the tile reaches past the side of the screen (${Math.round(s.pip.left)}..${Math.round(s.pip.right)} of ${s.W}${s.sideways ? ", and the page scrolls sideways" : ""})`);
+    // In a corner, and the messages keep clear of it: they scroll beside it, never under it.
+    const atTop = s.pip.top - s.head.bottom <= 20, atBottom = s.foot.top - s.pip.bottom <= 20;
+    if (!atTop && !atBottom) fail(`${label}: the tile should rest in a corner, at the top or the bottom (${Math.round(s.pip.top)}..${Math.round(s.pip.bottom)})`);
+    if (atTop && s.body.top < s.pip.bottom - 1) fail(`${label}: messages go under the tile at the top (${Math.round(s.body.top)} < ${Math.round(s.pip.bottom)})`);
+    if (!atTop && s.body.bottom > s.pip.top + 1) fail(`${label}: messages go under the tile at the bottom (${Math.round(s.body.bottom)} > ${Math.round(s.pip.top)})`);
     return s;
   };
   const dragPip = async (dx, dy) => {
@@ -881,16 +888,16 @@ try {
     el.scrollTop = 0;
     return { end, top: el.scrollTop };
   });
-  if (!(scrolled.end > 0 && scrolled.top === 0)) fail("the messages should scroll under the tile");
+  if (!(scrolled.end > 0 && scrolled.top === 0)) fail("the messages should scroll beside the tile");
   await checkPip("after typing");
 
-  step("Drag it: to the left side, lower down; it tucks against the side and stays where it is left");
-  await dragPip(-260, 220);
-  s = await checkPip("after dragging left and down");
+  step("Drag it: to the left side, a little lower; it settles in the nearer corner (top left)");
+  await dragPip(-260, 120);
+  s = await checkPip("after dragging left and a little down");
   if (s.pip.left > 20) fail(`dropped on the left, it should rest against the left side (left ${Math.round(s.pip.left)})`);
-  if (s.pip.top - s.head.bottom < 100) fail("it should stay at the height it was left");
+  if (s.pip.top - s.head.bottom > 20) fail("dropped in the upper half, it should settle at the top");
   await a.screenshot({ path: OUT + "chat-pip-dragged.png" });
-  step("Dragged onto the text box, it stops above it");
+  step("Dragged onto the text box, it settles in the bottom corner just above it");
   await dragPip(40, 900);
   s = await checkPip("after dragging onto the text box");
   if (s.foot.top - s.pip.bottom > 20) fail("dragged to the bottom, it should rest just above the text box");
@@ -919,9 +926,6 @@ try {
   step("Keyboard: the arrow keys move it");
   await a.locator(".chat-pip").focus();
   await a.keyboard.press("ArrowRight");
-  await a.keyboard.press("ArrowUp");
-  await a.keyboard.press("ArrowUp");
-  await a.keyboard.press("ArrowUp");
   await a.keyboard.press("ArrowUp");
   await a.waitForTimeout(150);
   s = await checkPip("after the arrow keys");

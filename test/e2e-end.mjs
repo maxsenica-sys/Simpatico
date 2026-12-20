@@ -1,5 +1,7 @@
 // The end of a call fits one screen: every action visible without scrolling at every size, upright
 // and on its side, with a dozen suggested names folded into one row ("Add all", chips on and off).
+// Done is the main button; Call again and View conversation (the saved conversation, from the
+// recovery copy when it isn't kept) sit above it. No keep checkbox, no "New call", no source question.
 // Usage: BASE=... node test/e2e-end.mjs (mock run with MOCK_SONIOX_WORDS, a sentence of names).
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
@@ -39,11 +41,12 @@ try {
     await a.waitForTimeout(350);
     const r = await a.evaluate(() => {
       const box = (el) => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
-      const btns = [...document.querySelectorAll(".end-actions .tile, .end-keep input, .end-row-head")].map((e) => ({ name: (e.textContent || e.getAttribute("type") || "").trim().slice(0, 30), ...box(e) }));
+      const btns = [...document.querySelectorAll(".end-actions .tile, .end-screen input[type=checkbox], .end-row-head")].map((e) => ({ name: (e.textContent || e.getAttribute("type") || "").trim().slice(0, 30), ...box(e) }));
       return { scrollH: document.documentElement.scrollHeight, bodyH: document.body.scrollHeight, h: innerHeight, w: innerWidth, sx: document.documentElement.scrollWidth, btns, names: btns.map((b) => b.name) };
     });
     if (r.scrollH > r.h + 1 || r.bodyH > r.h + 1 || r.sx > r.w + 1) throw new Error(`${label}: the page should not scroll (${r.scrollH} tall on a ${r.h} screen)`);
-    for (const need of ["Call again", "New call", "Back to home", "Save transcript", "checkbox", "Names from this call"]) if (!r.names.some((n) => n.includes(need))) throw new Error(`${label}: "${need}" is missing: ${r.names}`);
+    for (const need of ["Call again", "View conversation", "Done", "Names from this call"]) if (!r.names.some((n) => n.includes(need))) throw new Error(`${label}: "${need}" is missing: ${r.names}`);
+    for (const gone of ["New call", "Back to home", "checkbox", "Where did you find"]) if (r.names.some((n) => n.includes(gone))) throw new Error(`${label}: "${gone}" should be gone: ${r.names}`);
     for (const x of r.btns) if (x.t < -1 || x.l < -1 || x.b > r.h + 1 || x.r > r.w + 1) throw new Error(`${label}: "${x.name}" is not fully on screen: ${JSON.stringify(x)}`);
     console.log(`  ${label} (${W}x${H}): everything on screen, nothing to scroll`);
   };
@@ -87,6 +90,27 @@ try {
     if ((await a.locator(".end-row.open").count()) !== 1) throw new Error("opening one should fold the other");
     for (const [l, w, h] of SIZES) await check(l + ", another extra open", w, h);
   }
+  step("Done is the main button, and the icons are drawings (no text characters)");
+  await a.setViewportSize({ width: 390, height: 844 });
+  if (!(await a.locator(".end-actions .tile.primary", { hasText: "Done" }).count())) throw new Error("Done should be the main button");
+  const iconText = await a.$$eval(".end-screen .tile-icon, .end-row-head", (els) => els.map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join("")).filter((x) => /[^\p{L}\p{N}\s]/u.test(x)));
+  if (iconText.length) throw new Error("text characters used as icons: " + iconText.join(" "));
+  if (await a.getByText("Where did you find Simpatico?").count()) throw new Error("the source question belongs on Home now");
+
+  step("View conversation opens this call's conversation (kept or not), Close comes back");
+  await a.getByRole("button", { name: "View conversation" }).click();
+  const sheet = a.getByRole("dialog");
+  await sheet.waitFor({ timeout: 8000 });
+  const lines = await sheet.locator(".talk-turn").count();
+  if (!lines) throw new Error("the conversation should show this call's lines");
+  console.log(`  conversation open: ${lines} lines`);
+  await a.screenshot({ path: out("end-4-conversation.png") });
+  await sheet.getByRole("button", { name: "Close" }).first().click();
+  await sheet.waitFor({ state: "detached", timeout: 3000 });
+
+  step("Done goes home");
+  await a.getByRole("link", { name: "Done" }).click();
+  await a.waitForURL((u) => new URL(u).pathname === "/", { timeout: 8000 });
   console.log("\nEND SCREEN E2E PASSED");
 } catch (e) {
   console.log("\nEND SCREEN E2E FAILED:", e.message);

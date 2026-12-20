@@ -172,15 +172,22 @@ try {
   await a.screenshot({ path: OUT + "4-host-call.png" });
   console.log("  B captions:", await b.$$eval(".cap", (els) => els.map((e) => `[${e.className}] ${e.textContent}`)));
 
-  step("The Text button opens the transcript; caption settings sit behind their own button");
+  step("The Chat button opens the chat; caption settings are in More, Captions (and behind the captions pill)");
   await b.locator(".controls").getByRole("button", { name: "Sohbeti aç" }).click();
   await b.getByRole("heading", { name: "Sohbet" }).waitFor();
-  if (await b.getByRole("radiogroup", { name: "Altyazı boyutu" }).count()) throw new Error("caption settings should start hidden");
-  await b.getByRole("button", { name: "Altyazı ayarları" }).click();
+  if (await b.getByRole("radiogroup", { name: "Altyazı boyutu" }).count()) throw new Error("caption settings should not be in the chat");
+  await b.getByRole("button", { name: "Kapat", exact: true }).click();
+  await b.evaluate(() => document.querySelector(".call")?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })));
+  await b.getByRole("button", { name: "Diğer seçenekler" }).click();
+  await b.getByRole("menuitem", { name: /Altyazılar/ }).click();
   await b.getByRole("radiogroup", { name: "Altyazı boyutu" }).waitFor();
+  for (const name of ["Küçük", "Orta", "Büyük", "Çok büyük"]) await b.getByRole("radio", { name, exact: true }).waitFor({ timeout: 2000 });
+  await b.getByRole("radio", { name: "Sakin", exact: true }).waitFor({ timeout: 2000 });
+  if (!(await b.getByRole("switch").count())) throw new Error("the caption background should be a switch");
+  await b.keyboard.press("Escape");
+  await b.getByRole("radiogroup", { name: "Altyazı boyutu" }).waitFor({ state: "detached", timeout: 3000 });
 
   step("Type to talk: A types a message, B gets it as a caption in Turkish");
-  await b.getByRole("button", { name: "Kapat", exact: true }).click().catch(() => {});
   await a.locator(".controls").getByRole("button", { name: "Open chat" }).click();
   await a.getByPlaceholder("Type a message…").fill("my flat is number 12");
   await a.getByRole("button", { name: "Send", exact: true }).click();
@@ -200,15 +207,24 @@ try {
   await a.waitForFunction((n) => [...document.querySelectorAll(".tline.me p")].some((e) => e.textContent.length >= n), 990, { timeout: 15000 });
   await b.waitForFunction(() => [...document.querySelectorAll(".cap")].some((e) => e.textContent.includes("walk past the bakery")), null, { timeout: 15000 });
   await a.getByRole("button", { name: "Close", exact: true }).click();
+  await b.evaluate(() => document.querySelector(".call")?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })));
   await b.locator(".controls").getByRole("button", { name: "Sohbeti aç" }).click();
-  await b.getByRole("button", { name: "Altyazı ayarları" }).click();
-  await b.getByRole("radiogroup", { name: "Altyazı boyutu" }).waitFor();
+  await b.getByRole("heading", { name: "Sohbet" }).waitFor();
 
-  step("B reports a translation as not right: that one line is saved, nothing else");
+  step("B reports a translation as not right: asked first, then that one line is saved, nothing else");
   const { readFileSync, existsSync, statSync } = await import("node:fs");
   const reportsFile = new URL("../data/reports.jsonl", import.meta.url);
   const before = existsSync(reportsFile) ? statSync(reportsFile).size : 0;
   await b.getByRole("button", { name: "Yanlış mı?" }).first().click();
+  await b.getByText("Çevirileri iyileştirmeye yardım etmek için bu cümle gönderilsin mi?").waitFor();
+  await b.waitForTimeout(300);
+  if ((existsSync(reportsFile) ? statSync(reportsFile).size : 0) !== before) throw new Error("nothing may be sent before the person says Send");
+  // Cancel first: still nothing sent.
+  await b.locator(".line-ask").getByRole("button", { name: "İptal" }).click();
+  await b.waitForTimeout(300);
+  if ((existsSync(reportsFile) ? statSync(reportsFile).size : 0) !== before) throw new Error("Cancel must not send anything");
+  await b.getByRole("button", { name: "Yanlış mı?" }).first().click();
+  await b.locator(".line-ask").getByRole("button", { name: "Gönder" }).click();
   await b.getByText("Teşekkürler, gönderildi").first().waitFor();
   await b.waitForTimeout(500);
   const added = existsSync(reportsFile) ? readFileSync(reportsFile).subarray(before).toString("utf8").trim().split("\n").filter(Boolean) : [];
@@ -263,15 +279,13 @@ try {
   console.log("  host:", la.join(" | "), "\n  guest:", lb.join(" | "));
   if (la.length < 5 || Math.abs(la.length - lb.length) > 1) throw new Error("host and guest controls differ"); // Flip only shows with 2 cameras
 
-  step("Self view: tap for bigger, tap again for a 50/50 split, tap again back to small");
+  step("Self view: tap for bigger, tap again back to small (no split screen)");
   await a.locator(".self").click();
   await a.locator(".self.big").waitFor({ timeout: 3000 });
-  await a.locator(".self").click();
-  await a.locator(".call.split .self.split").waitFor({ timeout: 3000 });
-  await a.screenshot({ path: OUT + "10-host-split.png" });
+  await a.screenshot({ path: OUT + "10-host-self-big.png" });
   await a.locator(".self").click();
   await a.locator(".self.small").waitFor({ timeout: 3000 });
-  if (await a.locator(".call.split").count()) throw new Error("split should be off again");
+  if (await a.locator(".split").count()) throw new Error("there is no split screen any more");
 
   step("B switches to another app with the mic still live: A is told it's voice only; it clears when B comes back");
   const setVisible = (p, visible) => p.evaluate((v) => {

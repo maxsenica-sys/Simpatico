@@ -230,7 +230,7 @@ try {
   await p.getByRole("radio", { name: "Steady" }).click();
   await sub(p, "captions").locator(".me-saved-now.on").getByText("Saved").waitFor();
   if (!(await p.evaluate(() => JSON.parse(localStorage.getItem("talk.captions.v1") ?? "{}").style === "steady"))) fail("Steady should be saved");
-  await p.getByRole("switch", { name: "Voice focus" }).uncheck();
+  await p.getByRole("switch", { name: "Caption only my voice" }).uncheck();
   await p.getByRole("switch", { name: "Caption background" }).check();
   if (await p.locator(".me-keys").isVisible()) fail("the keyboard line is only for phones with a keyboard");
   await sub(p, "captions").getByRole("button", { name: "Back: Me" }).click();

@@ -11,7 +11,7 @@ process.env.TRIAL_DAYS = "0";
 process.env.FREE_MINUTES = "20";
 const { verifyAppleJws } = await import("../server/storekit");
 const { acceptNotification, acceptTransactions, checkTransaction } = await import("../server/plans");
-const { allowance, mayStart, resetUsageForTests, unlock, useSeconds } = await import("../server/usage");
+const { allowance, makeCode, mayStart, resetUsageForTests, unlock, useSeconds } = await import("../server/usage");
 
 const ok = (c: unknown, m: string) => {
   if (!c) {
@@ -172,7 +172,11 @@ ok(allowance(C, now).minutesLeft === 0, "refunded extra hours are taken back");
 const D = "test-device-plans-00004";
 unlock(D, "owner-code-123", now);
 a = allowance(D, now);
-ok(a.plan === "max" && a.planFromCode && a.unlimited && a.keep, "a phone with a code counts as Max (and stays unlimited)");
+ok(a.plan === "max" && a.planFromCode && a.unlimited && a.keep, "the owner's phone counts as Max (and stays unlimited)");
+const F = "test-device-plans-00005";
+ok(unlock(F, makeCode(D, "max", 1)!, now) === "max", "a Max code works");
+a = allowance(F, now);
+ok(a.plan === "max" && a.planFromCode && !a.unlimited && a.keep && a.monthMinutes === 1800, "a Max code: Max with keeping, 30 hours a month, not unlimited");
 process.env.PAID_PLANS = "owner";
 ok(allowance(D, now).plans && !allowance(C, now).plans && allowance(C, now).keep, "PAID_PLANS=owner: plans only on the owner's phones, everyone else as before");
 delete process.env.PAID_PLANS;

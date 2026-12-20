@@ -1,5 +1,6 @@
 "use client";
 import { shareOrigin } from "@/shared/site";
+import { isNativeApp } from "./env";
 
 /**
  * Free minutes (see server/usage.ts): this phone's id, how much is left, and the owner's code.
@@ -37,24 +38,30 @@ export type Allowance = {
   monthMinutes?: number;
   extraMinutes?: number;
 };
-export type CodeKind = "unlimited" | "month" | "minutes60";
+export type CodeKind = "max" | "unlimited" | "month" | "minutes60";
 
 /**
  * Set while paid plans are on and this phone has neither Plus nor Max: new conversations aren't
- * kept (lib/saved.ts keepsTalks). Remembered from the server's last answer, so it holds offline.
- * Never set while plans are off.
+ * kept (lib/saved.ts keepsTalks). Only in the iPhone app, where a plan can be bought (its StoreKit
+ * bridge, lib/plans.ts); on the web and Android keeping works as before. Remembered from the
+ * server's last answer, so it holds offline. Never set while plans are off.
  */
 const KEEP_LOCKED = "talk.keep.locked";
+function canBuy(): boolean {
+  if (typeof window === "undefined" || !isNativeApp()) return false;
+  const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { SimpaticoStore?: unknown } } }).Capacitor;
+  return !!cap?.isNativePlatform?.() && !!cap.Plugins?.SimpaticoStore;
+}
 export function keepLocked(): boolean {
   try {
-    return localStorage.getItem(KEEP_LOCKED) === "1";
+    return localStorage.getItem(KEEP_LOCKED) === "1" && canBuy();
   } catch {
     return false;
   }
 }
 function noteKeep(a: Allowance) {
   try {
-    if (a.keep === false) localStorage.setItem(KEEP_LOCKED, "1");
+    if (a.keep === false && canBuy()) localStorage.setItem(KEEP_LOCKED, "1");
     else localStorage.removeItem(KEEP_LOCKED);
   } catch {}
 }
@@ -77,7 +84,7 @@ export async function getAllowance(): Promise<Allowance | null> {
   }
 }
 
-/** A code on this phone: what it gave ("owner", "unlimited", "month", "minutes60"), or null. */
+/** A code on this phone: what it gave ("owner", "max", "unlimited", "month", "minutes60"), or null. */
 export async function useCode(code: string): Promise<"owner" | CodeKind | null> {
   const id = deviceId();
   if (!id || !code.trim()) return null;

@@ -5,24 +5,25 @@ import { useT } from "@/lib/i18n";
 import { getAllowance, noteAllowance, resetDay, type Allowance } from "@/lib/usage";
 import { buy, loadProducts, manageSubscription, restore, storeBridge, type StoreProduct } from "@/lib/plans";
 import { PLAN_MINUTES, TOP_UP, TOP_UP_MINUTES, type PaidPlan } from "@/shared/plans";
-import { CodesButton, allowanceLine, durationText, monthLeft, planName } from "../FreeMinutes";
+import { CodesButton, allowanceLine, codeLine, durationText, planName } from "../FreeMinutes";
 import "../plans.css";
 
 type T = ReturnType<typeof useT>;
 type Period = "month" | "year";
 const productId = (plan: PaidPlan, period: Period) => `app.simpatico.${plan}.${period === "month" ? "monthly" : "yearly"}`;
 
-/** "1 week", "7 days": a trial's length in the app's language. */
+/** "7 days", "1 month": a trial's length in the app's language (weeks said in days). */
 function periodText(t: T, p: NonNullable<StoreProduct["intro"]>): string {
-  const n = p.period.value * p.count;
+  const week = p.period.unit === "week";
+  const n = p.period.value * p.count * (week ? 7 : 1);
   try {
-    return new Intl.NumberFormat(`${document.documentElement.lang || "en"}-u-nu-latn`, { style: "unit", unit: p.period.unit, unitDisplay: "long" }).format(n);
+    return new Intl.NumberFormat(`${document.documentElement.lang || "en"}-u-nu-latn`, { style: "unit", unit: week ? "day" : p.period.unit, unitDisplay: "long" }).format(n);
   } catch {
-    return t("freeChipDays", { n: String(p.period.unit === "week" ? n * 7 : n) });
+    return t("freeChipDays", { n: String(n) });
   }
 }
 
-/** "US$6.99 a month", "US$59.99 a year". */
+/** "US$2.99 a month", "US$26.99 a year". */
 const priceText = (t: T, p: StoreProduct) => t(p.period?.unit === "year" ? "planPriceYear" : "planPriceMonth", { price: p.price });
 
 /**
@@ -65,6 +66,7 @@ export function PlansPage() {
     return (
       <div className="plans">
         <p className="plan-now-line">{allowanceLine(t, a)}</p>
+        {codeLine(t, a) && <p className="plan-now-sub">{codeLine(t, a)}</p>}
         <CodesButton a={a} refresh={refresh} />
       </div>
     );
@@ -105,7 +107,8 @@ export function PlansPage() {
   const card = (plan: "free" | PaidPlan) => {
     const id = plan === "free" ? "" : productId(plan, period);
     const p = plan === "free" ? null : products?.[id];
-    const current = plan === "free" ? a.plan === "free" && !store : store?.product === id;
+    // Max from a code with no end date counts as this phone's Max (a month's code can still subscribe).
+    const current = plan === "free" ? a.plan === "free" && !store : store ? store.product === id : plan === "max" && !!a.planFromCode && !a.unlimited && !a.until;
     const minutes = plan === "free" ? a.freeMinutes : PLAN_MINUTES[plan];
     const trial = p?.intro?.free && p.introEligible && !store ? p.intro : null;
     return (
@@ -116,10 +119,13 @@ export function PlansPage() {
         </div>
         <ul className="plan-gives">
           <li>{t("planPerMonth", { amount: durationText(t, minutes, true) })}</li>
-          {plan !== "free" && <li>{t("planKeep")}</li>}
+          {/* Keeping is part of a plan only in the iPhone app (lib/usage.ts keepLocked). */}
+          {plan !== "free" && native && <li>{t("planKeep")}</li>}
         </ul>
         {p && <p className="plan-price">{priceText(t, p)}</p>}
+        {/* What happens after the trial, and that it renews (Apple's rule 3.1.2), beside the button. */}
         {trial && p && <p className="plan-trial">{t("planTrialLine", { period: periodText(t, trial), price: priceText(t, p) })}</p>}
+        {p && !current && <p className="plan-renew">{t(trial ? "planTrialRenews" : "planAutoRenew")}</p>}
         {p && !current && (
           <button className="btn primary plan-buy" disabled={!!busy} aria-busy={busy === id} onClick={() => void onBuy(id)}>
             {busy === id ? t("planWorking") : trial ? t("planStartTrial") : store ? t("planSwitch") : t("planSubscribe")}
@@ -142,6 +148,7 @@ export function PlansPage() {
         ) : (
           !a.unlimited && <p className="plan-now-sub">{t("planResets", { date: resetDay(a.resetAt) })}</p>
         )}
+        {codeLine(t, a) && <p className="plan-now-sub">{codeLine(t, a)}</p>}
         {a.planFromCode && store && <p className="plan-now-sub">{t("planAlsoBought", { plan: planName(t, store.plan) })}</p>}
         {store && native && (
           <button className="btn small" onClick={() => void manageSubscription()}>

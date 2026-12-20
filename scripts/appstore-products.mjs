@@ -28,12 +28,12 @@ const REVIEW_NOTE =
   "Simpatico gives live translated captions on calls. Plans add hours of captions a month for the person who starts a conversation, and keep conversations on the phone. Buy from Me > Plan and codes in the app.";
 /** Product ID, name, period, rank in the group (1 is the highest), prices, trial, English text. */
 const SUBSCRIPTIONS = [
-  { id: "app.simpatico.max.yearly", name: "Max yearly", period: "ONE_YEAR", level: 1, usd: "109.99", aud: "159.99", trial: false, title: "Max", text: "30 hours of conversation a month, kept on your phone" },
-  { id: "app.simpatico.max.monthly", name: "Max monthly", period: "ONE_MONTH", level: 2, usd: "12.99", aud: "17.99", trial: false, title: "Max", text: "30 hours of conversation a month, kept on your phone" },
-  { id: "app.simpatico.plus.yearly", name: "Plus yearly", period: "ONE_YEAR", level: 3, usd: "59.99", aud: "89.99", trial: true, title: "Plus", text: "10 hours of conversation a month, kept on your phone" },
-  { id: "app.simpatico.plus.monthly", name: "Plus monthly", period: "ONE_MONTH", level: 4, usd: "6.99", aud: "9.99", trial: true, title: "Plus", text: "10 hours of conversation a month, kept on your phone" },
+  { id: "app.simpatico.max.yearly", name: "Max yearly", period: "ONE_YEAR", level: 1, usd: "69.99", aud: "114.99", trial: false, title: "Max", text: "30 hours of conversation a month, kept on your phone" },
+  { id: "app.simpatico.max.monthly", name: "Max monthly", period: "ONE_MONTH", level: 2, usd: "7.99", aud: "12.99", trial: false, title: "Max", text: "30 hours of conversation a month, kept on your phone" },
+  { id: "app.simpatico.plus.yearly", name: "Plus yearly", period: "ONE_YEAR", level: 3, usd: "26.99", aud: "44.99", trial: true, title: "Plus", text: "10 hours of conversation a month, kept on your phone" },
+  { id: "app.simpatico.plus.monthly", name: "Plus monthly", period: "ONE_MONTH", level: 4, usd: "2.99", aud: "4.99", trial: true, title: "Plus", text: "10 hours of conversation a month, kept on your phone" },
 ];
-const TOP_UP = { id: "app.simpatico.topup.5h", name: "5 extra hours", usd: "3.99", aud: "5.99", title: "5 extra hours", text: "5 more hours of conversation, kept until used" };
+const TOP_UP = { id: "app.simpatico.topup.5h", name: "5 extra hours", usd: "1.99", aud: "2.99", title: "5 extra hours", text: "5 more hours of conversation, kept until used" };
 
 function token() {
   const key = createPrivateKey(pem);
@@ -111,12 +111,15 @@ if (group) {
 }
 const have = group ? await all(`/v1/subscriptionGroups/${group.id}/subscriptions?limit=200`) : [];
 
-/** The price point for a price in one country (e.g. "6.99" in USA). */
+/** The price point for a price in one country (e.g. "2.99" in USA). */
 async function pricePoint(kind, id, territory, price) {
   const path = kind === "subscription" ? `/v1/subscriptions/${id}/pricePoints?filter[territory]=${territory}&limit=8000` : `/v2/inAppPurchases/${id}/pricePoints?filter[territory]=${territory}&limit=8000`;
   const points = await all(path);
-  const p = points.find((x) => Number(x.attributes.customerPrice) === Number(price));
-  if (!p) throw new Error(`no ${territory} price point of ${price} for ${id}`);
+  if (!points.length) throw new Error(`no ${territory} price points for ${id}`);
+  // The exact price if Apple has it, else the nearest one (and say so).
+  const gap = (x) => Math.abs(Number(x.attributes.customerPrice) - Number(price));
+  const p = points.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+  if (gap(p) > 0.001) console.log(`  NOTE: no ${territory} price point of ${price} for ${id}; using ${p.attributes.customerPrice}`);
   return p;
 }
 

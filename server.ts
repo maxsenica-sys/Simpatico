@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { allowance, isOwner, listCodes, makeCode, unlock, validDevice } from "./server/usage";
+import { CODE_KINDS, allowance, isOwner, listCodes, makeCode, unlock, validDevice } from "./server/usage";
 import { storeRoute } from "./server/plans";
 import { parse } from "node:url";
 import next from "next";
@@ -654,7 +654,7 @@ async function makeCodeRoute(req: import("node:http").IncomingMessage, res: impo
   try {
     b = JSON.parse(body || "{}");
   } catch {}
-  const kind = b.kind === "unlimited" || b.kind === "month" || b.kind === "minutes60" ? b.kind : null;
+  const kind = CODE_KINDS.find((k) => k === b.kind) ?? null;
   if (!validDevice(b.device) || !kind) return json(res, 400, { error: "bad-request" });
   const code = makeCode(b.device, kind, typeof b.uses === "number" ? b.uses : 1);
   return code ? json(res, 201, { code }) : json(res, 403, { error: "not-owner" });

@@ -27,6 +27,7 @@
 .plan-price { margin: 0; font-weight: 700; }
 .plan-trial { margin: 0; font-size: var(--me-fs-s, 14px); line-height: 1.4; }
 .plan-note { margin: 0; font-size: var(--me-fs-s, 14px); line-height: 1.45; color: var(--muted); }
+.plan-renew { margin: 0; font-size: var(--me-fs-xs, 12px); line-height: 1.45; color: var(--muted); }
 .plan-buy { align-self: stretch; margin-top: 4px; }
 .plan-extra { gap: 8px; }
 

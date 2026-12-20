@@ -149,8 +149,14 @@ export default function Privacy() {
         <h3>Free minutes</h3>
         <p>
           To give each phone its free trial and free minutes, your phone makes up a random ID for itself (it says nothing about you) and sends it when you start a
-          conversation. Our server keeps, for that ID only: when it was first used, the minutes used this month, and whether it has unlimited use. Nothing about who
+          conversation. Our server keeps, for that ID only: when it was first used, the minutes used this month, and any plan or extra minutes from a code. Nothing about who
           you are or what was said. The people you call use no minutes, and nothing is kept about them for this.
+        </p>
+        <h3>Purchases</h3>
+        <p>
+          If you buy a plan or extra hours in the iPhone app, Apple handles the payment and we never see your payment details or your Apple ID. Against the same random
+          ID, our server keeps the plan, when it ends or renews, Apple&rsquo;s transaction ID for each purchase, and a random purchase ID the app makes so Apple&rsquo;s
+          renewal notices reach the right phone. Nothing else about you is stored for this.
         </p>
         <h3>Technical logs</h3>
         <p>

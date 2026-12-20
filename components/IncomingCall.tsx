@@ -45,7 +45,7 @@ export function IncomingCall() {
   const t = useT();
   useEffect(() => {
     setPushActs({ busy: t("incomingDecline"), soon: t("incomingSoon"), accept: t("incomingAccept") });
-    installPhoneCalls(); // Phone app calls (lib/phoneCalls.ts): does nothing unless the owner turned it on.
+    installPhoneCalls(); // Phone app calls (lib/phoneCalls.ts): does nothing outside the iPhone app.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // Calls in the iPhone app run in the app itself (lib/nativeCall.ts): tell it who this is, and

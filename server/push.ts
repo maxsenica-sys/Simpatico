@@ -26,7 +26,7 @@ import { dataFile } from "./store";
  * service has no end-to-end encryption for an ordinary notification, so the short message
  * travels encrypted to the service, which can read it while delivering it (the privacy page says so).
  *
- * "Phone app calls" (an experiment, the owner's phone only, off unless turned on there): the app
+ * "Phone app calls" (every iPhone app, on by default, off if the person turns it off): the app
  * also registers a VoIP push token, kept as "voip:<token>" beside that phone's "apns:" entry. A
  * call ringing for that phone then goes as a VoIP push (the app shows the phone's own full-screen
  * call screen and the call lands in the Phone app's Recents) instead of the ringing notification,
@@ -39,7 +39,7 @@ type Follow = { seat: string; own: boolean };
 type Sub = {
   /**
    * The Web Push address, or "apns:<device token>" for the iPhone app, or "voip:<token>" for the
-   * iPhone app's call screen (the owner's "Phone app calls" experiment, see below).
+   * iPhone app's call screen ("Phone app calls", see below).
    */
   endpoint: string;
   /** Web Push only. */
@@ -329,7 +329,7 @@ export async function pushVoip(req: IncomingMessage, res: ServerResponse) {
   return json(res, 200, { ok: true, on: true, linked: all.has(of) });
 }
 
-/** The VoIP entry that rings for this "apns:" entry, if the owner turned that on for it. */
+/** The VoIP entry that rings for this "apns:" entry, if "Phone app calls" is on for that phone. */
 function voipFor(endpoint: string): Sub | null {
   for (const s of load().values()) if (s.voip && s.of === endpoint) return s;
   return null;

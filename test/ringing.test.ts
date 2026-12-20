@@ -1,7 +1,8 @@
 // Ringing, from the caller's side (server/calling.ts) and "Test my ringing" (server/ringtest.ts):
 // "Calling…" until a phone's delivery receipt (or the other person's open app) says it is really
 // ringing; "didn't ring" only when no phone could be rung full screen, saying what went instead;
-// dead VoIP tokens forgotten; the test ring and how it went. The push service is a local stand-in.
+// dead VoIP tokens forgotten; the test ring, how it went, and how often a phone may ask for one.
+// The push service is a local stand-in.
 // Run: npx tsx test/ringing.test.ts
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
@@ -259,6 +260,40 @@ assert.equal(voipRegistration(A_VOIP), null);
 apns.answerWith(() => ({ status: 200 }));
 console.log("✓ test ring: no answer, not shown, and a refused address are each said plainly (and a refused address is forgotten)");
 
+// Anyone's iPhone may test (no owner check), but each phone only a few times in a while: counted
+// by its device id and by its VoIP token, and only tests that really ring. Waiting it out works.
+voipTestTimesForTests(10, 400, { n: 2, ms: 1_500 });
+const L_APNS = "f1".repeat(32), L_VOIP = "f2".repeat(32), L_VOIP2 = "f3".repeat(32), L_UNLINKED = "f4".repeat(32);
+const OTHER_DEVICE = "device-0000000002";
+assert.equal((await post(pushSubscribe, { apns: L_APNS, rooms: follow("rooml00001"), text: EN })).status, 200);
+assert.equal((await post(pushVoip, { device: DEVICE, apns: L_APNS, token: L_VOIP, on: true })).body.linked, true);
+assert.equal((await post(pushVoip, { device: DEVICE, apns: "f5".repeat(32), token: L_UNLINKED, on: true })).body.linked, false);
+const ringOnce = async (device: string, token: string) => {
+  const r = await post(voipTestRoute, { device, token });
+  if (r.status !== 200) return r;
+  const tid = String(r.body.id);
+  await until(() => (get((res) => voipTestState(tid, res)).body.state as string) !== "waiting");
+  // Answered, so the next tap starts a new test rather than following this one.
+  const sent = apns.got.at(-1)!;
+  await post(ringDeliveredRoute, { token: String(sent.body.token), voip: token, shown: true });
+  return r;
+};
+apns.got.length = 0;
+for (let i = 0; i < 4; i++) assert.equal((await post(voipTestRoute, { device: DEVICE, token: L_UNLINKED })).body.reason, "notifications", "a test that can't ring isn't counted");
+assert.equal((await ringOnce(DEVICE, L_VOIP)).status, 200);
+assert.equal((await ringOnce(DEVICE, L_VOIP)).status, 200);
+const third = await post(voipTestRoute, { device: DEVICE, token: L_VOIP });
+assert.deepEqual([third.status, third.body.reason], [429, "limit"], "a third test ring in a short while is refused");
+assert.equal(apns.got.length, 2, "and nothing is sent for it");
+// The same token from another device id, or the same device id with another token: still refused.
+assert.equal((await post(voipTestRoute, { device: OTHER_DEVICE, token: L_VOIP })).status, 429);
+assert.equal((await post(pushVoip, { device: DEVICE, apns: L_APNS, token: L_VOIP2, on: true })).body.linked, true);
+assert.equal((await post(voipTestRoute, { device: DEVICE, token: L_VOIP2 })).status, 429);
+await new Promise((r) => setTimeout(r, 1_600));
+assert.equal((await ringOnce(DEVICE, L_VOIP2)).status, 200, "allowed again after a while");
+voipTestTimesForTests(50, 400);
+console.log("✓ test ring: any iPhone may test, a few times in a while per phone (device id and token), only real rings counted");
+
 // Rate limited like the other routes.
 let last = 0;
 for (let i = 0; i < 22; i++) last = (await post(ringDeliveredRoute, { token: "unknown-token-1234", voip: A_VOIP, shown: true }, "10.9.9.9")).status;
@@ -267,7 +302,7 @@ console.log("✓ receipts are rate limited");
 
 const diag = existsSync(join(DIR, "diag.jsonl")) ? readFileSync(join(DIR, "diag.jsonl"), "utf8") : "";
 assert.ok(diag.includes("ring_delivered") && diag.includes("voip_test"), "what happened is logged");
-assert.ok(![A_VOIP, A_APNS, B_APNS, C_VOIP, C_APNS, token, token3, token4, id, String(push.body.token)].some((x) => diag.toLowerCase().includes(x.toLowerCase())), "tokens are never logged");
+assert.ok(![A_VOIP, A_APNS, B_APNS, C_VOIP, C_APNS, L_APNS, L_VOIP, L_VOIP2, OTHER_DEVICE, token, token3, token4, id, String(push.body.token)].some((x) => diag.toLowerCase().includes(x.toLowerCase())), "tokens are never logged");
 assert.ok(!diag.includes("Simpatico test araması") && !diag.includes("Ezgi"), "nor names");
 console.log("✓ tokens and names are never logged");
 

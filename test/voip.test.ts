@@ -1,4 +1,4 @@
-// "Phone app calls" (the owner's experiment): a ring for a phone with a VoIP token goes as a VoIP
+// "Phone app calls" (the iPhone app): a ring for a phone with a VoIP token goes as a VoIP
 // push (and only that), a second one stops it when the ring ends, and every other phone gets
 // exactly what it got before. Run: npx tsx test/voip.test.ts
 import assert from "node:assert/strict";

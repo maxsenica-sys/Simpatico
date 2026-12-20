@@ -39,7 +39,7 @@ export type NativeNotify = {
 };
 
 /**
- * iPhone app only: "Phone app calls", the owner's experiment (mobile/ios/App/App/PhoneCalls.swift,
+ * iPhone app only: "Phone app calls" (mobile/ios/App/App/PhoneCalls.swift,
  * lib/phoneCalls.ts). Calls are told to the phone's own call system, so they show in the Phone
  * app's Recents and ring full screen. `id` is the call's room code; `handle` the room that calls
  * the person back.

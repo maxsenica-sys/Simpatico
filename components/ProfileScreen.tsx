@@ -9,7 +9,8 @@ import { TabBar } from "./TabBar";
 import { loadBlocked, type Blocked } from "@/lib/blocks";
 import { loadPhoto } from "@/lib/photo";
 import { forgetPush, notifyEnabled, pushPermission, refreshPushPermission, setNotify as setNotifyPush } from "@/lib/push";
-import { detectEnv } from "@/lib/env";
+import { detectEnv, isNativeApp } from "@/lib/env";
+import { phoneCallsStatus } from "@/lib/phoneCalls";
 import { loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
 import { loadLearned, type LearnedStore } from "@/lib/learned";
@@ -25,6 +26,7 @@ import { CaptionsPage } from "./me/CaptionsPage";
 import { WordsPage } from "./me/WordsPage";
 import { DataPage } from "./me/DataPage";
 import { BlockedPage } from "./me/BlockedPage";
+import { CallsPage } from "./me/CallsPage";
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -32,7 +34,7 @@ export function initials(name: string): string {
 }
 
 /** The pages a row of the list opens. Each has its own address (/profile?p=captions), so the phone's Back comes back to the list and a link can open one directly. */
-const PAGES = ["about", "speak", "captions", "words", "saved", "blocked", "data"] as const;
+const PAGES = ["about", "speak", "captions", "words", "calls", "saved", "blocked", "data"] as const;
 type Page = (typeof PAGES)[number];
 const pageInUrl = (): Page | null => {
   const p = new URLSearchParams(location.search).get("p");
@@ -47,7 +49,8 @@ const pageInUrl = (): Page | null => {
  * One screen of grouped rows, each saying where it stands ("English", "Live", "3 words"); a row
  * opens its own page, pushed in over the list with "‹ Me" to go back. Notifications is the one
  * switch right on the list; when the phone or browser stands in its way, a short line under it
- * says so, with the way forward.
+ * says so, with the way forward. In the iPhone app, Incoming calls sits right under it: how a call
+ * to this phone rings (full screen like a phone call, or a notification) and "Test my ringing".
  */
 export function ProfileScreen() {
   const t = useT();
@@ -70,6 +73,8 @@ export function ProfileScreen() {
   const [auto, setAuto] = useState(false);
   const [talks, setTalks] = useState<number | null>(null);
   const [blocked, setBlocked] = useState<Blocked[]>([]);
+  /** "Ring like a phone call" (lib/phoneCalls.ts): null where it can't be offered (a browser, an app without it, mainland China). */
+  const [calls, setCalls] = useState<{ on: boolean } | null>(null);
   /** Where the list was scrolled to when a page was opened, to come back to. */
   const listY = useRef(0);
   const lastPage = useRef<Page | null>(null);
@@ -95,6 +100,14 @@ export function ProfileScreen() {
     const env = detectEnv();
     setIosBrowser(env.ios && !env.standalone && !env.nativeApp);
     recount();
+    // Asked of the phone. Where it can't be offered, a link to its page shows the list instead.
+    void (isNativeApp() ? phoneCallsStatus() : Promise.resolve(null)).then((s) => {
+      setCalls(s);
+      if (!s && pageInUrl() === "calls") {
+        history.replaceState(null, "", "/profile");
+        setPage(null);
+      }
+    });
     if (location.hash === "#move") {
       setPage("data");
       setArriving(true);
@@ -160,6 +173,8 @@ export function ProfileScreen() {
     saveProfile(next);
     flashSaved();
   };
+  /** Notifications on and allowed: calls can ring this phone (they ring through them). */
+  const notifyOk = notify && perm === "granted";
   const turnOnNotify = () => void setNotifyPush(true, t("waitingPush", { name: "{name}" })).then(() => setPerm(pushPermission()));
 
   // What stands in the way of notifications, if anything, in a few words under the switch.
@@ -179,6 +194,7 @@ export function ProfileScreen() {
     speak: t("iSpeak"),
     captions: t("captionsTitle"),
     words: t("meGroupWords"),
+    calls: t("callsTitle"),
     saved: t("savedTalks"),
     blocked: t("blockedTitle"),
     data: t("meGroupData"),
@@ -232,6 +248,18 @@ export function ProfileScreen() {
         );
       case "words":
         return <WordsPage p={p} update={update} learned={learned} onLearned={setLearned} />;
+      case "calls":
+        // Known in a moment (the phone is asked); nothing until then.
+        return calls ? (
+          <CallsPage
+            on={calls.on}
+            notifyOk={notifyOk}
+            onChange={(on) => {
+              setCalls({ on });
+              flashSaved();
+            }}
+          />
+        ) : null;
       case "saved":
         return <SavedTalks />;
       case "blocked":
@@ -365,6 +393,10 @@ export function ProfileScreen() {
                 }}
               />
             </div>
+            {/* The iPhone app only: how a call to this phone rings, and "Test my ringing". */}
+            {calls && (
+              <NavRow icon="call" tint="mint" label={t("callsTitle")} value={notifyOk ? t(calls.on ? "callsFullScreen" : "callsBanner") : ""} opt page="calls" onOpen={() => open("calls")} />
+            )}
             <label className="me-row" htmlFor="me-active">
               <Tile name="person" tint="mint" />
               <span className="me-lbl">

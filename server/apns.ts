@@ -20,7 +20,7 @@ const TEAM_ID = process.env.APNS_TEAM_ID ?? "P5C9YZ5CFB";
 /** The app's bundle id (mobile/capacitor.config.ts). */
 const TOPIC = process.env.APNS_TOPIC ?? "app.simpatico";
 /**
- * "Phone app calls" (the owner's experiment, see server/push.ts): a call ringing full screen is a
+ * "Phone app calls" (the iPhone app, see server/push.ts): a call ringing full screen is a
  * VoIP push, sent to the bundle id with ".voip" on the end. The same key signs it.
  */
 const VOIP_TOPIC = `${TOPIC}.voip`;

@@ -26,6 +26,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // "Phone app calls" (PhoneCalls.swift): an experiment, off unless the owner turned it on.
         // On, it must be ready before launch ends: a VoIP push for a call may be what started the app.
         PhoneCalls.shared.start()
+        // Paid plans (Plans.swift): StoreKit's purchases and renewals are listened for from the start.
+        PlanStore.shared.start()
         return true
     }
 
@@ -83,6 +85,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SimpaticoCallsPlugin())
         bridge?.registerPluginInstance(SimpaticoHapticsPlugin())
         bridge?.registerPluginInstance(SimpaticoRTCPlugin())
+        bridge?.registerPluginInstance(SimpaticoStorePlugin())
         // Capacitor would otherwise answer notifications itself (and do nothing with them). It is
         // told not to in capacitor.config.ts (ios.handleApplicationNotifications); this makes sure.
         UNUserNotificationCenter.current().delegate = UIApplication.shared.delegate as? UNUserNotificationCenterDelegate

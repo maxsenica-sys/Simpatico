@@ -228,7 +228,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
  *                   it, the TestFlight app.
  * Unset (or not a number) means nothing is shown.
  */
-export function appUpdateInfo(env: NodeJS.ProcessEnv = process.env): { min: number | null; soft: number | null; store: string } {
+export function appUpdateInfo(env: Record<string, string | undefined> = process.env): { min: number | null; soft: number | null; store: string } {
   const build = (v: string | undefined) => (v && /^\d{1,9}$/.test(v.trim()) ? Number(v.trim()) : null);
   const id = env.APP_STORE_ID?.trim();
   return { min: build(env.MIN_APP_BUILD), soft: build(env.SOFT_APP_BUILD), store: id && /^\d{5,15}$/.test(id) ? `https://apps.apple.com/app/id${id}` : "itms-beta://" };

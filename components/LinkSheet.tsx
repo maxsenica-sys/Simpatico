@@ -77,7 +77,7 @@ export function LinkSheet({ url, onClose, start = "code" }: { url: string; onClo
 
   return (
     <div className="bsheet-backdrop" onClick={onClose}>
-      <div className="bsheet" role="dialog" aria-modal="true" aria-label={t("myLinkTitle")} onClick={(e) => e.stopPropagation()}>
+      <div className="bsheet link-sheet" role="dialog" aria-modal="true" aria-label={t("myLinkTitle")} onClick={(e) => e.stopPropagation()}>
         <div className="bsheet-handle" aria-hidden="true" />
         <button ref={closeBtn} className="round-btn bsheet-close" aria-label={t("close")} onClick={onClose}>
           ×

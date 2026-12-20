@@ -15,8 +15,15 @@ type T = ReturnType<typeof useT>;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace(/[:T]/g, "-");
 
 const kindName = (t: T, k: SavedTalk["kind"]) => t(k === "inperson" ? "talkInPerson" : k === "group" ? "talkGroup" : "talkCall");
-/** Who it was with; a conversation with no names (In person) is called by its kind. */
-const titleOf = (t: T, x: SavedTalk) => (x.with.length ? x.with.join(", ") : kindName(t, x.kind));
+/**
+ * Who it was with; a conversation with no names is called by its kind, and In person also by the
+ * other person's language ("In person · Español"), so a list of them tells one from another.
+ */
+export const titleOf = (t: T, x: SavedTalk) => {
+  if (x.with.length) return x.with.join(", ");
+  const theirs = x.kind === "inperson" && x.langs[1] ? langInfo(x.langs[1]).native : "";
+  return theirs ? `${kindName(t, x.kind)} · ${theirs}` : kindName(t, x.kind);
+};
 const lengthOf = (t: T, x: SavedTalk) => {
   const mins = Math.round((x.endedAt - x.startedAt) / 60000);
   return mins < 1 ? t("underMinute") : t("minutesShort", { n: String(mins) });
@@ -96,7 +103,12 @@ export function SavedTalks() {
   const noClickUntil = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  const refresh = () => Promise.all([listTalks(), listDrafts()]).then(([kept, drafts]) => setTalks([...kept, ...drafts].sort((a, b) => b.startedAt - a.startedAt)));
+  const refresh = () =>
+    Promise.all([listTalks(), listDrafts()]).then(([kept, drafts]) => {
+      const list = [...kept, ...drafts].sort((a, b) => b.startedAt - a.startedAt);
+      setTalks(list);
+      return list;
+    });
   /** The Undo offer is over (its time ran out, another row was deleted, the page is being left): really delete. */
   const settle = () => {
     if (goneTimer.current) clearTimeout(goneTimer.current);
@@ -110,7 +122,18 @@ export function SavedTalks() {
     setKeep(keepsTalks());
     setNative(isNativeApp());
     // A page closed with Undo still showing never got to delete: do it now, before listing.
-    void finishDeletes().then(refresh);
+    // Opened from the home screen's "View" (?talk=<id>): that conversation opens straight away.
+    void finishDeletes()
+      .then(refresh)
+      .then((list) => {
+        const want = new URLSearchParams(location.search).get("talk");
+        if (!want) return;
+        const u = new URL(location.href);
+        u.searchParams.delete("talk");
+        history.replaceState(history.state, "", u.pathname + u.search);
+        const found = list.find((x) => x.id === want);
+        if (found) setOpen(found);
+      });
     // Leaving (another page, the app put away, the tab closed) ends the Undo offer: nothing is
     // left half deleted. If the phone gives no time for it, the line above finishes it next time.
     const onHide = () => document.visibilityState === "hidden" && settle();

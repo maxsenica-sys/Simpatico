@@ -151,7 +151,7 @@ try {
     }),
   );
   console.log("  rows:", rows.join(" | "));
-  const want = ["Sam CarterName, photo, about you", "I speakEnglish", "CaptionsLive", "Names, words and topics3 words", "Notifications", "Show when I'm activeOthers see \"Active 5 min ago\". Off hides it both ways.", "Saved conversations3", "Blocked people1", "Plan and codesFree · 300 min", "Your dataMove or clear"];
+  const want = ["Sam CarterName, photo, about you", "I speakEnglish", "CaptionsLive", "Names, words and topics3 words", "Notifications", "Show when I'm activeOthers see when you were last here, like \"Active 5 min ago\". If you turn this off, you won't see theirs either.", "Saved conversations3", "Blocked people1", "Plan and codesFree · 300 min", "Your dataMove or clear"];
   if (rows.join("|") !== want.join("|")) fail("the rows should be: " + want.join(" | "));
   await p.getByRole("link", { name: "Privacy" }).waitFor();
   await p.getByRole("link", { name: "Terms" }).waitFor();
@@ -214,14 +214,20 @@ try {
   await sub(p, "data").waitFor({ timeout: 8000 });
   await p.getByRole("button", { name: "Paste my data" }).waitFor();
   if (await p.getByRole("button", { name: "Copy everything" }).count()) fail("arriving, only pasting should show");
-  if (await p.getByRole("button", { name: "Clear my profile" }).count()) fail("arriving, Clear my profile should not show");
+  if (await p.getByRole("button", { name: "Clear everything on this phone" }).count()) fail("arriving, Clear everything should not show");
   await sub(p, "data").getByRole("button", { name: "Back: Me" }).click();
   await atList(p);
   await p.locator('[data-open="data"]').click();
   await p.getByRole("button", { name: "Copy everything" }).waitFor();
-  await p.getByRole("button", { name: "Clear my profile" }).click();
-  await p.getByRole("alertdialog", { name: "Clear this phone?" }).waitFor();
+  await p.getByRole("button", { name: "Clear everything on this phone" }).click();
+  const ask = p.getByRole("alertdialog", { name: "Clear everything on this phone?" });
+  await ask.waitFor();
   await p.getByText("Also give me a new call card").waitFor();
+  if (!/all saved conversations/.test(await ask.innerText())) fail("the question should say saved conversations go too");
+  // Its buttons are brought into view, above the tab bar.
+  await p.waitForTimeout(600);
+  const [clearBox, bar] = [await ask.getByRole("button", { name: "Clear", exact: true }).boundingBox(), await p.locator(".tabbar").boundingBox()];
+  if (!clearBox || clearBox.y + clearBox.height > bar.y) fail("the Clear button should be above the tab bar: " + JSON.stringify([clearBox, bar]));
   await p.getByRole("button", { name: "Cancel" }).click();
 
   step("Changes save as they are made, with Saved in the bar for a moment; the list says the new value");
@@ -237,12 +243,17 @@ try {
   await atList(p);
   if (!/Steady/.test(await p.locator('[data-open="captions"]').innerText())) fail("the Captions row should now say Steady");
   await p.locator('[data-open="speak"]').click();
-  await p.locator("label.me-radio", { hasText: "Español" }).click();
-  if (!(await p.getByRole("radio", { name: /Español/ }).isChecked())) fail("a tap on the row should choose the language");
+  // The one language list: a search box, then the languages; typing narrows it.
+  await p.getByRole("searchbox", { name: "Search languages" }).fill("turk");
+  const found = await p.locator(".me-langs .lang-item").allInnerTexts();
+  if (!found.some((x) => /Türkçe/.test(x)) || found.length > 3) fail("searching turk should find Turkish (and little else): " + found.join(" | "));
+  await p.getByRole("searchbox", { name: "Search languages" }).fill("");
+  await p.locator(".me-langs .lang-item", { hasText: "Español" }).first().click();
+  if (!(await p.getByRole("radio", { name: /Español/ }).first().isChecked())) fail("a tap on the row should choose the language");
   await sub(p, "speak").locator(".me-saved-now.on").waitFor();
   await p.getByRole("switch", { name: /Detectar|automatic/i }).check();
   if ((await p.evaluate(() => localStorage.getItem("talk.autolang.v1"))) !== "1") fail("detecting the language should be saved");
-  await p.locator("label.me-radio", { hasText: "English" }).click();
+  await p.locator(".me-langs .lang-item", { hasText: "English" }).first().click();
   await p.getByRole("switch", { name: "Detect my language automatically" }).uncheck();
   await p.getByText("For people who switch languages while they talk.").waitFor();
   await sub(p, "speak").getByRole("button", { name: "Back: Me" }).click();

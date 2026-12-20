@@ -165,7 +165,7 @@ try {
   await p.reload();
   await home(p);
   await absent(p, "after Not now the card must not come back on a reload");
-  await p.locator(".tabbar").getByRole("link", { name: "Your profile" }).click();
+  await p.locator(".tabbar").getByRole("link", { name: "Me", exact: true }).click();
   await p.locator(".me-head").waitFor();
   await p.locator(".tabbar").getByRole("link", { name: "Home" }).click();
   await home(p);

@@ -82,7 +82,7 @@ export function AboutPage({
         </label>
         <label className="field">
           <span>{t("gender")}</span>
-          <select className="gender-select" value={p.gender ?? ""} onChange={(e) => update({ ...p, gender: (e.target.value || null) as Profile["gender"] })}>
+          <select className="gender-select" value={p.gender ?? ""} onChange={(e) => update({ ...p, gender: (e.target.value || null) as Profile["gender"] })} aria-describedby="me-gender-hint">
             <option value="" disabled>
               {t("genderPick")}
             </option>
@@ -91,6 +91,7 @@ export function AboutPage({
             <option value="x">{t("genderNone")}</option>
           </select>
         </label>
+        <Hint id="me-gender-hint">{t("genderHint")}</Hint>
         <label className="field">
           <span>{t("fromLabel")}</span>
           <select className="gender-select" value={p.from ?? ""} onChange={(e) => update({ ...p, from: e.target.value || null })} aria-describedby="me-from-hint">

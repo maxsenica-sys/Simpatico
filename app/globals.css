@@ -5,9 +5,14 @@
   --line: rgba(255, 255, 255, 0.09);
   --text: #f4f5f7;
   --muted: rgba(244, 245, 247, 0.62);
+  /* Links, icons, outlines and selected text: bright enough to read on the dark background. */
   --accent: #5b8cff;
+  /* Filled buttons and badges with white words on them: dark enough for those words (5:1). */
+  --accent-fill: #3366e6;
   --accent-ink: #ffffff;
   --danger: #ff4d4f;
+  /* Red buttons with white words on them (End, Clear): dark enough for those words (4.8:1). */
+  --danger-fill: #d92d2f;
   --radius: 16px;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
@@ -210,7 +215,7 @@ p { margin: 0; line-height: 1.5; }
 }
 .btn:active { transform: scale(0.98); }
 .btn:disabled { opacity: 0.45; cursor: default; }
-.btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.btn.primary { background: var(--accent-fill); border-color: transparent; color: var(--accent-ink); }
 .btn.big { min-height: 56px; font-size: 1.1rem; padding: 0 28px; width: 100%; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -458,6 +463,12 @@ p { margin: 0; line-height: 1.5; }
 .legal-bar h1 { grid-column: 2; margin: 0; font-size: 1.1rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legal-bar .round-btn { grid-column: 3; font-size: 1.5rem; font-weight: 500; }
 .legal-dated { margin-top: 28px; }
+/* A page that doesn't exist (app/not-found.tsx). */
+.not-found { gap: 22px; text-align: center; }
+.not-found h1 { margin: 0; font-size: 1.3rem; }
+.not-found .btn.big { width: min(320px, 100%); }
+/* "This page is in English", in the app's language, for people whose app is in another one. */
+.legal-lang { max-width: 680px; margin: 4px auto 12px; padding: 10px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-size: 0.92rem; }
 .legal h2 { font-size: 1.2rem; margin: 28px 0 8px; }
 .legal h3 { font-size: 1rem; margin: 18px 0 6px; }
 .legal p, .legal li { line-height: 1.6; color: rgba(244, 245, 247, 0.88); }
@@ -532,7 +543,7 @@ p { margin: 0; line-height: 1.5; }
 .seg { display: flex; align-items: center; gap: 4px; }
 .seg .muted { margin-inline-end: 6px; }
 .seg-btn { min-width: 40px; min-height: 40px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; cursor: pointer; }
-.seg-btn.on { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+.seg-btn.on { background: var(--accent-fill); border-color: transparent; color: var(--accent-ink); }
 .seg-btn.wide { padding: 0 14px; font-weight: 600; }
 .style-hint { width: 100%; margin: -4px 0 0; }
 .report-btn { align-self: flex-start; margin-top: 4px; padding: 2px 0; border: 0; background: none; color: var(--muted); font-size: 0.78rem; text-decoration: underline; cursor: pointer; }
@@ -554,7 +565,7 @@ p { margin: 0; line-height: 1.5; }
 .cap-tail { opacity: 0.55; }
 .round-btn { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); font-weight: 800; font-size: 1rem; cursor: pointer; display: grid; place-items: center; }
 .round-btn:last-child { font-size: 1.5rem; font-weight: 500; }
-.round-btn.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.round-btn.on { background: var(--accent-fill); color: var(--accent-ink); border-color: transparent; }
 .sheet-foot { padding: 10px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); display: flex; }
 .sheet-foot { flex-direction: column; gap: 8px; }
 .sheet-foot > .btn { width: 100%; }
@@ -784,7 +795,11 @@ p { margin: 0; line-height: 1.5; }
 .clear-opt input { width: 20px; height: 20px; accent-color: var(--danger); }
 .clear-warn { color: #ffb4a8; }
 .clear-actions { display: flex; gap: 10px; }
-.btn.danger { background: var(--danger); border-color: transparent; color: #fff; }
+/* "Clear everything on this phone": red words, not a red block (the red button is inside the question). */
+.btn.danger-soft { color: #ff8f8a; border-color: rgba(255, 77, 79, 0.4); background: rgba(255, 77, 79, 0.08); }
+/* Brought into view above the tab bar when it opens. */
+.clear-box { scroll-margin-bottom: calc(124px + var(--safe-b)); scroll-margin-top: 80px; }
+.btn.danger { background: var(--danger-fill); border-color: transparent; color: #fff; }
 
 /* Recent: right under the call buttons, visible without scrolling */
 .recent { display: flex; flex-direction: column; gap: 10px; }
@@ -840,7 +855,7 @@ p { margin: 0; line-height: 1.5; }
 .photo-wrap { position: relative; }
 .photo-badge {
   position: absolute; right: -2px; bottom: -2px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
-  background: var(--accent); color: #fff; border: 3px solid var(--bg); cursor: pointer; font-size: 0.95rem;
+  background: var(--accent-fill); color: #fff; border: 3px solid var(--bg); cursor: pointer; font-size: 0.95rem;
 }
 .photo-actions { display: flex; gap: 10px; justify-content: center; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1006,7 +1021,7 @@ p { margin: 0; line-height: 1.5; }
 .cap-thumb { position: absolute; left: 0; right: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.8); }
 .cap-scroll-hint { position: absolute; right: 18px; bottom: calc(var(--safe-b) + var(--cap-bottom) - 36px); font-size: 0.78rem; font-weight: 650; color: #fff; opacity: 0.85; text-shadow: 0 1px 3px #000; }
 .cap-scroll-hint::before { content: "↕ "; }
-.cap-latest { pointer-events: auto; position: absolute; right: 16px; bottom: calc(var(--safe-b) + var(--cap-bottom) - 40px); padding: 4px 12px; border-radius: 999px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.cap-latest { pointer-events: auto; position: absolute; right: 16px; bottom: calc(var(--safe-b) + var(--cap-bottom) - 40px); padding: 4px 12px; border-radius: 999px; border: 0; background: var(--accent-fill); color: #fff; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
 .cap-earlier { pointer-events: auto; position: absolute; right: 14px; top: 10px; padding: 5px 12px; border-radius: 999px; border: 0; background: rgba(20, 22, 26, 0.7); color: #fff; font: inherit; font-size: 0.8rem; font-weight: 650; cursor: pointer; }
 
 /* report or block */
@@ -1019,7 +1034,7 @@ p { margin: 0; line-height: 1.5; }
 .stage-label { pointer-events: auto; cursor: pointer; border: 0; font: inherit; }
 .no-video .stage-name { background: none; border: 0; font: inherit; font-size: 1.3rem; font-weight: 650; color: var(--text); cursor: pointer; pointer-events: auto; }
 .blocked-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; } .blocked-list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-weight: 600; }
-.report-sheet .bsheet-handle { align-self: center; } .report-reasons .chip.on { background: var(--accent); color: #fff; border-color: transparent; }
+.report-sheet .bsheet-handle { align-self: center; } .report-reasons .chip.on { background: var(--accent-fill); color: #fff; border-color: transparent; }
 
 /* "You": your own words, scrollable, newest at the bottom */
 .own-words { position: relative; width: 100%; max-width: 560px; align-self: center; padding: 6px 18px 8px 12px; border-radius: 14px;
@@ -1036,7 +1051,7 @@ p { margin: 0; line-height: 1.5; }
 .own-box p.live { font-style: normal; }
 .own-track { position: absolute; right: 6px; top: 26px; bottom: 8px; width: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.14); }
 .own-thumb { position: absolute; left: 0; right: 0; border-radius: 2px; background: rgba(255, 255, 255, 0.75); }
-.own-latest { position: absolute; right: 16px; bottom: -14px; padding: 3px 10px; border-radius: 999px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+.own-latest { position: absolute; right: 16px; bottom: -14px; padding: 3px 10px; border-radius: 999px; border: 0; background: var(--accent-fill); color: #fff; font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
 
 /* Photos and videos in the messages */
 .attach-btn { flex-shrink: 0; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); display: grid; place-items: center; cursor: pointer; }
@@ -1053,7 +1068,7 @@ p { margin: 0; line-height: 1.5; }
 .media-viewer-body img, .media-viewer-body video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
 .media-viewer-bar { display: flex; align-items: center; gap: 12px; padding-top: 10px; }
 .media-viewer-bar .muted { flex: 1; }
-.ctrl .badge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 0.7rem; font-weight: 800; display: grid; place-items: center; }
+.ctrl .badge { position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent-fill); color: #fff; font-size: 0.7rem; font-weight: 800; display: grid; place-items: center; }
 
 /* Home: the call card as one slim row */
 .card-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 14px; border-radius: 14px; border: 1px dashed rgba(255, 255, 255, 0.18); background: none; color: var(--muted); font: inherit; font-size: 0.9rem; text-align: start; cursor: pointer; margin-top: auto; }
@@ -1070,11 +1085,12 @@ p { margin: 0; line-height: 1.5; }
 .ip-choice { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .ip-choice.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .ip-choice b { font-size: 1.05rem; }
+/* "Or pick their language": the language chosen, or "Choose a language", like a field to open. */
+.ip-pick-value { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font-weight: 600; }
+.ip-pick-value.set { color: var(--text); }
+.ip-error { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.ip-error p { margin: 0; }
 .ip-choice small { color: var(--muted); font-size: 0.9rem; line-height: 1.35; }
-.ip-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.ip-chips .chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.92rem; font-weight: 600; cursor: pointer; }
-.ip-chips .chip.on { background: var(--accent); border-color: transparent; color: #fff; }
-.ip-more { margin-top: 8px; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; }
 
 /* In person: the conversation. Their half is upside down; "Flip" turns the whole screen round. */
 .ip-live { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); --cap-bottom: 0px; --cap-lines: 6; }
@@ -1084,18 +1100,32 @@ p { margin: 0; line-height: 1.5; }
 .ip-half { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 14px 28px; }
 .ip-half.them { transform: rotate(180deg); background: linear-gradient(to top, #0f1a15, var(--bg) 70%); padding-bottom: calc(var(--safe-t) + 22px); }
 .ip-half.me { background: linear-gradient(to bottom, #0f1422, var(--bg) 70%); padding-bottom: calc(var(--safe-b) + 22px); }
-.ip-head { display: flex; justify-content: space-between; align-items: center; min-height: 34px; }
-.ip-lang { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; }
-.ip-langs { position: absolute; inset: 8px 12px; z-index: 5; display: flex; flex-direction: column; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); overflow: hidden; }
-.ip-langs-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 10px 16px; border-bottom: 1px solid var(--line); }
-.ip-langs-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: flex; flex-direction: column; }
-.ip-langs-list hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
-.ip-langs-label { margin: 8px 12px 2px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.ip-recent-label { margin-top: 6px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-.ip-lang-item { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; font-size: 0.9rem; border-radius: 12px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
-.ip-lang-item b { font-weight: 650; }
-.ip-lang-item small { color: var(--muted); }
-.ip-lang-item.on { background: rgba(91, 140, 255, 0.18); }
+.ip-head { display: flex; justify-content: space-between; align-items: center; min-height: 44px; }
+.ip-lang { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; }
+/* The language picker (components/LangPicker.tsx), the same everywhere: a search box, then the current
+   and recent languages, then all of them. In a panel (.lang-sheet) it scrolls inside the panel. */
+.lang-sheet { display: flex; flex-direction: column; min-height: 0; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); overflow: hidden; text-align: start; }
+.lang-sheet:focus { outline: none; }
+.lang-sheet-head { flex: none; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); }
+.lang-x { flex: none; width: 44px; height: 44px; font-size: 1.4rem; line-height: 1; }
+.lang-picker { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lang-search { flex: none; margin: 8px 8px 2px; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font: inherit; font-size: 1rem; -webkit-appearance: none; appearance: none; }
+.lang-search::placeholder { color: var(--muted); }
+.lang-search:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lang-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; display: flex; flex-direction: column; }
+.lang-label { margin: 10px 12px 2px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.lang-item { min-height: 44px; display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; padding: 10px 12px; border-radius: 12px; border: 0; background: none; color: var(--text); font: inherit; font-size: 0.95rem; text-align: start; cursor: pointer; }
+.lang-item b { font-weight: 650; }
+.lang-item small { color: var(--muted); font-size: 0.85rem; }
+.lang-item.on { background: rgba(91, 140, 255, 0.18); }
+.lang-item.on::after { content: "\2713"; margin-inline-start: auto; color: var(--accent); font-weight: 800; }
+.lang-detect { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; margin-bottom: 4px; }
+.lang-none { padding: 14px 12px; color: var(--muted); }
+/* Over the whole screen (In person setup, "change"): a panel in the middle, the screen dimmed behind. */
+.lang-over { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; padding: calc(var(--safe-t) + 12px) 14px calc(var(--safe-b) + 12px); background: rgba(11, 13, 16, 0.7); }
+.lang-over > .lang-sheet { width: min(480px, 100%); height: min(680px, 100%); align-self: center; }
+/* Inside one half of In person: over that half, the right way up for whoever reads it. */
+.ip-half > .lang-sheet { position: absolute; inset: 8px 12px; z-index: 5; }
 .ip-talking { display: inline-flex; align-items: center; gap: 6px; color: #34c759; text-transform: none; letter-spacing: 0; font-size: 0.85rem; }
 .ip-talking::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #34c759; box-shadow: 0 0 8px #34c759; }
 .ip-status { color: #ffc24b; text-transform: none; letter-spacing: 0; font-size: 0.85rem; }
@@ -1108,7 +1138,7 @@ p { margin: 0; line-height: 1.5; }
 .ip-note { position: absolute; z-index: 4; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 6px 12px; border-radius: 12px; background: rgba(255, 194, 75, 0.16); border: 1px solid rgba(255, 194, 75, 0.45); color: #ffd98a; font-size: 0.85rem; font-weight: 600; line-height: 1.3; text-align: center; animation: ip-note-in 0.25s ease-out; }
 @keyframes ip-note-in { from { opacity: 0; transform: translate(-50%, -4px); } to { opacity: 1; transform: translate(-50%, 0); } }
 /* "Not right?" for a tapped caption (In person): small, at the top corner of that half's captions. */
-.ip-report { position: absolute; z-index: 5; top: 8px; right: 10px; min-height: 34px; padding: 6px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgb(20, 22, 28); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 600; text-decoration: underline; cursor: pointer; animation: ip-report-in 0.2s ease-out; }
+.ip-report { position: absolute; z-index: 5; top: 8px; right: 10px; min-height: 44px; padding: 6px 16px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.22); background: rgb(20, 22, 28); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 600; text-decoration: underline; cursor: pointer; animation: ip-report-in 0.2s ease-out; }
 @keyframes ip-report-in { from { opacity: 0; } to { opacity: 1; } }
 .ip-report.done { text-decoration: none; color: var(--accent); cursor: default; }
 .ip-caps .cap { font-weight: 650; }
@@ -1121,7 +1151,14 @@ p { margin: 0; line-height: 1.5; }
 .ip-own-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .ip-own-list p { margin: 0; color: rgba(255, 255, 255, 0.5); }
 .ip-own-list p.latest { color: rgba(255, 255, 255, 0.88); }
-.ip-own-latest { position: absolute; right: 8px; bottom: 6px; padding: 3px 10px; border-radius: 999px; border: 0; background: var(--accent); color: #fff; font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+.ip-own-latest { position: absolute; right: 8px; bottom: 6px; padding: 3px 10px; border-radius: 999px; border: 0; background: var(--accent-fill); color: #fff; font: inherit; font-size: 0.75rem; font-weight: 700; cursor: pointer; }
+/* On a short screen, "You said" keeps to one line, and the captions get the rest. */
+.ip-live.short .ip-half { gap: 8px; padding: 10px 18px; }
+.ip-live.short .ip-half.them { padding-bottom: calc(var(--safe-t) + 12px); }
+.ip-live.short .ip-half.me { padding-bottom: calc(var(--safe-b) + 12px); }
+.ip-live.short .ip-own { height: calc(0.95rem * 1.35 + 0.68rem * 1.4 + 14px); padding: 6px 12px; }
+/* "Latest" looks small, but answers a finger anywhere around it. */
+.ip-own-latest::before { content: ""; position: absolute; inset: -12px -6px; }
 .ip-own i { flex: none; display: block; font-style: normal; font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 1px; }
 /* In person, ended: save it before leaving (in the owner's half, the right way up). */
 .ip-end { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.92); }
@@ -1130,14 +1167,13 @@ p { margin: 0; line-height: 1.5; }
 /* Talk again and Save, side by side; their language for the next round, small, under Talk again. */
 .ip-end-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: stretch; }
 .ip-end-actions .btn { padding-inline: 10px; line-height: 1.2; }
-.ip-again-lang { justify-self: center; font-size: 0.8rem; padding: 5px 12px; }
+.ip-again-lang { justify-self: center; grid-column: 1 / -1; font-size: 0.85rem; }
 .ip-end-main, .ip-end-more { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 /* The language list for Talk again: over everything, clear of the notch and home bar, with a
    plain × that is always in view. */
-.ip-pick-over { position: absolute; inset: 0; z-index: 30; background: rgba(11, 13, 16, 0.6); }
-.ip-pick-over .ip-langs { inset: calc(var(--safe-t) + 12px) 14px calc(var(--safe-b) + 12px); text-align: start; }
-.ip-langs-x { flex: none; width: 40px; height: 40px; font-size: 1.4rem; line-height: 1; }
-.ip-lang-detect { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; margin-bottom: 4px; }
+/* Their language for Talk again: over the whole conversation, which may be drawn turned. */
+.lang-over.ip-pick-over { position: absolute; z-index: 30; background: rgba(11, 13, 16, 0.6); }
+.ip-pick-over > .lang-sheet { width: 100%; height: 100%; }
 .ip-end-card .check { text-align: start; }
 .end-keep { margin-top: 14px; text-align: start; }
 /* Before a call or In person: the small green "this will be kept" line, and a tiny switch under it. */
@@ -1151,7 +1187,7 @@ p { margin: 0; line-height: 1.5; }
 .switch.mini:checked { background: #3ddc84; }
 .switch.mini:checked::after { transform: translateX(14px); }
 /* Home: a conversation that closed before it could be saved. */
-.unsaved { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 18px; background: rgba(255, 194, 75, 0.12); border: 1px solid rgba(255, 194, 75, 0.45); }
+.unsaved { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); }
 .unsaved span { font-size: 0.85rem; color: rgba(244, 245, 247, 0.75); }
 .unsaved-actions { display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 /* Home: call notifications offered once (components/NotifyAsk.tsx). A small card: why on one line
@@ -1278,12 +1314,23 @@ p { margin: 0; line-height: 1.5; }
   .talk-bar .talk-confirm p { flex: 1; text-align: start; }
   .talk-bar .talk-confirm-actions { flex: 1; }
 }
-.ip-mid { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 10px; border-block: 1px solid var(--line); background: #111419; flex-wrap: wrap; }
-.ip-mid .pill { padding: 8px 13px; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
-.ip-mid .pill.end { background: var(--danger); }
+.ip-mid { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 10px; border-block: 1px solid var(--line); background: #111419; flex-wrap: nowrap; }
+/* Every control at least 44px tall, all in one row: a long word wraps inside its button rather than
+   pushing End onto a row of its own. */
+.ip-mid .pill { flex: 0 1 auto; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 0; background: var(--surface-2); color: var(--text); font: inherit; font-size: 0.85rem; font-weight: 700; line-height: 1.1; text-align: center; cursor: pointer; }
+.ip-mid .ip-flip, .ip-mid .ip-size { flex: none; }
+.ip-mid .pill.end { flex: none; background: var(--danger-fill); color: #fff; }
 /* A thumb's width between End and the other buttons, so adjusting the text never hangs up. */
-.ip-mid .pill.end { margin-inline-start: 28px; }
+.ip-mid .pill.end { margin-inline-start: 24px; }
 .ip-flip-icon { display: inline-block; }
+/* Too long for one row (a narrow phone, a long language): Flip shows only its arrows (its name is
+   still read out), then everything a little tighter. Measured on the phone (InPerson.tsx). */
+.ip-mid.tight .ip-flip-word { display: none; }
+.ip-mid.tight .ip-flip { width: 44px; padding: 0; }
+.ip-mid.tighter { gap: 6px; padding-inline: 8px; }
+.ip-mid.tighter .pill { padding-inline: 9px; font-size: 0.8rem; }
+.ip-mid.tighter .ip-flip, .ip-mid.tighter .ip-size { padding: 0; width: 44px; }
+.ip-mid.tighter .pill.end { margin-inline-start: 14px; }
 
 /* In person, side by side (the phone held sideways, two people next to each other, both reading
    the right way up): two upright columns, their language on the left and mine on the right (Flip
@@ -1309,10 +1356,11 @@ p { margin: 0; line-height: 1.5; }
 .ip-live.side .ip-end-main, .ip-live.side .ip-end-more { flex: 1; gap: 10px; }
 .ip-live.side .ip-end-more .check small { font-size: 0.74rem; }
 /* On its side the list is short and wide: three columns of languages, the header with its × fixed above. */
-.ip-live.side .ip-pick-over .ip-langs { inset: calc(var(--st) + 10px) calc(var(--sr) + 14px) calc(var(--sb) + 10px) calc(var(--sl) + 14px); }
-.ip-live.side .ip-pick-over .ip-langs-head { padding-block: 6px; }
-.ip-live.side .ip-pick-over .ip-langs-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0 6px; }
-.ip-live.side .ip-pick-over .ip-langs-list hr, .ip-live.side .ip-pick-over .ip-langs-label, .ip-live.side .ip-pick-over .ip-lang-detect { grid-column: 1 / -1; }
+.ip-live.side .lang-over.ip-pick-over { padding: calc(var(--st) + 10px) calc(var(--sr) + 14px) calc(var(--sb) + 10px) calc(var(--sl) + 14px); }
+.ip-live.side .ip-pick-over .lang-sheet-head { padding-block: 2px; }
+.ip-live.side .ip-pick-over .lang-search { margin-block: 6px 0; }
+.ip-live.side .ip-pick-over .lang-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; gap: 0 6px; }
+.ip-live.side .ip-pick-over .lang-label, .ip-live.side .ip-pick-over .lang-detect, .ip-live.side .ip-pick-over .lang-none { grid-column: 1 / -1; }
 
 /* Caption box: the faint preview's own strip (two lines, fixed), under the settled text. */
 .cap-frame.with-preview .captions.cap-box-scroll { height: calc(var(--cap-size) * var(--cap-lh) * (var(--cap-lines) - 1)); }
@@ -1433,7 +1481,7 @@ html:not([data-splash]) .splash-slogan[data-l="en"] { display: block; }
    bottom; a row opens its own page, pushed in from the end side. Sizes follow the phone's width (390
    wide is the reference), within limits, and get a little tighter on short phones. */
 .me-tab {
-  --me-row: clamp(44px, 13.3vw, 56px);
+  --me-row: clamp(44px, 12.9vw, 54px);
   --me-fs: clamp(14.5px, 4vw, 17px);
   --me-fs-s: clamp(12.5px, 3.4vw, 14.5px);
   --me-fs-xs: clamp(11px, 3vw, 12.5px);
@@ -1455,13 +1503,13 @@ button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05
 .me-row:focus-visible { outline-offset: -3px; }
 .me-row + .me-row::before { content: ""; position: absolute; top: 0; inset-inline: 56px 0; height: 1px; background: var(--line); }
 .me-group.plain .me-row + .me-row::before { inset-inline-start: 14px; }
-.me-row:has(.me-lbl small) { padding-block: 10px; }
+.me-row:has(.me-lbl small) { padding-block: 8px; }
 .me-tile { flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: rgba(91, 140, 255, 0.16); color: #8fb0ff; }
 .me-tile .me-svg { width: 18px; height: 18px; }
 .me-tile.mint { background: rgba(95, 224, 189, 0.15); color: #5fe0bd; }
 .me-tile.grey { background: rgba(255, 255, 255, 0.08); color: rgba(244, 245, 247, 0.78); }
 .me-lbl { flex: 1; min-width: 0; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-.me-lbl small { display: block; font-weight: 400; font-size: var(--me-fs-s); color: var(--muted); margin-top: 2px; line-height: 1.35; }
+.me-lbl small { display: block; font-weight: 400; font-size: var(--me-fs-s); color: var(--muted); margin-top: 2px; line-height: 1.3; }
 .me-val { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--me-fs-s); }
 .me-chev { width: 16px; height: 16px; color: rgba(244, 245, 247, 0.38); stroke-width: 2.4; margin-inline-start: -6px; }
 [dir="rtl"] .me-chev, [dir="rtl"] .me-back .me-svg { transform: scaleX(-1); }
@@ -1546,16 +1594,20 @@ button.me-row:active, label.me-row:active { background: rgba(255, 255, 255, 0.05
 /* A choice of two or four, joined into one control. */
 .me-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid var(--line); }
 .me-seg > button { min-width: 0; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; cursor: pointer; transition: background 0.15s ease; }
-.me-seg > button.on { background: var(--accent); color: var(--accent-ink); }
+.me-seg > button.on { background: var(--accent-fill); color: var(--accent-ink); }
 .me-seg > button:focus-visible { outline-offset: -2px; }
 .me-seg.sizes > button { color: var(--text); font-weight: 700; }
 .me-seg.sizes > button.on { color: var(--accent-ink); }
+/* Me > Captions: a caption as it will look, over a dark stand-in for the video. A bit smaller than in
+   a call (the sizes are for a whole screen), the same steps apart. */
+.cap-sample { display: flex; align-items: flex-end; min-height: 112px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: radial-gradient(ellipse at 30% 20%, #2a3140, #12151b 70%); overflow: hidden; }
+.cap-sample p { margin: 0; font-size: calc(var(--sample-size) * 0.8); line-height: 1.22; font-weight: 650; color: #fff; text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9), 0 0 2px #000; overflow-wrap: anywhere; }
+.cap-sample p.boxed { padding: 4px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.78); text-shadow: none; }
+.cap-sample-tail { opacity: 0.55; }
 /* I speak: every language, the one spoken ticked. */
-.me-langs .me-row { min-height: 46px; padding-block: 4px; }
-.me-radio:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: 8px; }
-.me-radio.on .me-lbl { color: var(--accent); }
-.me-check { flex: none; width: 20px; color: var(--accent); }
-.me-check .me-svg { stroke-width: 2.4; }
+/* Me > I speak: the language list is part of the page (the page scrolls, not the list). */
+.me-langs .lang-list { overflow: visible; }
+.me-langs .lang-search { margin: 10px 10px 4px; }
 .me-blocked .me-row { cursor: default; }
 /* Incoming calls (components/me/CallsPage.tsx): the switch, "Test my ringing" as a row of its own
    right under it, then one line saying what to expect, how the test went, or what stands in its way. */
@@ -1726,7 +1778,7 @@ button, input, select, textarea { font-family: inherit; }
 .end-row-head span { flex: 1; min-width: 0; }
 .end-row-head i { font-style: normal; color: var(--muted); transition: transform 0.15s ease; }
 .end-row.open .end-row-head i { transform: rotate(180deg); }
-.end-row-n { flex: none; min-width: 24px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.78rem; text-align: center; }
+.end-row-n { flex: none; min-width: 24px; padding: 1px 7px; border-radius: 999px; background: var(--accent-fill); color: #fff; font-size: 0.78rem; text-align: center; }
 .end-row-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
 .end-row-body > * { flex: none; }
 .end-row-body p { margin: 0; }
@@ -1813,7 +1865,7 @@ button, input, select, textarea { font-family: inherit; }
 /* ---------------------------------------------------------------- press
    Everything you can tap gives under the finger and springs back when you let go: quick in,
    softer out. (On iPhone the app also gives a small knock, lib/haptics.ts.) */
-.btn, .round-btn, .ip-mid .pill, .round, .seg-btn, .ip-lang, .ip-choice, .ip-lang-item, .cc-pill, .tab, .waiting-join,
+.btn, .round-btn, .ip-mid .pill, .round, .seg-btn, .ip-lang, .ip-choice, .lang-item, .cc-pill, .tab, .waiting-join,
 .stage-label, .self-flip, .tab-call-circle, .free-chip-in {
   transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, filter 0.15s ease;
 }
@@ -1822,12 +1874,12 @@ button, input, select, textarea { font-family: inherit; }
 .join-back:active { transform: translateY(-50%) scale(0.92); }
 .ctrl:active .round { transform: scale(0.9); filter: brightness(0.85); transition-duration: 0.07s; }
 .tab:active { transform: scale(0.9); transition-duration: 0.07s; }
-.ip-lang-item:active { filter: brightness(0.85); transition-duration: 0.07s; }
+.lang-item:active { filter: brightness(0.85); transition-duration: 0.07s; }
 .me-back:active { opacity: 0.5; }
 /* Ending: the firmest press. */
 .ctrl.danger:active .round, .ip-mid .pill.end:active { transform: scale(0.86); filter: brightness(0.8); }
 @media (prefers-reduced-motion: reduce) {
-  .btn, .round-btn, .ip-mid .pill, .round, .seg-btn, .ip-lang, .ip-choice, .ip-lang-item, .cc-pill, .tab, .waiting-join, .stage-label, .self-flip, .tab-call-circle, .free-chip-in { transition-property: background-color, box-shadow, opacity, filter; }
+  .btn, .round-btn, .ip-mid .pill, .round, .seg-btn, .ip-lang, .ip-choice, .lang-item, .cc-pill, .tab, .waiting-join, .stage-label, .self-flip, .tab-call-circle, .free-chip-in { transition-property: background-color, box-shadow, opacity, filter; }
   .btn:active, .round-btn:active, .ip-mid .pill:active, .seg-btn:active, .ip-lang:active, .ip-choice:active, .cc-pill:active, .waiting-join:active, .stage-label:active, .ctrl:active .round, .tab:active { transform: none !important; }
   .join-back:active { transform: translateY(-50%) !important; }
 }
@@ -1871,7 +1923,6 @@ button, input, select, textarea { font-family: inherit; }
 .join .join-panel .join-audio { min-height: 44px; margin-block: -8px -2px; }
 .join .join-panel .join-same { min-height: 44px; align-items: center; margin-block: -6px; }
 .join .join-same input { margin-top: 0; }
-.ip-chips .chip { min-height: 44px; }
 .media-check .mc-pill { white-space: nowrap; }
 .mc-test { position: relative; }
 .mc-test::after { content: ""; position: absolute; inset: -6px -2px; }

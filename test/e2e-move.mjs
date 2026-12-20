@@ -47,6 +47,21 @@ try {
   step("Straight to home on the new icon: Ezgi in Recent");
   await newApp.getByRole("button", { name: "Call Ezgi" }).waitFor();
 
+  step("Pasting again on a phone that now has data: it asks first; Cancel changes nothing, Replace brings it in");
+  await newApp.goto(BASE + "/profile#move");
+  await newApp.evaluate(() => localStorage.setItem("talk.name", "Someone else"));
+  await newApp.evaluate((c) => navigator.clipboard.writeText(c), code);
+  await newApp.getByRole("button", { name: "Paste my data" }).click();
+  const ask = newApp.getByRole("alertdialog", { name: /already has Simpatico data/ });
+  await ask.waitFor();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.waitFor({ state: "detached" });
+  if ((await newApp.evaluate(() => localStorage.getItem("talk.name"))) !== "Someone else") throw new Error("Cancel should leave this phone's data as it was");
+  await newApp.getByRole("button", { name: "Paste my data" }).click();
+  await ask.getByRole("button", { name: "Replace" }).click();
+  await newApp.waitForURL((u) => u.pathname === "/");
+  if ((await newApp.evaluate(() => localStorage.getItem("talk.name"))) !== before["talk.name"]) throw new Error("Replace should bring the pasted data in");
+
   step("Rubbish pasted: a calm message, nothing changed");
   await newApp.goto(BASE + "/profile#move");
   await newApp.evaluate(() => navigator.clipboard.writeText("hello there"));

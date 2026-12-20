@@ -2,6 +2,8 @@
 import { createPortal } from "react-dom";
 import { RECOVERY_DAYS, callTalkId, getTalk, keepsTalks, mergeLines, setKeepTalks, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
 import { LimitNotice } from "./FreeMinutes";
+import { KeepLocked } from "./KeepLocked";
+import { keepLocked } from "@/lib/usage";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { worst, type CallLike, type CallState, type Participant } from "@/lib/call";
@@ -33,6 +35,7 @@ import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
 import { OwnWords } from "./OwnWords";
 import { answerSource, sourceAsked } from "@/lib/source";
+import { notNowAfterCall, offerAfterCall } from "@/lib/getApp";
 
 const OWN_LINE_MS = 5000;
 const NO_VIDEO_GRACE_MS = 4000;
@@ -592,10 +595,10 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${split ? "split" : ""}`}
       style={{ ["--cap-size" as string]: CAPTION_SIZES[prefs.size] }}
     >
-      {/* They declined, or will call back: the whole screen says so, like a phone, then home. */}
+      {/* They declined, or will call back: the whole screen says so, like a phone, then home. Their
+          own answer is the message: no "Call ended" over a "will call you back soon". */}
       {declined && callee && typeof document !== "undefined" && createPortal(
         <div className="declined-screen" role="alertdialog" aria-modal="true" aria-label={t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}>
-          <span className="declined-tag">{t("callEnded")}</span>
           <Avatar className="avatar declined-av" photo={calleePhoto} fallback={initials(callee)} />
           <h2>{callee}</h2>
           <p>{t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}</p>
@@ -987,6 +990,9 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
   const t = useT();
   const [keep, setKeep] = useState(false);
   useEffect(() => setKeep(keepsTalks()), []);
+  /** In a browser on an iPhone or iPad, once the app is on the App Store: its page (lib/getApp.ts). */
+  const [getApp, setGetApp] = useState<string | null>(null);
+  useEffect(() => void offerAfterCall().then(setGetApp), []);
   const hadCall = s.startedAt !== null;
   const minutes = s.startedAt && s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0;
   const duration = minutes < 1 ? t("underMinute") : t("minutesShort", { n: String(minutes) });
@@ -1054,7 +1060,14 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
         </div>
 
         <div className="end-side">
-          {hasTranscript && onKeep && (
+          {/* Paid plans on, and no plan: kept only as the recovery copy. */}
+          {hasTranscript && onKeep && keepLocked() && (
+            <div className="end-keep">
+              <KeepLocked />
+              {!storeFailed && <p className="muted small">{t("talkRecoveryNote", { n: String(RECOVERY_DAYS) })}</p>}
+            </div>
+          )}
+          {hasTranscript && onKeep && !keepLocked() && (
             <label className="check end-keep">
               <input
                 type="checkbox"
@@ -1077,7 +1090,18 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
             <div className="end-rows">
               <LearnCard s={s} fold={fold("words")} />
               <NotifyCard room={call.info.room} fold={fold("notify")} />
-              <AddToHome fold={fold("home")} />
+              {getApp ? (
+                <GetAppRow
+                  url={getApp}
+                  fold={fold("app")}
+                  onLater={() => {
+                    notNowAfterCall();
+                    setGetApp(null);
+                  }}
+                />
+              ) : (
+                <AddToHome fold={fold("home")} />
+              )}
               <SourceCard fold={fold("source")} />
             </div>
           )}
@@ -1254,6 +1278,27 @@ function AddToHome({ fold }: { fold: Fold }) {
       >
         {t("notNow")}
       </button>
+    </EndRow>
+  );
+}
+
+/**
+ * After a web call on an iPhone or iPad: the app, folded away like the other extras, in place of
+ * the "Add to Home Screen" steps (the app does all that and more).
+ */
+function GetAppRow({ url, fold, onLater }: { url: string; fold: Fold; onLater: () => void }) {
+  const t = useT();
+  return (
+    <EndRow title={t("getAppEndTitle")} fold={fold}>
+      <p className="small muted">{t("getAppWhy")}</p>
+      <div className="a2hs-buttons">
+        <a className="btn small primary" href={url}>
+          {t("getAppButton")}
+        </a>
+        <button className="link a2hs-later" onClick={onLater}>
+          {t("notNow")}
+        </button>
+      </div>
     </EndRow>
   );
 }

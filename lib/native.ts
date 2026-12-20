@@ -32,6 +32,8 @@ export type NativeNotify = {
   register(): Promise<{ granted: boolean; token: string | null }>;
   /** Where things stand, without asking. */
   status(): Promise<{ permission: "granted" | "denied" | "default"; token: string | null }>;
+  /** Opens Simpatico's page in the phone's Settings. Missing in app versions from before it. */
+  openSettings?(): Promise<unknown>;
   /** The words on a ringing call's three answers (and on "Are you free?"'s), in this phone's language. */
   setLabels(o: { accept: string; soon: string; busy: string; askYes?: string; askLater?: string; askNo?: string }): Promise<unknown>;
   /** A notification from the app itself, now (only seen while the app isn't in front). */

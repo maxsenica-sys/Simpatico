@@ -7,6 +7,9 @@ import { codeLink, getAllowance, listCodes, makeCode, pushKeySet, resetDay, setP
 import { canShareLink, shareLink } from "@/lib/native";
 import { Notice } from "./Notice";
 import { Icon, Tile } from "./me/ui";
+import { GetAppLanding } from "./GetApp";
+import { offerOnCodeLink } from "@/lib/getApp";
+import { PlansLink } from "./KeepLocked";
 
 /** Free minutes for this phone: refreshed when shown, and when told to (after a code). */
 function useAllowance(): [Allowance | null, () => void] {
@@ -23,8 +26,10 @@ function useAllowance(): [Allowance | null, () => void] {
 }
 
 /** Where this phone's free minutes stand, in one line. */
-function allowanceLine(t: ReturnType<typeof useT>, a: Allowance): string {
+export function allowanceLine(t: ReturnType<typeof useT>, a: Allowance): string {
   if (a.unlimited) return a.until ? t("freeUnlimitedUntil", { date: resetDay(a.until) }) : t("freeUnlimited");
+  // A plan bought in the app: its hours this month (extra hours are said apart, on the plans page).
+  if (a.store && a.monthMinutes) return t("planLeft", { left: durationText(t, monthLeft(a)), of: durationText(t, a.monthMinutes, true) });
   if (a.trialDaysLeft > 0) return t("freeTrialLeft", { n: String(a.trialDaysLeft) });
   return a.minutesLeft > 0 ? t("freeMinutesLeft", { n: String(a.minutesLeft), of: String(a.freeMinutes) }) : t("freeNoneLeft", { date: resetDay(a.resetAt) });
 }
@@ -46,6 +51,8 @@ export function LimitNotice({ onBack }: { onBack?: () => void }) {
   const [a] = useAllowance();
   return (
     <Notice title={t("limitTitle")} body={t("limitBody", { date: a ? resetDay(a.resetAt) : "" })}>
+      {/* Paid plans on: more hours (a plan, or 5 extra hours) are one step away. */}
+      {a?.plans && <PlansLink className="btn">{t("seePlans")}</PlansLink>}
       {onBack ? (
         <button className="btn primary" onClick={onBack}>
           {t("backHome")}
@@ -72,19 +79,56 @@ function daysText(t: ReturnType<typeof useT>, n: number): string {
   }
 }
 
+/** What is left of this month's own minutes (extra ones aside). */
+export function monthLeft(a: Allowance): number {
+  return Math.max(0, a.minutesLeft - (a.extraMinutes ?? 0));
+}
+
+/**
+ * "10 hours", "45 minutes" (`long`) or "9 hr 40 min": the phone's own wording for the app's
+ * language (plurals right, as daysText). A phone too old for that uses our own short strings.
+ */
+export function durationText(t: ReturnType<typeof useT>, minutes: number, long = false): string {
+  const h = Math.floor(minutes / 60);
+  const m = Math.round(minutes % 60);
+  try {
+    const lang = `${document.documentElement.lang || "en"}-u-nu-latn`;
+    const f = (unit: "hour" | "minute", n: number) => new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: long ? "long" : "short" }).format(n);
+    return h ? (m ? `${f("hour", h)} ${f("minute", m)}` : f("hour", h)) : f("minute", m);
+  } catch {
+    const hs = t("hoursShort", { n: String(h) });
+    const ms = t("minutesShort", { n: String(m) });
+    return h ? (m ? `${hs} ${ms}` : hs) : ms;
+  }
+}
+
+/** "Free", "Plus", "Max". */
+export function planName(t: ReturnType<typeof useT>, plan: Allowance["plan"]): string {
+  return t(plan === "plus" ? "planPlus" : plan === "max" ? "planMax" : "planFree");
+}
+
+/** The chip's and the row's few words: "Free · 300 min", "Plus · 9 hr 40 min", "Unlimited". */
+function shortValue(t: ReturnType<typeof useT>, a: Allowance): [string, string] {
+  if (a.unlimited) return ["", t("freeChipUnlimited")];
+  if (a.plans || a.store) return [planName(t, a.plan), durationText(t, a.minutesLeft)];
+  return [t("freeChipFree"), a.trialDaysLeft > 0 ? daysText(t, a.trialDaysLeft) : t("minutesShort", { n: String(a.minutesLeft) })];
+}
+
 /**
  * Me list: "Plan and codes", with where this phone stands ("Free · 2 days", "Unlimited"). Opens the
  * same sheet as the chip, with the code box open and ready to type in.
  */
-export function PlanRow() {
+export function PlanRow({ onPlans }: { onPlans?: () => void }) {
   const t = useT();
   const [a, refresh] = useAllowance();
   const [open, setOpen] = useState(false);
   const row = useRef<HTMLButtonElement>(null);
-  const value = !a ? "" : a.unlimited ? t("freeChipUnlimited") : `${t("freeChipFree")} · ${a.trialDaysLeft > 0 ? daysText(t, a.trialDaysLeft) : t("minutesShort", { n: String(a.minutesLeft) })}`;
+  const value = !a ? "" : shortValue(t, a).filter(Boolean).join(" · ");
+  // Paid plans on: the row opens the plans page (codes are reached from there).
+  const plans = !!a?.plans && !!onPlans;
   return (
     <>
-      <button ref={row} type="button" className="me-row" data-open="plan" aria-haspopup="dialog" onClick={() => a && setOpen(true)}>
+      <button ref={row} type="button" className="me-row" data-open={plans ? "plans" : "plan"} aria-haspopup={plans ? undefined : "dialog"} onClick={() => (plans ? onPlans!() : a && setOpen(true))}>
         <Tile name="key" tint="grey" />
         <span className="me-lbl">{t("planRow")}</span>
         {value ? <span className="me-val opt">{value}</span> : null}
@@ -114,25 +158,21 @@ export function PlanRow() {
  * one above the other where there is not (long words on the smallest phones). Tapping it opens the
  * details in a sheet from the bottom. Nothing shows until the allowance is known.
  */
-export function FreeMinutesChip() {
+export function FreeMinutesChip({ onPlans }: { onPlans?: () => void }) {
   const t = useT();
   const [a, refresh] = useAllowance();
   const [open, setOpen] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
   if (!a) return null;
   const none = !a.unlimited && a.trialDaysLeft === 0 && a.minutesLeft === 0;
+  const [label, value] = shortValue(t, a);
+  const plans = !!a.plans && !!onPlans;
   return (
     <>
-      <button ref={chip} className={`free-chip ${none ? "none" : ""}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <button ref={chip} className={`free-chip ${none ? "none" : ""}`} aria-haspopup={plans ? undefined : "dialog"} onClick={() => (plans ? onPlans!() : setOpen(true))}>
         <span className="free-chip-in">
-          {a.unlimited ? (
-            <b>{t("freeChipUnlimited")}</b>
-          ) : (
-            <>
-              <span>{t("freeChipFree")}</span>
-              <b>{a.trialDaysLeft > 0 ? daysText(t, a.trialDaysLeft) : t("minutesShort", { n: String(a.minutesLeft) })}</b>
-            </>
-          )}
+          {label && <span>{label}</span>}
+          <b>{value}</b>
         </span>
       </button>
       {open &&
@@ -218,6 +258,37 @@ function FreeSheet({ a, refresh, onClose, withCode = false }: { a: Allowance; re
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The plans page (paid plans on): "Have a code?", opening the same sheet as before with the code
+ * box ready (and, on the owner's phone, the owner's tools).
+ */
+export function CodesButton({ a, refresh }: { a: Allowance; refresh: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  if (a.unlimited && !a.owner) return null;
+  return (
+    <>
+      <button ref={btn} type="button" className="link-btn plans-code" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {a.owner ? t("planRow") : t("freeHaveCode")}
+      </button>
+      {open &&
+        createPortal(
+          <FreeSheet
+            a={a}
+            withCode={!a.unlimited}
+            refresh={refresh}
+            onClose={() => {
+              setOpen(false);
+              btn.current?.focus();
+            }}
+          />,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -371,19 +442,39 @@ function PushKey() {
 export function CodeFromLink() {
   const t = useT();
   const [msg, setMsg] = useState<string | null>(null);
-  useEffect(() => {
+  /** On an iPhone or iPad browser without the app: the App Store page, offered before the code is used here. */
+  const [getApp, setGetApp] = useState<{ url: string; code: string } | null>(null);
+  const add = (code: string) => {
     const url = new URL(location.href);
-    const code = url.searchParams.get("code");
-    if (!code) return;
     url.searchParams.delete("code");
     history.replaceState(null, "", url.pathname + url.search + url.hash);
     void useCode(code).then((k) =>
       setMsg(t(k === "unlimited" || k === "owner" ? "codeAddedUnlimited" : k === "month" ? "codeAddedMonth" : k === "minutes60" ? "codeAddedMinutes" : "codeNotValid")),
     );
+  };
+  useEffect(() => {
+    const code = new URL(location.href).searchParams.get("code");
+    if (!code) return;
+    // The code stays unused (and in the address) until the browser is chosen, so it can go to the app.
+    void offerOnCodeLink().then((url) => (url ? setGetApp({ url, code }) : add(code)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  if (getApp)
+    return createPortal(
+      <div className="getapp-cover">
+        <GetAppLanding
+          url={getApp.url}
+          kind="code"
+          onContinue={() => {
+            setGetApp(null);
+            add(getApp.code);
+          }}
+        />
+      </div>,
+      document.body,
+    );
   return msg ? (
-    <p className="code-added" role="status">
+    <p className={`code-added ${msg === t("codeNotValid") ? "bad" : ""}`} role="status">
       {msg}
     </p>
   ) : null;

@@ -1,27 +1,21 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n";
-import { loadProfile } from "@/lib/profile";
 import { followCards, markNotifyAsked, notifyOffer } from "@/lib/push";
 import { loadRecent } from "@/lib/recent";
 
-/** How long the opening animation is on screen (components/StartSplash.tsx), with a moment to spare. */
-const AFTER_SPLASH_MS = 2600;
-
 /**
- * Home screen: notifications for calls are offered once, without anyone looking for the setting.
- *
- *  - The iPhone app shows the phone's own question, the first time the home screen opens for
- *    someone who has given their name (so not on a brand-new install's very first screen), after
- *    the opening animation.
- *  - A browser only shows its question after a tap, so there it is a small card: one line saying
- *    why, "Turn on" (the tap the browser needs) and "Not now".
+ * Home screen: notifications for calls are offered once, without anyone looking for the setting,
+ * and only once there is a reason: after the first call with someone (the home screen shows this
+ * only when Recent has someone in it). A small card says why in their terms ("So Ezgi can ring
+ * you next time"), with "Turn on" and "Not now". The same card in a browser and in the iPhone
+ * app: the phone's own question shows only from the Turn on tap, never by itself.
  *
  * Either way it happens once per phone: after an answer, or a "Not now", it never comes back by
  * itself (the Me page's switch stays the way to change it). Nothing shows where notifications are
  * already allowed or blocked, or where the phone cannot show them at all.
  */
-export function NotifyAsk() {
+export function NotifyAsk({ name }: { name: string }) {
   const t = useT();
   const [card, setCard] = useState(false);
   const text = t("waitingPush", { name: "{name}" });
@@ -29,25 +23,10 @@ export function NotifyAsk() {
   const turnOn = () => void followCards(text, { ask: true, extra: loadRecent().flatMap((r) => (r.pair ? [r.pair] : [])) });
   useEffect(() => {
     let live = true;
-    let timer: number | undefined;
-    void notifyOffer().then((kind) => {
-      if (!live) return;
-      if (kind === "card") return setCard(true);
-      if (kind !== "app" || !loadProfile().name.trim()) return;
-      timer = window.setTimeout(
-        () => {
-          // Written down before the question shows: an app closed in the middle of it is not asked twice.
-          markNotifyAsked();
-          turnOn();
-        },
-        document.documentElement.classList.contains("splash-seen") ? 500 : AFTER_SPLASH_MS,
-      );
-    });
+    void notifyOffer().then((kind) => live && setCard(kind === "card"));
     return () => {
       live = false;
-      window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!card) return null;
   const done = () => {
@@ -62,12 +41,13 @@ export function NotifyAsk() {
           <path d="M10 20.5a2 2 0 0 0 4 0" />
         </svg>
       </span>
-      <p>{t("notifyAsk")}</p>
+      <p>{t("notifyAskAfter", { name })}</p>
       <div className="notify-ask-actions">
         <button
           className="btn small primary"
           onClick={() => {
-            // Straight from this tap: a browser only shows its question from one.
+            // Straight from this tap: a browser only shows its question from one, and the app's
+            // question shows only when asked for.
             turnOn();
             done();
           }}

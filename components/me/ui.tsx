@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useT } from "@/lib/i18n";
+import { BackButton } from "../BackButton";
 
 /**
  * The pieces the Me tab is built from: small line icons, the rows of the grouped list, and the
@@ -127,11 +128,7 @@ export function SubPage({ name, title, saved, onBack, children }: { name: string
   return (
     <section className="me-page" data-page={name} aria-labelledby={`me-title-${name}`}>
       <header className="me-bar">
-        <button type="button" className="me-back" onClick={onBack}>
-          <Icon name="left" />
-          <span className="visually-hidden">{t("meBack")}: </span>
-          {t("profileTitle")}
-        </button>
+        <BackButton onClick={onBack} label={t("meBack")} text={t("profileTitle")} className="me-back" />
         <h1 id={`me-title-${name}`} ref={heading} tabIndex={-1}>
           {title}
         </h1>

@@ -8,18 +8,20 @@ import { loadProfile } from "@/lib/profile";
 import { QrScanner } from "./QrScanner";
 
 /**
- * "My call card": a bottom sheet with the QR code and Share / Copy.
+ * "Your call card", two ways round, like a messaging app's QR screen: "My code" (the QR code with
+ * Share / Copy, for someone to scan) and "Scan" (the camera, to read theirs). `start`: which one
+ * opens first (Contacts' "Add someone" opens on Scan).
  *
  * It used to offer "Open my call room" as well. Sitting alone in your own room waits for a call
  * nobody was asked to make; when someone does use the card, their call comes up on this phone as
  * an incoming call to accept, so there is nothing to open ahead of time.
  */
-export function LinkSheet({ url, onClose }: { url: string; onClose: () => void }) {
+export function LinkSheet({ url, onClose, start = "code" }: { url: string; onClose: () => void; start?: "code" | "scan" }) {
   const t = useT();
   const [svg, setSvg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  // "Scan a code": read someone else's card with the camera, right here.
-  const [scanning, setScanning] = useState(false);
+  // "Scan": read someone else's card with the camera, right here.
+  const [scanning, setScanning] = useState(start === "scan");
   const router = useRouter();
   const closeBtn = useRef<HTMLButtonElement>(null);
   const canShare = canShareLink();
@@ -50,10 +52,22 @@ export function LinkSheet({ url, onClose }: { url: string; onClose: () => void }
   };
 
   scanningRef.current = scanning;
+  const tabs = (
+    <div className="card-tabs" role="tablist" aria-label={t("myLinkTitle")}>
+      <button type="button" role="tab" aria-selected={!scanning} className={!scanning ? "on" : ""} onClick={() => setScanning(false)}>
+        {t("segMyCode")}
+      </button>
+      <button type="button" role="tab" aria-selected={scanning} className={scanning ? "on" : ""} onClick={() => setScanning(true)}>
+        <ScanGlyph />
+        {t("segScan")}
+      </button>
+    </div>
+  );
   if (scanning)
     return (
       <QrScanner
-        onClose={() => setScanning(false)}
+        top={tabs}
+        onClose={onClose}
         onFound={(path) => {
           onClose();
           router.push(path);
@@ -68,6 +82,7 @@ export function LinkSheet({ url, onClose }: { url: string; onClose: () => void }
         <button ref={closeBtn} className="round-btn bsheet-close" aria-label={t("close")} onClick={onClose}>
           ×
         </button>
+        {tabs}
         <h2>{t("myLinkTitle")}</h2>
         <p className="muted">{t("myLinkShort")}</p>
         <div className="bsheet-qr" role="img" aria-label={t("scanToJoin")} dangerouslySetInnerHTML={svg ? { __html: svg } : undefined} />
@@ -86,10 +101,6 @@ export function LinkSheet({ url, onClose }: { url: string; onClose: () => void }
               {copied ? t("copied") : t("copyLink")}
             </button>
           )}
-          <button className="btn big secondary scan-btn" onClick={() => setScanning(true)}>
-            <ScanGlyph />
-            {t("scanCode")}
-          </button>
         </div>
       </div>
     </div>

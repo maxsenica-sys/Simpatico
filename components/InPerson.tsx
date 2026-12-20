@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MicCapture } from "@/lib/audio";
@@ -21,8 +20,10 @@ import type { CaptionState, InPersonClientMsg, InPersonServerMsg } from "@/share
 import { CaptionBox } from "./CaptionBox";
 import { FreeLine, LimitNotice } from "./FreeMinutes";
 import { LangDialog, LangSheet } from "./LangPicker";
-import { deviceId } from "@/lib/usage";
+import { deviceId, keepLocked } from "@/lib/usage";
+import { KeepLocked } from "./KeepLocked";
 import { LanguageLine } from "./LanguageLine";
+import { BackButton } from "./BackButton";
 import { useLang } from "./LangRoot";
 import { Logo } from "./Logo";
 import { AudioOutbox } from "@/lib/outbox";
@@ -151,9 +152,7 @@ export function InPerson() {
     return (
       <main className="screen ip-setup">
         <header className="join-head">
-          <Link href="/" className="round-btn join-back" aria-label={t("backHome")}>
-            ‹
-          </Link>
+          <BackButton href="/" label={t("backHome")} className="join-back" />
           <Logo small />
         </header>
         <h1>{t("ipHeading")}</h1>
@@ -1157,6 +1156,8 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
             </div>
             </div>
             <div className="ip-end-more">
+            {/* Paid plans on, and no plan: kept only as the recovery copy. */}
+            {keepLocked() ? <KeepLocked /> : (
             <label className="check">
               <input
                 type="checkbox"
@@ -1169,6 +1170,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
               />
               <span>{keep ? t("talkKept") : t("keepTalks")}</span>
             </label>
+            )}
             {storeFailed && <p className="small clear-warn">{t("talkStoreFailed")}</p>}
             {!keep && !storeFailed && <p className="muted small">{t("talkRecoveryNote", { n: String(RECOVERY_DAYS) })}</p>}
             <button className="btn" onClick={onEnd}>
@@ -1457,8 +1459,23 @@ function ContinueTalk({ talk, onContinue, onDismiss }: { talk: SavedTalk; onCont
 function KeepLine() {
   const t = useT();
   const [on, setOn] = useState<boolean | null>(null);
-  useEffect(() => setOn(keepsTalks()), []);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    setOn(keepsTalks());
+    setLocked(keepLocked());
+  }, []);
   if (on === null) return null;
+  // Paid plans on, and no plan: only the recovery copy, and the way to keeping (as KeepSign).
+  if (locked)
+    return (
+      <div className="keep-sign locked">
+        <span className="keep-line">
+          <i aria-hidden="true" />
+          {t("keepSignOff", { n: String(RECOVERY_DAYS) })}
+        </span>
+        <KeepLocked compact />
+      </div>
+    );
   return (
     <p className={`keep-sign ${on ? "on" : ""}`}>
       <span className="keep-line">

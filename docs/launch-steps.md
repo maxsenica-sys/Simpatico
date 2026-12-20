@@ -12,7 +12,7 @@ Kept in the repository so they survive beyond any one chat. Last updated 21 Nove
 - Conversations are kept on the person's own phone only, never on the server. A copy on the server for a lost or destroyed phone was considered and dropped: too hard to cover.
 - A recovery copy of every conversation stays on the phone for 2 days (`RECOVERY_DAYS` in `lib/saved.ts`), then deletes itself, so a crash or dead battery cannot lose one.
 - "Keep my conversations on this phone" is ON by default for now, during testing (`KEEP_BY_DEFAULT` in `lib/saved.ts`).
-- Plan: keeping becomes a paid extra, off unless bought. When the paid plans are built, set `KEEP_BY_DEFAULT` to false and tie the setting to the plan.
+- Keeping is part of Plus and Max once paid plans are on (`PAID_PLANS=on`, see "Paid plans" below): on a phone with neither, new conversations aren't kept (only the 2-day recovery copy) and the setting shows locked, "Included with Plus and Max", leading to the plans. Conversations already kept are never deleted. While plans are off, everyone keeps them as before. With a plan, keeping is on unless the person turned it off (`KEEP_BY_DEFAULT`).
 - People must be able to see, before a call or In person conversation starts, that it will be kept (a small green sign). Look chosen from options shown to Max.
 
 ## Privacy to-do (agreed 24 Nov 2026, to do soon)
@@ -46,6 +46,28 @@ Max wants nothing in the app that leads back to him personally. Done: public pag
 5. **First build uploaded 21 Nov 2026 (version 1.0, build 4).** GitHub › Actions › "iPhone build to TestFlight" › Run workflow (Claude can start it too); it appears under TestFlight about 30 minutes later. Encryption question: standard encryption only.
 6. Install the TestFlight app on the iPhone; tap Install on Simpatico.
 7. TestFlight › External Testing › + group: add Ezgi and friends by email or public link. Apple reviews the first external build (about a day).
+
+## Paid plans (built 20 Dec 2026, OFF)
+Plus, Max and 5 extra hours, bought in the iPhone app with In-App Purchase (StoreKit 2). Everything is built and switched off: nothing about plans shows anywhere until the server has `PAID_PLANS=on`. Plans are only ever offered in the iPhone app; the website describes them and says they are bought in the app.
+- Products (`shared/plans.ts`): subscription group **Simpatico** with `app.simpatico.plus.monthly`, `app.simpatico.plus.yearly`, `app.simpatico.max.monthly`, `app.simpatico.max.yearly` (7-day free trial on Plus), and the consumable `app.simpatico.topup.5h`.
+- Plus and Max give 10 and 30 hours a month in place of the free minutes (counted by calendar month, like the free minutes; the first time a plan starts in a month, that month's used minutes go back to 0). 5 extra hours are used after the month's hours and kept until used. Phones with a code count as Max while it lasts (still unlimited).
+- The server checks every purchase itself: Apple's signature on the transaction, up to Apple's root certificate kept in `server/storekit.ts`, then bundle ID, product, expiry and refunds (`server/plans.ts`). No Apple API key is needed. The plan is kept on the phone's record (`server/usage.ts`): plan, end date, Apple's subscription id. Nothing personal.
+- One phone at a time: "Restore purchases" moves a subscription to the phone that asks.
+- `PAID_PLANS=owner` shows plans only on the owner's phones (those unlocked with the owner's code), to try purchases before launch. (The owner's phone shows Max from the code; the bought plan shows on the plans page as "You also have Plus from the App Store".)
+
+### Turning plans on
+1. **Sign the Paid Apps agreement** (App Store Connect › Business): bank and tax details. Until then StoreKit returns no products.
+2. **Make the products:** GitHub › Actions › "App Store products" › Run workflow, first with "apply" off (a dry run that prints what it would make), then with "apply" on. Safe to run again. Then, in App Store Connect › the app › Subscriptions and In-App Purchases: add a review screenshot to each product (a screenshot of the plans page), check the names and prices, and check the group's display name.
+3. **Notifications URL:** App Store Connect › the app › App Information › App Store Server Notifications: Production and Sandbox URL both `https://simpaticocalls.com/api/store/notifications`, **Version 2**. Renewals, cancellations, refunds and expiries then reach the server. Use "Send test notification" (the server logs `plan_notification` with type TEST).
+4. **Sandbox tester:** App Store Connect › Users and Access › Sandbox › Test Accounts › +, with an email address not used for an Apple account. On the test iPhone: Settings › App Store › Sandbox Account › sign in. (TestFlight builds always buy in the sandbox, free of charge, with the tester's own Apple account.)
+5. **Test** with `PAID_PLANS=owner` (`fly secrets set PAID_PLANS=owner`) on the owner's phone, or briefly `PAID_PLANS=on`: Me › Plan and codes shows the plans with the prices from the App Store; buy Plus (the trial), check "Your plan"; buy 5 extra hours; cancel in Settings and see "Ends on"; delete and reinstall the app and use Restore purchases; check the keep switch locks and unlocks. Sandbox renewals come every few minutes and stop after a few, which tests expiry.
+6. **Privacy policy and terms:** add to /privacy that purchases are made and billed through Apple, and that the server keeps, against the phone's made-up id, the plan, its end date, Apple's transaction ids and the install's random purchase token (nothing that names the person). /terms already covers plans, renewal, trials and refunds.
+7. **Turn on:** `fly secrets set PAID_PLANS=on`. Also lower `FREE_MINUTES` when the free launch ends (the plan is 20).
+8. **Submit** the products with the next app version (App Store Connect › the version › In-App Purchases and Subscriptions › add them), with the review notes below. Add the Terms of use link (https://simpaticocalls.com/terms) to the App Store description or the EULA field.
+To turn plans off again: `fly secrets unset PAID_PLANS`. Bought plans keep working; keeping goes back to everyone.
+
+### App Review notes for purchases
+> Simpatico gives live translated captions on video calls and face-to-face conversations. Plans add hours of captions a month for the person who starts a conversation (the people they talk to never pay), and keep conversations on the phone. To see them: Me tab › Plan and codes. Plus has a 7-day free trial; 5 extra hours is a consumable that can be bought again. Restore purchases is on the same page. Purchases are checked by our server from Apple's signed transactions; no account or sign-in is needed. Conversations already kept on a phone are never deleted when a plan ends.
 
 ## Claude's side once the account exists
 - GitHub Actions build on macOS (Capacitor iOS shell in `mobile/`), signing via the App Store Connect API key, upload to TestFlight.

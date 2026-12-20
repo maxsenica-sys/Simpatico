@@ -16,13 +16,11 @@ locations are given, as on the privacy page.
 
 ## 1. Listing text
 
-### Name (27 of 30)
+### Name (9 of 30)
 ```
-Simpatico: Translated Calls
+Simpatico
 ```
-Why not just "Simpatico": the name carries the most search weight, and "Simpatico" alone says nothing about
-what the app does. The icon on the Home Screen still says "Simpatico" (that comes from the app itself).
-If you prefer the bare name, use `Simpatico` and keep everything else the same.
+The owner's choice: the plain name. Search words go in the subtitle and keywords instead.
 
 ### Subtitle (29 of 30)
 ```
@@ -37,11 +35,11 @@ Can be changed at any time without a new version or review.
 Talk with anyone in your own language. Live translated captions on video calls, plus In person mode: one phone between you, each of you reading your own language.
 ```
 
-### Keywords (99 of 100)
+### Keywords (89 of 100)
 Comma separated, no spaces. None of these words is already in the name or subtitle (Apple indexes those anyway,
 so repeating them wastes room).
 ```
-translator,interpreter,video,subtitle,speech,voice,conversation,face,person,travel,family,talk,chat
+translator,interpreter,video,subtitle,speech,voice,call,translate,travel,family,talk,chat
 ```
 
 ### Description (about 2,850 of 4,000)
@@ -346,7 +344,7 @@ The app record already exists (created 21 November 2026), so the version "1.0 Pr
 already there. Do these in order; everything saves as you go.
 
 **A. App Information (sidebar › General › App Information)**
-1. Localizable information (English (Australia)): Name `Simpatico: Translated Calls`, Subtitle `Live captions in 60 languages`.
+1. Localizable information (English (Australia)): Name `Simpatico`, Subtitle `Live captions in 60 languages`.
 2. Category: Primary **Social Networking**, Secondary **Travel**.
 3. Content Rights › Edit › "Does your app contain, show, or access third-party content?" **No** (people share their own content).
 4. Age Rating › Edit › answers from section 3 › choose 16+ if lower › Done.

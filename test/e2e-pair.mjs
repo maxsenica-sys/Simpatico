@@ -57,7 +57,7 @@ try {
   await max.getByText("Active now").waitFor({ timeout: 25000 });
 
   step("Max taps Ezgi in Recent: straight to their own room, no invite");
-  await max.getByRole("button", { name: "Call Ezgi" }).click();
+  await max.getByRole("button", { name: "Video call Ezgi" }).click();
   await max.waitForURL(new RegExp(`/r/${pairMax.pair}$`));
   if (await max.getByText(/send this link|copy link/i).count()) throw new Error("an invite was shown");
   await max.getByRole("button", { name: /join with video/i }).click();

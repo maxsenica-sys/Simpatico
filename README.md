@@ -32,6 +32,7 @@ A single Node process serves Next.js and a `ws` server on `/ws`. Each browser ha
 | `lib/call.ts` | Client call controller: signalling, `RTCPeerConnection`, ICE restart, connect timeout, caption state |
 | `lib/audio.ts`, `public/pcm-worklet.js` | AudioWorklet tap on the same mic track that is in the peer connection. Downsamples to 16 kHz PCM16 in 100 ms chunks, with a voice-activity gate |
 | `shared/lang.ts`, `shared/languages.ts` | `ParticipantLang` and the generated list of supported languages |
+| `server/getapp.ts`, `lib/getApp.ts` | "Get the app" for iPhone and iPad browsers (Safari's App Store banner, the call link and code link offer, a row after a web call). Off until `APP_STORE_ID` (the app's numeric Apple ID) is set, read at runtime |
 | `i18n/*.json` | UI strings. `en` is the source; `tr` is hand-written; `ar bn es fr hi id pt ru ur zh` are machine-translated by `scripts/translate-ui.ts`. Any other language falls back to English |
 
 ### How languages are wired

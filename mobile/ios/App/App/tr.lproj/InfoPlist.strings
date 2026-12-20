@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Simpatico";
+"NSCameraUsageDescription" = "Simpatico, görüntülü aramalar için kamerayı kullanır.";
+"NSMicrophoneUsageDescription" = "Simpatico, aradığın kişiler seni duyabilsin ve söylediklerini kendi dillerinde okuyabilsin diye mikrofonu kullanır.";
+"NSLocalNetworkUsageDescription" = "Simpatico, mümkün olduğunda aynı ağdaki telefonlar arasında aramaları doğrudan bağlar.";

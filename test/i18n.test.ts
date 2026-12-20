@@ -1,27 +1,34 @@
-// The app's words in its 12 languages (i18n/*.json): no em dashes anywhere (commas, colons and
-// "?" read better, and an em dash reads as a pause the translation never meant), every translated
-// key is one the app has, and no translation has a {placeholder} the English doesn't fill in.
-import assert from "node:assert/strict";
+export {};
+// The app's words (i18n/*.json): every string in English is in all twelve languages, none of them
+// empty, with no {placeholder} English doesn't fill in (a language may leave one out), and none
+// with an em dash. A missing one would show in
+// English to someone who reads another language.
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const dir = join(import.meta.dirname, "..", "i18n");
-const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
-assert.equal(files.length, 12, "en ar bn es fr hi id pt ru tr ur zh");
-const load = (f: string) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Record<string, string>;
-const en = load("en.json");
+const LANGS = ["en", "ar", "bn", "es", "fr", "hi", "id", "pt", "ru", "tr", "ur", "zh"];
+const read = (l: string) => JSON.parse(readFileSync(join(dir, `${l}.json`), "utf8")) as Record<string, string>;
 const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
-
-const dashes: string[] = [];
-for (const f of files) {
-  const strings = load(f);
-  for (const [key, value] of Object.entries(strings)) {
-    assert.equal(typeof value, "string", `${f} ${key}`);
-    if (value.includes("\u2014")) dashes.push(`${f} ${key}: ${value}`);
-    if (f === "en.json") continue;
-    assert.ok(key in en, `${f} has "${key}", which the app no longer uses`);
-    for (const h of holes(value)) assert.ok(holes(en[key]).includes(h), `${f} ${key}: {${h}} is never filled in`);
+const ok = (c: unknown, m: string) => {
+  if (!c) {
+    console.error("✗ " + m);
+    process.exit(1);
   }
+  console.log("✓ " + m);
+};
+
+const files = readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, ""));
+ok(LANGS.every((l) => files.includes(l)) && files.every((f) => LANGS.includes(f)), `the twelve languages, no more, no fewer (found ${files.join(" ")})`);
+const en = read("en");
+for (const l of LANGS) {
+  const d = read(l);
+  const missing = Object.keys(en).filter((k) => typeof d[k] !== "string" || !d[k].trim());
+  ok(!missing.length, `${l}: every string is there${missing.length ? ` (missing: ${missing.join(", ")})` : ""}`);
+  const extra = Object.keys(d).filter((k) => !(k in en));
+  ok(!extra.length, `${l}: nothing English doesn't have${extra.length ? ` (extra: ${extra.join(", ")})` : ""}`);
+  const wrong = Object.keys(en).filter((k) => holes(d[k]).some((h) => !holes(en[k]).includes(h)));
+  ok(!wrong.length, `${l}: only {placeholders} English fills in${wrong.length ? ` (unknown in: ${wrong.join(", ")})` : ""}`);
+  const dash = Object.keys(d).filter((k) => d[k].includes("\u2014"));
+  ok(!dash.length, `${l}: no em dashes${dash.length ? ` (in: ${dash.join(", ")})` : ""}`);
 }
-assert.deepEqual(dashes, [], "no em dashes in the app's words");
-console.log(`✓ ${files.length} languages: no em dashes, no stray keys, placeholders all filled in`);

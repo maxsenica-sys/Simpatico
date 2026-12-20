@@ -3,7 +3,7 @@ import { shareOrigin } from "@/shared/site";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CallController, type CallLike } from "@/lib/call";
-import { NativeCallController, activeNativeCall, nativeCallsOn, nativePreviewStream, startNativePreview, stopNativePreview } from "@/lib/nativeCall";
+import { NativeCallController, activeNativeCall, nativeCallsOn, nativeIdentity, nativePreviewStream, startNativePreview, stopNativePreview, type Fallback } from "@/lib/nativeCall";
 import { loadCaptionPrefs } from "@/lib/captionPrefs";
 import { callLang, loadProfile, speakerProfile } from "@/lib/profile";
 import type { RoomKind } from "@/shared/protocol";
@@ -19,8 +19,14 @@ import { useLang } from "./LangRoot";
 import { Notice } from "./Notice";
 import { ShareLink } from "./ShareLink";
 import { UpdateScreen, useAppUpdate } from "./AppUpdate";
+import { GetAppLanding } from "./GetApp";
+import { continueInBrowser, offerOnCallLink } from "@/lib/getApp";
+import { HostWaiting } from "./HostWaiting";
 
-type RoomCheck = "checking" | "gone" | { peers: number; kind: RoomKind; max: number };
+/** `host`: the first name of whoever is waiting in there (not known for a room nobody is in). */
+type RoomInfo = { peers: number; kind: RoomKind; max: number; host?: string };
+/** "ended": the link was real and its call is over; "gone": no such link. */
+type RoomCheck = "checking" | "gone" | "ended" | RoomInfo;
 
 /** How long the camera/mic request may go unanswered before showing how to allow it. */
 const CAMERA_WAIT_MS = 8_000;
@@ -47,10 +53,50 @@ export function Room({ code }: { code: string }) {
   /** An iPhone app build too old to call with (components/AppUpdate.tsx): asked before joining, never in a call. */
   const update = useAppUpdate();
   const blocked = update?.level === "hard" && !call;
+  /** Opened without the app on an iPhone or iPad: the App Store page, offered first. undefined: not known yet. */
+  const [getApp, setGetApp] = useState<string | null | undefined>(undefined);
+  /** A new call screen for each engine the call runs in (it can move from the app's to the page's). */
+  const [callKey, setCallKey] = useState(0);
+
+  /**
+   * The call had no sound in the app's own engine (lib/soundCheck.ts): it carries on here, in the
+   * page's engine, with the same seat and the same settings (the others see a short reconnect).
+   */
+  const toPage = async (how: Fallback) => {
+    const m = await getLocalMedia(detectEnv().ios, how.audioOnly || !how.camOn);
+    const local = m instanceof MediaStream ? m : new MediaStream();
+    mediaRef.current = local;
+    const me = nativeIdentity(lang).join;
+    const prefs = loadCaptionPrefs();
+    const c = new CallController(code, peerIdFor(code), me.lang, local, {
+      audioOnly: how.audioOnly,
+      name: me.name,
+      inRoom: how.inRoom,
+      gender: me.gender,
+      profile: me.profile,
+      photo: loadPhoto(),
+      key: myKey(),
+      captionStyle: prefs.style,
+      voiceFocus: prefs.focus,
+    });
+    callRef.current = c;
+    c.start();
+    if (how.muted) c.setMuted(true);
+    setCall(c);
+    setCallKey((k) => k + 1);
+  };
+  const toPageRef = useRef(toPage);
+  toPageRef.current = toPage;
+  /** A call in the app's own engine, watched for sound. */
+  const watched = (c: NativeCallController) => {
+    c.onFallback = (how) => void toPageRef.current(how);
+    return c;
+  };
 
   useEffect(() => {
     const e = detectEnv();
     setEnv(e);
+    void offerOnCallLink().then(setGetApp);
     const on = nativeCallsOn();
     if (!on) setNative(false);
     else {
@@ -58,7 +104,7 @@ export function Room({ code }: { code: string }) {
       // this page was reloaded mid-call): show it at once.
       void activeNativeCall().then(async (active) => {
         if (active === code) {
-          const c = new NativeCallController(code, peerIdFor(code), callLang(withDetect(lang), loadProfile()), null, { captionStyle: loadCaptionPrefs().style, voiceFocus: loadCaptionPrefs().focus });
+          const c = watched(new NativeCallController(code, peerIdFor(code), callLang(withDetect(lang), loadProfile()), null, { captionStyle: loadCaptionPrefs().style, voiceFocus: loadCaptionPrefs().focus }));
           if (await c.attach()) {
             callRef.current = c;
             setCall(c);
@@ -67,19 +113,23 @@ export function Room({ code }: { code: string }) {
         setNative(true);
       });
     }
-    fetch(`/api/rooms/${code}`)
-      .then(async (r) => (r.ok ? setRoom((await r.json()) as { peers: number; kind: RoomKind; max: number }) : setRoom("gone")))
+    fetch(`/api/rooms/${code}?seat=${encodeURIComponent(peerIdFor(code))}`)
+      .then(async (r) => {
+        if (r.ok) return setRoom((await r.json()) as RoomInfo);
+        const { error } = (await r.json().catch(() => ({}))) as { error?: string };
+        setRoom(error === "ended" ? "ended" : "gone");
+      })
       .catch(() => setRoom("gone"));
   }, [code]);
 
   useEffect(() => {
-    if (!env || env.inApp || !env.canCall || typeof room !== "object" || explain !== null) return;
+    if (!env || env.inApp || !env.canCall || typeof room !== "object" || explain !== null || getApp !== null) return;
     needsExplainer().then(setExplain);
-  }, [env, room, explain]);
+  }, [env, room, explain, getApp]);
 
   // Ask for camera + mic as soon as we know the room is real, so the preview is live on arrival.
   useEffect(() => {
-    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call || blocked) return;
+    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call || blocked || getApp !== null) return;
     if (native) {
       // The camera before the call, drawn by the app; the microphone is asked for when the call starts.
       let cancelled = false;
@@ -121,7 +171,7 @@ export function Room({ code }: { code: string }) {
       cancelled = true;
       clearTimeout(waitTimer);
     };
-  }, [env, room, media, explain, ask, native, call, blocked]);
+  }, [env, room, media, explain, ask, native, call, blocked, getApp]);
 
   // Told to update after the camera had started: let it go (the update screen takes its place).
   useEffect(() => {
@@ -142,7 +192,7 @@ export function Room({ code }: { code: string }) {
 
   const url = typeof location !== "undefined" ? `${shareOrigin()}/r/${code}` : "";
 
-  if (!env || room === "checking" || native === null) return <div className="boot" />;
+  if (!env || room === "checking" || native === null || getApp === undefined) return <div className="boot" />;
   if (blocked && update) return <UpdateScreen store={update.store} />;
 
   if (env.inApp) {
@@ -160,18 +210,46 @@ export function Room({ code }: { code: string }) {
     );
   }
   if (!env.canCall) return <Notice tone="warn" title={t("unsupported")} />;
-  if (room === "gone")
+  // A link that doesn't work: most likely opened by the person it was sent to, so no "start a
+  // call" here, just what happened and who can help (the sender), and a way to close it.
+  if (room === "gone" || room === "ended")
     return (
-      <Notice title={t("roomGone")}>
-        <Link className="btn primary" href="/">
-          {t("startNew")}
-        </Link>
+      <Notice logo title={t(room === "ended" ? "linkEndedTitle" : "linkBadTitle")} body={<p>{t("linkAskNew")}</p>}>
+        {env.nativeApp ? (
+          <Link className="btn primary big" href="/">
+            {t("ok")}
+          </Link>
+        ) : (
+          <>
+            <button className="btn primary big" onClick={leaveLink}>
+              {t("ok")}
+            </button>
+            <Link className="btn big secondary" href="/">
+              {t("openApp")}
+            </Link>
+          </>
+        )}
       </Notice>
     );
+
+  // Before the camera is asked for: the app first, the browser second.
+  if (getApp && !call)
+    return (
+      <GetAppLanding
+        url={getApp}
+        kind="call"
+        onContinue={() => {
+          continueInBrowser();
+          setGetApp(null);
+        }}
+      />
+    );
+  const host = room.host ? <HostWaiting name={room.host} room={code} big /> : null;
 
   if (explain)
     return (
       <Notice
+        lead={host}
         title={t("permTitle")}
         body={
           <p>
@@ -189,9 +267,10 @@ export function Room({ code }: { code: string }) {
         <button className="btn primary big" autoFocus onClick={() => setExplain(false)}>
           {t("permContinue")}
         </button>
-        <Link className="btn big secondary" href="/">
-          {t("backHome")}
-        </Link>
+        {/* Not "Back to home": someone who came from a link has never seen it. */}
+        <button className="link perm-later" onClick={leaveLink}>
+          {t("notNow")}
+        </button>
       </Notice>
     );
 
@@ -227,7 +306,7 @@ export function Room({ code }: { code: string }) {
       </Notice>
     );
 
-  if (call) return <CallScreen call={call} shareUrl={url} onRejoin={() => location.reload()} />;
+  if (call) return <CallScreen key={callKey} call={call} shareUrl={url} onRejoin={() => location.reload()} />;
 
   return (
     <JoinScreen
@@ -251,6 +330,7 @@ export function Room({ code }: { code: string }) {
           : null
       }
       group={room.kind === "group" ? { max: room.max } : null}
+      host={room.host ? <HostWaiting name={room.host} room={code} /> : null}
       onJoin={({ audioOnly, name, inRoom, gender }) => {
         const me = loadProfile();
         if (!isMedia(media)) return;
@@ -267,6 +347,7 @@ export function Room({ code }: { code: string }) {
           captionStyle: loadCaptionPrefs().style,
           voiceFocus: loadCaptionPrefs().focus,
         });
+        if (c instanceof NativeCallController) watched(c);
         callRef.current = c;
         c.start();
         setCall(c);
@@ -276,6 +357,16 @@ export function Room({ code }: { code: string }) {
 }
 
 const MEDIA_OK_KEY = "talk.mediaOk";
+
+/**
+ * Leave a link's page: back where it was opened from, or (a tab of its own, opened from a
+ * message) closed; where a page can't close itself, the home screen.
+ */
+function leaveLink() {
+  if (history.length > 1) return history.back();
+  window.close();
+  setTimeout(() => location.assign("/"), 300);
+}
 
 /** A camera/microphone stream (or the app's stand-in for one, lib/nativeCall.ts), not a failure. */
 function isMedia(m: unknown): m is MediaStream {

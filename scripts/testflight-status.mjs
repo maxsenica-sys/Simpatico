@@ -1,5 +1,6 @@
 // Read-only: what TestFlight looks like for the iPhone app (groups, public link, testers, builds,
-// beta review). Emails and phone numbers are never printed, only whether they are filled in.
+// beta review), and the app's Apple ID and App Store versions. Emails and phone numbers are never
+// printed, only whether they are filled in.
 // Run by .github/workflows/testflight-status.yml with the same App Store Connect key as the build.
 import { createPrivateKey, sign } from "node:crypto";
 
@@ -29,6 +30,26 @@ const filled = (v) => (v ? "filled in" : "MISSING");
 const app = (await get(`/v1/apps?filter[bundleId]=${BUNDLE_ID}`)).data?.[0];
 if (!app) throw new Error("app not found");
 console.log(`App: ${app.attributes.name}`);
+// The app's Apple ID (a number, not secret: it's in the App Store link). The site's APP_STORE_ID
+// takes it, which turns on "Get the app" for iPhone and iPad browsers (server/getapp.ts).
+console.log(`App Apple ID: ${app.id} (APP_STORE_ID=${app.id}; App Store link https://apps.apple.com/app/id${app.id})`);
+
+// App Store versions (not TestFlight): none until one is made in App Store Connect.
+const vr = await get(`/v1/apps/${app.id}/appStoreVersions?limit=5`);
+const versions = vr.data ?? [];
+for (const v of versions) {
+  const a = v.attributes;
+  console.log(`App Store version ${a.versionString} (${a.platform ?? "?"}): ${a.appVersionState ?? a.appStoreState ?? "?"}, created ${a.createdDate?.slice(0, 10) ?? "?"}, release ${a.releaseType ?? "?"}`);
+}
+if (vr.data && !versions.length) console.log("App Store version: none yet (TestFlight only)");
+// What people see: Apple's public lookup finds the app only once it's on sale (United States store).
+try {
+  const found = await (await fetch(`https://itunes.apple.com/lookup?id=${app.id}`)).json();
+  const r = found.results?.[0];
+  console.log(`App Store listing (public, US store): ${r ? `live, version ${r.version}` : "not live yet"}`);
+} catch (err) {
+  console.log(`App Store listing (public): ${err instanceof Error ? err.message : "failed"}`);
+}
 
 const loc = (await get(`/v1/apps/${app.id}/betaAppLocalizations`)).data ?? [];
 for (const l of loc) console.log(`Test information (${l.attributes.locale}): description ${filled(l.attributes.description)}, feedback email ${filled(l.attributes.feedbackEmail)}, marketing URL ${l.attributes.marketingUrl ?? "MISSING"}, privacy URL ${l.attributes.privacyPolicyUrl ?? "MISSING"}`);

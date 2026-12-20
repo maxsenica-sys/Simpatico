@@ -61,7 +61,6 @@ function languageName(tag: string) {
   }
 }
 
-/** The home screen's row of the last five people you called. Tap: call them. Hold: details. */
 /** The same colour for the same person on every screen. */
 export function colorFor(name: string) {
   let h = 0;
@@ -70,18 +69,19 @@ export function colorFor(name: string) {
 }
 
 /**
- * People as a list, one per row: tap to call, hold (or right-click) for details. The home screen
- * shows the five most recent with a way to "All contacts"; the Contacts screen shows everyone,
- * with the language they speak (it tells two people with the same name apart, and says what
- * they'll be reading).
+ * People as a list, one per row. Tapping the row opens their sheet (Call, "Are you free?",
+ * details); the video button at the end of the row calls them straight away. Two plain buttons,
+ * no press-and-hold, so a screen reader reaches both. The home screen shows the five most recent
+ * with a way to "All contacts"; the Contacts screen shows everyone, with the language they speak
+ * (it tells two people with the same name apart, and says what they'll be reading).
  */
 export function RecentRow({
   people,
   waiting = [],
   active = [],
   seen = {},
-  onPick,
-  onDetails,
+  onOpen,
+  onCall,
   title,
   max = 5,
   showLang = false,
@@ -92,16 +92,14 @@ export function RecentRow({
   active?: RecentPerson[];
   /** When they were last active (epoch ms on this phone's clock): app open or the end of a call. */
   seen?: Record<string, number>;
-  onPick: (p: RecentPerson, color: string) => void;
-  onDetails: (p: RecentPerson, color: string) => void;
+  onOpen: (p: RecentPerson, color: string) => void;
+  onCall: (p: RecentPerson, color: string) => void;
   title?: string;
   max?: number;
   showLang?: boolean;
   headRight?: React.ReactNode;
 }) {
   const t = useT();
-  const held = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // "Are you free?" questions I've sent, and their answers (lib/ask.ts).
   const asked = useMyAsks();
   return (
@@ -122,44 +120,21 @@ export function RecentRow({
           const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : seenLabel ? (seenLabel.key === "activeAgo" ? t("activeAgo", { n: String(seenLabel.n) }) : t(seenLabel.key)) : when(p.at);
           const askClass = isWaiting || !ask ? "" : ask.reply ? `ask-${ask.reply}` : "asked";
           return (
-            <button
-              key={p.name}
-              className={`rp ${isWaiting ? "waiting" : ""} ${isActive ? "active" : ""} ${askClass}`}
-              onPointerDown={() => {
-                held.current = false;
-                timer.current = setTimeout(() => {
-                  held.current = true;
-                  onDetails(p, color);
-                }, 550);
-              }}
-              onPointerUp={() => timer.current && clearTimeout(timer.current)}
-              onPointerLeave={() => timer.current && clearTimeout(timer.current)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                if (!held.current) onDetails(p, color);
-                held.current = true;
-              }}
-              onClick={() => {
-                if (held.current) return void (held.current = false);
-                onPick(p, color);
-              }}
-              aria-label={isWaiting ? t("waitingBanner", { name: p.name }) : t("callPerson", { name: p.name })}
-            >
-              <span className="rp-ring">
-                <Avatar className="rp-av" photo={p.photo} fallback={initials(p.name)} style={{ background: color }} />
-                {isActive && <span className="rp-dot" aria-hidden="true" />}
-              </span>
-              <span className="rp-text">
-                <b>{p.name}</b>
-                <small>{showLang ? `${languageName(p.lang)} · ${sub}` : sub}</small>
-              </span>
-              <span className="rp-call" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="2.5" y="6" width="13" height="12" rx="3" />
-                  <path d="M15.5 10.5 21 7.5v9l-5.5-3" />
-                </svg>
-              </span>
-            </button>
+            <div key={p.name} className={`rp ${isWaiting ? "waiting" : ""} ${isActive ? "active" : ""} ${askClass}`}>
+              <button type="button" className="rp-open" onClick={() => onOpen(p, color)}>
+                <span className="rp-ring">
+                  <Avatar className="rp-av" photo={p.photo} fallback={initials(p.name)} style={{ background: color }} />
+                  {isActive && <span className="rp-dot" aria-hidden="true" />}
+                </span>
+                <span className="rp-text">
+                  <b>{p.name}</b>
+                  <small>{showLang ? `${languageName(p.lang)} · ${sub}` : sub}</small>
+                </span>
+              </button>
+              <button type="button" className="rp-call" onClick={() => onCall(p, color)} aria-label={isWaiting ? t("waitingBanner", { name: p.name }) + ". " + t("joinNow") : t("videoCallPerson", { name: p.name })}>
+                <VideoGlyph size={20} />
+              </button>
+            </div>
           );
         })}
       </div>
@@ -167,7 +142,7 @@ export function RecentRow({
   );
 }
 
-/** Tap someone in Recent: who they are, and one button to call them again. */
+/** Tap someone in Recent or Contacts: who they are, one big button to call them, and "Are you free?". */
 export function PersonSheet({ person, color, link, onClose, onCalling, onRemoved }: { person: RecentPerson; color: string; link: string; onClose: () => void; onCalling: () => void; onRemoved: () => void }) {
   const t = useT();
   const [theirs, setTheirs] = useState<Strings | null>(null);
@@ -220,8 +195,9 @@ export function PersonSheet({ person, color, link, onClose, onCalling, onRemoved
           <span>{person.calls === 1 ? t("oneCall") : t("nCalls", { n: String(person.calls) })}</span>
         </div>
         <div className="bsheet-actions">
-          <button className="btn primary big" onClick={() => void call()}>
-            <PhoneGlyph /> {t("callPerson", { name: person.name })}
+          {/* "Call": their name is the heading just above (a screen reader hears it in full). */}
+          <button className="btn primary big pc-call" onClick={() => void call()} aria-label={t("videoCallPerson", { name: person.name })}>
+            <VideoGlyph size={24} /> {t("callBtn")}
           </button>
           <p className="pc-note">{person.pair ? t("callPairHint", { name: person.name }) : t("callPersonHint", { name: person.name })}</p>
           <AskRow person={person} />
@@ -345,10 +321,12 @@ function CheckGlyph() {
   );
 }
 
-function PhoneGlyph() {
+/** The video camera: the one picture for calling someone, everywhere. */
+export function VideoGlyph({ size = 22 }: { size?: number }) {
   return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
-      <path d="M6.6 10.8a15.5 15.5 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.6a1 1 0 0 1-.25 1z" />
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="6" width="13" height="12" rx="3" />
+      <path d="M15.5 10.5 21 7.5v9l-5.5-3" />
     </svg>
   );
 }

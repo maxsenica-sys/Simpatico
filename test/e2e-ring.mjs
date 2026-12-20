@@ -54,7 +54,7 @@ try {
   await max.goto(BASE);
 
   const call = async () => {
-    await max.getByRole("button", { name: "Call Ezgi" }).click();
+    await max.getByRole("button", { name: "Video call Ezgi" }).click();
     await max.waitForURL(new RegExp(`/r/${pair}$`));
     await max.getByRole("button", { name: /join with video/i }).click();
     await max.getByText(/Calling Ezgi…|Ringing…/).waitFor({ timeout: 10000 });

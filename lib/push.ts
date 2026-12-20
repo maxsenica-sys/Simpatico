@@ -108,26 +108,38 @@ export function markNotifyAsked() {
   } catch {}
 }
 /**
- * What the home screen may do about notifications by itself, right now:
- *  - "app": the iPhone app, and the phone has never been asked: its own question can be shown
- *    (followCards with `ask`);
- *  - "card": a browser that can notify and has not been asked: a small card with Turn on and
- *    Not now (a browser only shows its question after a tap);
- *  - null: nothing. Already answered (allowed or not), switched off on the Me page, offered here
- *    before, or this phone cannot notify (an iPhone browser before Simpatico is on the Home Screen).
+ * Whether the home screen may offer notifications by itself, right now: "card" (a small card
+ * with Turn on and Not now; the browser's or the phone's own question only follows that tap), or
+ * null: already answered (allowed or not), switched off on the Me page, offered before, or this
+ * phone cannot notify (an iPhone browser before Simpatico is on the Home Screen).
  */
-export async function notifyOffer(): Promise<"app" | "card" | null> {
+export async function notifyOffer(): Promise<"card" | null> {
   if (typeof window === "undefined" || notifyAsked() || !notifyEnabled()) return null;
   const n = app();
   if (n) {
     try {
       // The phone could not say: leave it for the next time the app is opened.
-      return notePerm((await n.status()).permission) === "default" ? "app" : null;
+      return notePerm((await n.status()).permission) === "default" ? "card" : null;
     } catch {
       return null;
     }
   }
   return pushSupported() && Notification.permission === "default" ? "card" : null;
+}
+
+/**
+ * The iPhone app's own page in the phone's Settings (to allow notifications there). False where
+ * it can't be opened from here: a browser, or an app from before it could.
+ */
+export async function openAppSettings(): Promise<boolean> {
+  const n = app();
+  if (!n?.openSettings) return false;
+  try {
+    await n.openSettings();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

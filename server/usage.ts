@@ -176,8 +176,9 @@ export function useSeconds(id: string | undefined, seconds: number, startedOutAt
  * per phone. Returns what it gave, or null.
  */
 export function unlock(id: string, code: string, now = Date.now()): "owner" | CodeKind | null {
-  const want = process.env.UNLOCK_CODE ?? "";
-  if (want && code.length === want.length && timingSafeEqual(Buffer.from(code), Buffer.from(want))) {
+  const want = codeKey(process.env.UNLOCK_CODE ?? "");
+  const typed = codeKey(code);
+  if (want && typed.length === want.length && timingSafeEqual(Buffer.from(typed), Buffer.from(want))) {
     const r = rec(id, now);
     r.unlimited = true;
     r.owner = true;
@@ -185,8 +186,10 @@ export function unlock(id: string, code: string, now = Date.now()): "owner" | Co
     log("usage_unlocked", { kind: "owner" });
     return "owner";
   }
-  const key = code.trim().toUpperCase();
-  const c = loadCodes()[key];
+  const all = loadCodes();
+  // Older codes were stored as SIMP-XXXX-XXXX: compared the same way, so they still work typed any way.
+  const key = typed && (all[typed] ? typed : Object.keys(all).find((k) => codeKey(k) === typed));
+  const c = key ? all[key] : undefined;
   if (!c) return null;
   if (!c.used.includes(id)) {
     if (c.used.length >= c.max) return null;
@@ -202,6 +205,19 @@ export function unlock(id: string, code: string, now = Date.now()): "owner" | Co
   return c.kind;
 }
 
+/**
+ * Codes are made to be read out and typed easily: 6 letters and digits, none that look or sound
+ * alike (no 0/O, 1/I/L, 2/Z, 5/S, 8/B). About 244 million codes; wrong guesses are limited
+ * (server.ts unlockRoute).
+ */
+const CODE_LETTERS = "ACDEFGHJKMNPQRTUVWXY34679";
+const CODE_LENGTH = 6;
+
+/** A code as typed or stored, compared without letter case, spaces or dashes. */
+export function codeKey(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
 /** Is this the owner's phone (unlocked with the owner's code)? */
 export function isOwner(id: unknown): id is string {
   return validDevice(id) && !!load()[id]?.owner;
@@ -211,12 +227,10 @@ export function isOwner(id: unknown): id is string {
 export function makeCode(ownerId: string, kind: CodeKind, max: number, now = Date.now()): string | null {
   if (!load()[ownerId]?.owner) return null;
   const all = loadCodes();
-  const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   let code = "";
   do {
-    const b = randomBytes(8);
-    code = "SIMP-" + Array.from(b.subarray(0, 4), (x) => A[x % A.length]).join("") + "-" + Array.from(b.subarray(4), (x) => A[x % A.length]).join("");
-  } while (all[code]);
+    code = Array.from(randomBytes(CODE_LENGTH), (x) => CODE_LETTERS[x % CODE_LETTERS.length]).join("");
+  } while (all[code] || Object.keys(all).some((k) => codeKey(k) === code));
   all[code] = { kind, max: Math.max(1, Math.min(1000, Math.floor(max))), used: [], created: now };
   codesDirty = true;
   log("usage_code_made", { kind, max });

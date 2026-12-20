@@ -584,8 +584,29 @@ async function unlockRoute(req: import("node:http").IncomingMessage, res: import
     b = JSON.parse(body || "{}");
   } catch {}
   if (!validDevice(b.device) || typeof b.code !== "string" || b.code.length > 100) return json(res, 400, { error: "bad-request" });
+  const ip = String(req.headers["fly-client-ip"] ?? req.socket.remoteAddress ?? "?");
+  if (wrongCodes(ip) >= WRONG_CODES_MAX || wrongCodes(b.device) >= WRONG_CODES_MAX) return json(res, 429, { error: "slow-down" });
   const kind = unlock(b.device, b.code.trim());
+  if (!kind) {
+    wrongCode(ip);
+    wrongCode(b.device);
+  }
   return json(res, kind ? 200 : 403, { ok: !!kind, kind });
+}
+
+/** Codes are short (server/usage.ts), so wrong ones are limited: 10 an hour per address and per phone. */
+const WRONG_CODES_MAX = 10;
+const WRONG_CODES_MS = 60 * 60_000;
+const wrongTries = new Map<string, number[]>();
+function wrongCodes(key: string, now = Date.now()): number {
+  const recent = (wrongTries.get(key) ?? []).filter((t) => now - t < WRONG_CODES_MS);
+  if (recent.length) wrongTries.set(key, recent);
+  else wrongTries.delete(key);
+  return recent.length;
+}
+function wrongCode(key: string, now = Date.now()) {
+  wrongTries.set(key, [...(wrongTries.get(key) ?? []), now]);
+  if (wrongTries.size > 20_000) for (const k of wrongTries.keys()) if (!wrongCodes(k, now)) wrongTries.delete(k);
 }
 
 /** The owner's phone makes a code to give someone: unlimited, a month unlimited, or 60 extra minutes. */

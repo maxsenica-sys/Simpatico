@@ -155,6 +155,8 @@ export type Allowance = {
   keep: boolean;
   /** Minutes this month brings: the plan's, or the free ones. */
   monthMinutes: number;
+  /** Extra minutes (a top-up, a code), used after the month's and kept until used. */
+  extraMinutes: number;
   /** This phone may make codes for other people. */
   owner: boolean;
   /** Unlimited until then (a month's code), or 0. */
@@ -201,6 +203,7 @@ export function allowance(id: string, now = Date.now()): Allowance {
     store: s ? { plan: s.plan, product: s.product, until: s.until, renews: s.renews !== false } : null,
     keep: !plans || plan !== "free",
     monthMinutes: month,
+    extraMinutes: Math.floor((r.bonus ?? 0) / 60),
     owner: !!r.owner,
     until,
     trialDaysLeft: trialLeft > 0 ? Math.ceil(trialLeft / DAY) : 0,

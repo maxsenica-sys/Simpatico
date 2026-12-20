@@ -22,7 +22,8 @@ import type { CaptionState, InPersonClientMsg, InPersonServerMsg } from "@/share
 import { CaptionBox } from "./CaptionBox";
 import { KeepSign } from "./KeepSign";
 import { FreeLine, LimitNotice } from "./FreeMinutes";
-import { deviceId } from "@/lib/usage";
+import { deviceId, keepLocked } from "@/lib/usage";
+import { KeepLocked } from "./KeepLocked";
 import { LanguageLine } from "./LanguageLine";
 import { useLang } from "./LangRoot";
 import { Logo } from "./Logo";
@@ -1140,6 +1141,8 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
             </div>
             </div>
             <div className="ip-end-more">
+            {/* Paid plans on, and no plan: kept only as the recovery copy. */}
+            {keepLocked() ? <KeepLocked /> : (
             <label className="check">
               <input
                 type="checkbox"
@@ -1155,6 +1158,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
                 <small className="muted">{t("keepTalksHint")}</small>
               </span>
             </label>
+            )}
             {storeFailed && <p className="small clear-warn">{t("talkStoreFailed")}</p>}
             {!keep && !storeFailed && <p className="muted small">{t("talkRecoveryNote", { n: String(RECOVERY_DAYS) })}</p>}
             <button className="btn" onClick={onEnd}>

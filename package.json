@@ -24,7 +24,8 @@
     "e2e:inperson-missed": "node test/e2e-inperson-missed.mjs",
     "e2e:free": "node test/e2e-free.mjs",
     "e2e:end": "node test/e2e-end.mjs",
-    "e2e:ask": "node test/e2e-ask.mjs"
+    "e2e:ask": "node test/e2e-ask.mjs",
+    "e2e:update": "node test/e2e-update.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

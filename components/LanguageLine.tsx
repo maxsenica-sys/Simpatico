@@ -4,10 +4,8 @@ import { useT } from "@/lib/i18n";
 import { autoDetect, langFromChoice } from "@/lib/prefs";
 import { loadProfile } from "@/lib/profile";
 import { baseLang, langInfo } from "@/shared/lang";
-import { LANGUAGES } from "@/shared/languages";
+import { LangDialog } from "./LangPicker";
 import { useLang } from "./LangRoot";
-
-const SORTED = [...LANGUAGES].sort((a, b) => a.native.localeCompare(b.native));
 
 /**
  * The language's name as written mid-sentence in the UI language ("español", "русский",
@@ -32,7 +30,10 @@ function regionalName(code: string, region: string, ui: string): string | null {
   }
 }
 
-/** The only place language is ever surfaced: one line, with a quiet "change". */
+/**
+ * The only place language is ever surfaced: one line, with a quiet "change", which opens the app's
+ * one language list (components/LangPicker.tsx) over the screen.
+ */
 export function LanguageLine() {
   const t = useT();
   const { lang, setLang } = useLang();
@@ -44,33 +45,26 @@ export function LanguageLine() {
   const [auto, setAuto] = useState(false);
   useEffect(() => setAuto(autoDetect()), []);
   const current = baseLang(lang.speaks) ?? "en";
+  const ui = baseLang(lang.ui) ?? current;
   return (
     <div className="langline">
-      {open ? (
-        <select
-          autoFocus
-          className="langselect"
+      <span>{t("youSpeak", { lang: (from && regionalName(current, from, ui)) || inlineName(current, ui, langInfo(lang.speaks).native) })}{auto ? ` / ${t("autoLangShort")}` : ""}</span>
+      <span className="dot">·</span>
+      <button className="link" onClick={() => setOpen(true)} aria-haspopup="dialog">
+        {t("change")}
+      </button>
+      {open && (
+        <LangDialog
+          title={t("ipYourLang")}
+          label={t("ipYourLang")}
           value={current}
-          onChange={(e) => {
-            setLang(langFromChoice(e.target.value));
+          ui={ui}
+          onPick={(code) => {
+            if (code) setLang(langFromChoice(code));
             setOpen(false);
           }}
-          onBlur={() => setOpen(false)}
-        >
-          {SORTED.map((l) => (
-            <option key={l.code} value={l.code}>
-              {l.native}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <>
-          <span>{t("youSpeak", { lang: (from && regionalName(current, from, baseLang(lang.ui) ?? current)) || inlineName(current, baseLang(lang.ui) ?? current, langInfo(lang.speaks).native) })}{auto ? ` / ${t("autoLangShort")}` : ""}</span>
-          <span className="dot">·</span>
-          <button className="link" onClick={() => setOpen(true)}>
-            {t("change")}
-          </button>
-        </>
+          onClose={() => setOpen(false)}
+        />
       )}
     </div>
   );

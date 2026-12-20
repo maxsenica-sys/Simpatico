@@ -243,7 +243,7 @@ try {
   const rows = await group.locator(".talk-row").evaluateAll((els) => els.map((e) => ({ title: e.querySelector("b").textContent, facts: [...e.querySelectorAll(".talk-facts > span")].map((s) => s.textContent), goes: e.querySelector(".talk-goes")?.textContent ?? null, chev: !!e.querySelector(".talk-chev") })));
   console.log("  rows:", rows.map((r) => `${r.title.slice(0, 24)} | ${r.facts.join(" · ")}${r.goes ? " | " + r.goes : ""}`).join("\n        "));
   if (rows.length !== 5) fail(`the list should show the 5 newest, shows ${rows.length}`);
-  const want = ["In person", "Maximilian Alexander von Hohenzollern-Sigmaringen", "In person", "Ayşe", "Leyla"];
+  const want = ["In person · Español", "Maximilian Alexander von Hohenzollern-Sigmaringen", "In person · Español", "Ayşe", "Leyla"];
   if (rows.map((r) => r.title).join("|") !== want.join("|")) fail("rows should be newest first: " + rows.map((r) => r.title).join(" | "));
   if (!rows[0].goes || !rows[1].goes || rows[2].goes || rows[3].goes) fail("only the two recovery copies should say Not kept");
   for (const r of rows.slice(0, 2)) if (!/^Not kept: deleted (today|tomorrow|in 2 days)$/.test(r.goes)) fail("a recovery copy should say when it deletes itself, says: " + r.goes);

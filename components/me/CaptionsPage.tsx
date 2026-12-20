@@ -1,21 +1,30 @@
 "use client";
-import type { CaptionPrefs, CaptionSize } from "@/lib/captionPrefs";
+import { CAPTION_SIZES, type CaptionPrefs, type CaptionSize } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
+import type { StringKey } from "@/i18n";
 import { hasMicModes } from "@/lib/native";
 import { Hint } from "./ui";
 
 const SIZES: CaptionSize[] = ["s", "m", "l", "xl"];
+/** Each size button shows an "A" of its size; a screen reader hears its name. */
+const SIZE_NAMES: Record<CaptionSize, StringKey> = { s: "sizeSmall", m: "sizeMedium", l: "sizeLarge", xl: "sizeXL" };
 
 /**
  * Me > Captions: the same settings as the call's transcript panel (components/CaptionSettings.tsx),
  * laid out for a page of their own: the choices as joined buttons, each with what it does beneath,
  * then the on/off ones as a list of switches. The keyboard line only where there is a keyboard.
+ * At the top, a caption as it will look (size, background, and Live's faint preview), which
+ * follows every change.
  */
 export function CaptionsPage({ prefs, onPrefs }: { prefs: CaptionPrefs; onPrefs: (p: CaptionPrefs) => void }) {
   const t = useT();
   return (
     <>
-      <div className="me-seg" role="radiogroup" aria-label={t("captionStyle")}>
+      <CaptionSample prefs={prefs} />
+      <h2 className="me-sect" id="me-style">
+        {t("captionStyle")}
+      </h2>
+      <div className="me-seg" role="radiogroup" aria-labelledby="me-style">
         {(["instant", "steady"] as const).map((st) => (
           <button key={st} type="button" role="radio" aria-checked={prefs.style === st} className={prefs.style === st ? "on" : ""} onClick={() => onPrefs({ ...prefs, style: st, styleSet: true })}>
             {t(st === "steady" ? "styleSteady" : "styleInstant")}
@@ -41,7 +50,7 @@ export function CaptionsPage({ prefs, onPrefs }: { prefs: CaptionPrefs; onPrefs:
       </h2>
       <div className="me-seg sizes" role="radiogroup" aria-labelledby="me-size">
         {SIZES.map((s, i) => (
-          <button key={s} type="button" role="radio" aria-checked={prefs.size === s} className={prefs.size === s ? "on" : ""} style={{ fontSize: `${0.8 + i * 0.18}rem` }} onClick={() => onPrefs({ ...prefs, size: s })}>
+          <button key={s} type="button" role="radio" aria-checked={prefs.size === s} aria-label={t(SIZE_NAMES[s])} className={prefs.size === s ? "on" : ""} style={{ fontSize: `${0.8 + i * 0.18}rem` }} onClick={() => onPrefs({ ...prefs, size: s })}>
             A
           </button>
         ))}
@@ -75,5 +84,22 @@ export function CaptionsPage({ prefs, onPrefs }: { prefs: CaptionPrefs; onPrefs:
       </div>
       <p className="me-keys">{t("shortcuts")}</p>
     </>
+  );
+}
+
+/**
+ * A caption as it will look in a call, over a dark stand-in for the video: the chosen size, the
+ * dark band when that is on, and with Live, the faint preview of words still being said. Only to
+ * look at: a screen reader skips it (the settings say the same in words).
+ */
+function CaptionSample({ prefs }: { prefs: CaptionPrefs }) {
+  const t = useT();
+  return (
+    <div className="cap-sample" aria-hidden="true" style={{ ["--sample-size" as string]: CAPTION_SIZES[prefs.size] }}>
+      <p className={prefs.box ? "boxed" : ""}>
+        {t("captionSample")}
+        {prefs.style === "instant" && <span className="cap-sample-tail"> {t("captionSampleMore")}</span>}
+      </p>
+    </div>
   );
 }

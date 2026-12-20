@@ -154,7 +154,7 @@ export function ProfileScreen() {
   }, [page]);
 
   const ui = baseLang(lang.ui) ?? "en";
-  const countryList = useMemo(() => countries(ui), [ui]);
+  const countryList = useMemo(() => countries(ui, p?.from), [ui, p?.from]);
   if (!p || !prefs) return <div className="boot" />;
 
   const open = (next: Page) => {

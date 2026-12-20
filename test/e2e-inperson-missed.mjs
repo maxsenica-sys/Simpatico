@@ -14,7 +14,8 @@ try {
     await page.goto(BASE);
     await page.evaluate(() => { localStorage.setItem("talk.name", "Max"); localStorage.setItem("talk.gender", "m"); });
     await page.goto(BASE + "/talk");
-    await page.getByRole("button", { name: "Spanish" }).or(page.getByRole("button", { name: "Español" })).first().click();
+    await page.getByRole("button", { name: /Or pick their language/ }).click();
+    await page.getByRole("dialog", { name: "Their language" }).getByRole("radio", { name: /Spanish/ }).first().click();
     await page.getByRole("button", { name: "Start" }).click();
     await page.locator(".ip-live").waitFor();
     await page.locator(".ip-half.me .ip-note").waitFor({ timeout: 30000 });

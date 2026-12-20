@@ -35,6 +35,19 @@ export const viewport: Viewport = {
   themeColor: "#0b0d10",
 };
 
+/**
+ * The iPhone app only: the text follows the size chosen in the phone's settings (Display & Text
+ * Size), as other apps' text does. The phone's body text size is read once before the first paint
+ * (and again on coming back to the app) and the whole page scales with it, from the 16px it is
+ * designed at: 17px is the phone's standard size. Kept between 14px and 19px, so every screen still
+ * fits; a browser (which has its own zoom) and anything that isn't an Apple web view stay as they are.
+ */
+const TEXT_SIZE = `(function(){if(!/SimpaticoApp\\//.test(navigator.userAgent))return;var d=document.documentElement;
+function fit(){var e=document.createElement("span");e.style.cssText="position:absolute;visibility:hidden;font-size:1px";e.style.font="-apple-system-body";
+d.appendChild(e);var px=parseFloat(getComputedStyle(e).fontSize);d.removeChild(e);if(!(px>1))return;
+d.style.fontSize=Math.min(19,Math.max(14,Math.round(16*px/17*2)/2))+"px"}
+try{fit();document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")fit()})}catch(e){}})();`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
@@ -43,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         {[400, 700, 800].map((w) => (
           <link key={w} rel="preload" href={`/fonts/nunito-latin-${w}-normal.woff2`} as="font" type="font/woff2" crossOrigin="anonymous" />
         ))}
+        <script dangerouslySetInnerHTML={{ __html: TEXT_SIZE }} />
       </head>
       <body>
         <TapFeel />

@@ -82,17 +82,28 @@ export function callLang(lang: ParticipantLang, p: Profile): ParticipantLang {
 
 export const TOPICS: Topic[] = ["sport", "family", "work", "school", "travel", "food", "gaming", "music", "health", "faith"];
 
-/** Every country, named in the UI language, sorted. */
-export function countries(ui: string): { code: string; name: string }[] {
+/** Codes the world no longer uses that phones still name (Burma, Zaire, East Germany...), each the same as a current one. */
+const RETIRED = /^(AN|BU|CS|DD|DY|FX|HV|NH|RH|SU|TP|UK|VD|YD|YU|ZR)$/;
+
+/**
+ * Every country, named in the UI language, sorted, each name once. Retired codes are left out
+ * (they would list a country twice), except `keep`: a code a profile saved before, which then
+ * stands for that name.
+ */
+export function countries(ui: string, keep?: string | null): { code: string; name: string }[] {
   const codes: string[] = [];
   for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) codes.push(String.fromCharCode(a, b));
   let names: Intl.DisplayNames | null = null;
   try {
     names = new Intl.DisplayNames([ui], { type: "region", fallback: "none" });
   } catch {}
-  return codes
+  const all = codes
     .map((code) => ({ code, name: names?.of(code) ?? "" }))
-    .filter((c) => c.name && c.name !== c.code && !/^(EU|EZ|UN|QO|XA|XB|ZZ)$/.test(c.code))
+    .filter((c) => c.name && c.name !== c.code && !/^(EU|EZ|UN|QO|XA|XB|ZZ)$/.test(c.code) && (!RETIRED.test(c.code) || c.code === keep));
+  const kept = all.find((c) => c.code === keep);
+  const seen = new Set<string>(kept ? [kept.name] : []);
+  return all
+    .filter((c) => c === kept || (!seen.has(c.name) && seen.add(c.name)))
     .sort((x, y) => x.name.localeCompare(y.name, ui));
 }
 

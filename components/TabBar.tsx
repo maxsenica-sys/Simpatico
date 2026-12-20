@@ -50,7 +50,7 @@ export function TabBar({ active }: { active: "home" | "me" }) {
         </span>
         <span>{busy ? t("starting") : t("tabCall")}</span>
       </button>
-      <Link href="/profile" className={`tab ${active === "me" ? "on" : ""}`} aria-label={t("openProfile")} aria-current={active === "me" ? "page" : undefined}>
+      <Link href="/profile" className={`tab ${active === "me" ? "on" : ""}`} aria-current={active === "me" ? "page" : undefined}>
         <Avatar className="avatar tab-avatar" photo={photo} fallback={
             initial || (
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">

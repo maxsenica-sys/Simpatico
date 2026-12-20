@@ -217,6 +217,8 @@ try {
     const r3 = (await (await fetch(`${BASE}/api/rooms`, { method: "POST" })).json()).code;
     await p.goto(`${BASE}/r/${r3}`);
     await p.getByLabel("Your name").fill("Sam");
+    if (await p.locator(".gender-select").count()) fail("gender should sit behind More options");
+    await p.getByRole("button", { name: "More options" }).click();
     const g = await p.locator(".gender-select").inputValue();
     if (g !== "x") fail("gender should default to Prefer not to say, is " + g);
     if (!(await p.getByText("Gender (optional)").count())) fail("the gender field should say it's optional");

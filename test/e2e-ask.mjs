@@ -76,10 +76,10 @@ try {
   await max.goto(BASE);
 
   const card = () => ezgi.getByRole("dialog", { name: "Max: Are you free?" });
-  const row = () => max.locator("button.rp", { hasText: "Ezgi" });
+  const row = () => max.locator(".rp", { hasText: "Ezgi" });
   const ask = async (first) => {
-    // Ezgi's details: hold (here: right-click) her in Recent.
-    await row().click({ button: "right" });
+    // Ezgi's details: tap her in Recent (the video button beside her calls).
+    await row().locator(".rp-open").click();
     const sheet = max.getByRole("dialog", { name: "Ezgi" });
     await sheet.waitFor({ timeout: 5000 });
     const btn = sheet.getByRole("button", { name: "Are you free?" });

@@ -103,6 +103,7 @@ try {
   await a.getByText("Add your name").waitFor();
   if (await a.locator(".call").count()) throw new Error("joined without a name");
   await a.locator(".field input").fill("Max");
+  await a.locator(".join-more").click(); // gender sits behind "More options"
   await a.locator(".gender-select").selectOption("m");
   await a.getByRole("button", { name: "Join with video" }).click();
   await a.getByText("Waiting for them to join").waitFor();
@@ -137,6 +138,7 @@ try {
   await b.getByText("Konuştuğun dil: Türkçe").waitFor();
   await b.screenshot({ path: OUT + "2-guest-join-tr.png" });
   await b.locator(".field input").fill("Ayşe");
+  await b.locator(".join-more").click();
   await b.locator(".gender-select").selectOption("f");
   // Ayşe has a profile photo: it should reach Max's phone directly and land in his Recent.
   await b.evaluate(() => {
@@ -353,8 +355,9 @@ try {
 
   step("Recent: A's home screen now shows Ayşe with her photo, and her card offers to call her again");
   await a.goto(BASE);
-  // A tap calls her straight away (their own room); holding opens her details.
-  await a.getByRole("button", { name: "Call Ayşe" }).click({ button: "right" });
+  // A tap on her opens her details; the video button beside her calls her straight away.
+  if (!(await a.getByRole("button", { name: "Video call Ayşe" }).count())) throw new Error("no video call button on Ayşe's row");
+  await a.locator(".rp-open", { hasText: "Ayşe" }).click();
   await a.getByText("Speaks Turkish").waitFor();
   await a.getByText("1 call", { exact: true }).waitFor();
   const photoShown = await a.locator(".pc-av img").count();

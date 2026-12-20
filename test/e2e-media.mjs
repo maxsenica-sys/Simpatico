@@ -31,8 +31,10 @@ try {
   await max.waitForURL(/\/r\/[a-z0-9]{6}$/);
   const url = max.url();
   const room = url.split("/").pop();
+  await max.getByRole("button", { name: "More options" }).click();
   await max.getByRole("button", { name: /join audio only/i }).click();
   await ezgi.goto(url);
+  await ezgi.getByRole("button", { name: "More options" }).click();
   await ezgi.getByRole("button", { name: /join audio only/i }).click();
   await max.waitForFunction(() => document.querySelector(".no-video .stage-name, .stage-name"), null, { timeout: 20000 });
   await max.waitForTimeout(1500);

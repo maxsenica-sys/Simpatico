@@ -8,7 +8,9 @@ const step = (s) => console.log("•", s);
 const b = await chromium.launch();
 const opts = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "en-AU", permissions: ["clipboard-read", "clipboard-write"] };
 const oldApp = await (await b.newContext(opts)).newPage();
-const newApp = await (await b.newContext(opts)).newPage();
+// The new icon is on an iPhone: the home screen offers bringing data over only on a phone.
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const newApp = await (await b.newContext({ ...opts, userAgent: IPHONE })).newPage();
 try {
   step("Old icon has a profile, saved words, photo, call card, Recent with a shared room, settings");
   await oldApp.goto(BASE);
@@ -45,7 +47,7 @@ try {
   console.log(`  all ${Object.keys(before).length} items identical on the new icon`);
 
   step("Straight to home on the new icon: Ezgi in Recent");
-  await newApp.getByRole("button", { name: "Call Ezgi" }).waitFor();
+  await newApp.getByRole("button", { name: "Video call Ezgi" }).waitFor();
 
   step("Rubbish pasted: a calm message, nothing changed");
   await newApp.goto(BASE + "/profile#move");

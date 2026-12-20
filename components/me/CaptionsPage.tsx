@@ -7,7 +7,8 @@ import { Hint } from "./ui";
 const SIZES: CaptionSize[] = ["s", "m", "l", "xl"];
 
 /**
- * Me > Captions: the same settings as the call's transcript panel (components/CaptionSettings.tsx),
+ * Me > Captions: every caption setting (a call's More > Captions has the three worth changing
+ * mid-call: components/CaptionsSheet.tsx; Long speech and "Caption only my voice" are only here),
  * laid out for a page of their own: the choices as joined buttons, each with what it does beneath,
  * then the on/off ones as a list of switches. The keyboard line only where there is a keyboard.
  */
@@ -56,11 +57,12 @@ export function CaptionsPage({ prefs, onPrefs }: { prefs: CaptionPrefs; onPrefs:
           <input type="checkbox" role="switch" className="switch" checked={prefs.focus} aria-describedby="me-focus-hint" onChange={(e) => onPrefs({ ...prefs, focus: e.target.checked })} />
         </label>
         {/* The iPhone's own Mic Mode panel (Voice Isolation): the phone only opens it while the
-            microphone is in use, so here it is explained, and the call's More menu opens it. */}
+            microphone is in use, so here it is explained, and the call's More menu opens it. Called
+            by the same name as there, so it is one control with one name. */}
         {hasMicModes() && (
           <div className="me-row">
             <span className="me-lbl">
-              {t("micModes")}
+              {t("voiceIsolation")}
               <small>{t("micModesHint")}</small>
             </span>
           </div>

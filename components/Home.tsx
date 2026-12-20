@@ -3,6 +3,7 @@ import { shareOrigin } from "@/shared/site";
 import { UnsavedTalk } from "./UnsavedTalk";
 import { CodeFromLink, FreeLine } from "./FreeMinutes";
 import { NotifyAsk } from "./NotifyAsk";
+import { SourceAsk } from "./SourceAsk";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -107,6 +108,8 @@ export function Home() {
         <CodeFromLink />
         {/* Once per phone: call notifications offered here, so nobody has to find the setting. */}
         <NotifyAsk />
+        {/* After the first call, once: where they found Simpatico (it used to be on the end of a call). */}
+        <SourceAsk />
         <FreeLine className="home-free" />
 
         <nav className="home-actions">

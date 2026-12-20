@@ -1,9 +1,9 @@
 "use client";
 import { createPortal } from "react-dom";
-import { RECOVERY_DAYS, callTalkId, getTalk, keepsTalks, mergeLines, setKeepTalks, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
+import { callTalkId, getTalk, mergeLines, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
 import { LimitNotice } from "./FreeMinutes";
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { worst, type CallLike, type CallState, type Participant } from "@/lib/call";
 import { NativeVideo, isNativeStream } from "./NativeVideo";
 import { CAPTION_SIZES, loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
@@ -16,26 +16,27 @@ import { feel } from "@/lib/haptics";
 import { BRAND } from "@/shared/brand";
 import { Captions } from "./Captions";
 import { CaptionBox } from "./CaptionBox";
-import { LogoMark } from "./Logo";
 import { Notice } from "./Notice";
 import { SelfView, type SelfMode } from "./SelfView";
 import { ShareLink } from "./ShareLink";
 import { Transcript } from "./Transcript";
 import { detectEnv } from "@/lib/env";
 import { hasMicModes, showMicModes } from "@/lib/native";
-import { suggestNames } from "@/lib/suggest";
-import { MAX_WORDS, loadProfile, myCallCode, saveProfile } from "@/lib/profile";
-import { followCards, markNotifyAsked, noteWhenHidden, notifyEnabled, pushPermission } from "@/lib/push";
+import { myCallCode } from "@/lib/profile";
+import { followCards, noteWhenHidden, pushPermission } from "@/lib/push";
 import { loadRecent, noteCall, notePair, notePhoto, noteTime } from "@/lib/recent";
 import { myKey, pairCode } from "@/lib/pair";
 import { usePhoneCall } from "@/lib/phoneCalls";
 import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
 import { OwnWords } from "./OwnWords";
-import { answerSource, sourceAsked } from "@/lib/source";
-import { notNowAfterCall, offerAfterCall } from "@/lib/getApp";
+import { EndScreen } from "./EndScreen";
+import { CaptionsSheet } from "./CaptionsSheet";
+import { useDismiss, useLongPress } from "@/lib/useDismiss";
 
 const OWN_LINE_MS = 5000;
+/** Groups: how long the people strip stays after it appears. */
+const STRIP_MS = 5000;
 const NO_VIDEO_GRACE_MS = 4000;
 /** How long "can't talk right now" shows before going back home. */
 const DECLINED_MS = 2500;
@@ -73,10 +74,19 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   const [selfMode, setSelfMode] = useState<SelfMode>("small");
   const [transcript, setTranscript] = useState(false);
   const [more, setMore] = useState(false);
+  /** More > Captions: size, background, Live or Steady. */
+  const [capsOpen, setCapsOpen] = useState(false);
+  /** Group calls: the person tapped in the people strip stays on the main screen (null: whoever talks). */
+  const [pinned, setPinned] = useState<string | null>(null);
   const [fit, setFit] = useState<"cover" | "contain">("cover");
   const [now, setNow] = useState(() => Date.now());
   const [connectedAt, setConnectedAt] = useState<number | null>(null);
   const [reportFor, setReportFor] = useState<{ name: string; seat: string } | null>(null);
+  // The More menu closes on a touch outside it and on Escape (lib/useDismiss.ts), and whenever
+  // what it offers changes underneath it (below).
+  const moreMenu = useRef<HTMLDivElement>(null);
+  const moreBtn = useRef<HTMLButtonElement>(null);
+  useDismiss(more, () => setMore(false), [moreMenu, moreBtn]);
   // Their name over the video shows for a few seconds when they appear, then gets out of the way.
   const [labelSince, setLabelSince] = useState(() => Date.now());
 
@@ -236,22 +246,25 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   const talkRef = useRef(talk);
   talkRef.current = talk;
   const [storeFailed, setStoreFailed] = useState(false);
-  const stash = (open: boolean) => {
+  const stash = (open: boolean): Promise<boolean> => {
     const t = talkRef.current();
-    if (!t.lines.length) return;
+    if (!t.lines.length) return Promise.resolve(false);
     touchCallTalk(call.info.room, t.id);
-    void stashTalk(t, open).then((ok) => setStoreFailed(!ok));
+    return stashTalk(t, open).then((ok) => {
+      setStoreFailed(!ok);
+      return ok;
+    });
   };
   const stashRef = useRef(stash);
   stashRef.current = stash;
   const finals = s.transcript.filter((l) => l.final).length + s.transcript.filter((l) => l.other).length;
   useEffect(() => {
     if (!finals) return;
-    const id = setTimeout(() => stashRef.current(s.phase !== "ended"), s.phase === "ended" ? 0 : 600);
+    const id = setTimeout(() => void stashRef.current(s.phase !== "ended"), s.phase === "ended" ? 0 : 600);
     return () => clearTimeout(id);
   }, [finals, s.phase]);
   useEffect(() => {
-    const now = () => stashRef.current(true);
+    const now = () => void stashRef.current(true);
     const hidden = () => document.visibilityState !== "visible" && now();
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("pagehide", now);
@@ -268,7 +281,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
     saveTranscript(text, `transcript-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`);
   };
 
-  // Keyboard shortcuts (laptops): M mute, V camera, T transcript, Esc close.
+  // Keyboard shortcuts (laptops): M mute, V camera, T chat, Esc close.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -277,6 +290,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       if (k === "escape") {
         setTranscript(false);
         setInvite(false);
+        setMore(false);
       } else if (k === "m") call.setMuted(!call.getState().muted);
       else if (k === "v" && !call.getState().audioOnly) call.setCamera(!call.getState().camOn);
       else if (k === "t") setTranscript((v) => !v);
@@ -286,7 +300,21 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [call]);
-  const stage: Participant | undefined = s.participants.find((p) => p.id === s.activeId) ?? s.participants[0];
+  // A person tapped in a group's people strip stays on the main screen until tapped again (or gone).
+  const stage: Participant | undefined = s.participants.find((p) => p.id === pinned) ?? s.participants.find((p) => p.id === s.activeId) ?? s.participants[0];
+  useEffect(() => {
+    if (pinned && !s.participants.some((p) => p.id === pinned)) setPinned(null);
+  }, [pinned, s.participants]);
+  // What More offers changed (the call connected or dropped, audio only on either side, the camera,
+  // someone came or went, the chat or captions opened): it closes rather than show the old choices.
+  useEffect(() => {
+    setMore(false);
+  }, [s.phase, s.audioOnly, s.camOn, s.noMic, s.participants.length, stage?.partnerAudioOnly, transcript, capsOpen, reportFor]);
+  // Groups: the people strip gets out of the way after a few seconds; a tap on the picture brings it back.
+  const [stripAt, setStripAt] = useState(() => Date.now());
+  useEffect(() => {
+    setStripAt(Date.now());
+  }, [s.participants.length, s.phase]);
   // The name label and "Captions on" start their few seconds again whenever the call (re)connects
   // or someone else is on the main screen.
   useEffect(() => {
@@ -368,7 +396,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [declinedNow]);
 
-  if (s.phase === "ended") return <EndScreen call={call} s={s} onSave={save} onRejoin={onRejoin}  onKeep={() => stash(false)} storeFailed={storeFailed} />;
+  if (s.phase === "ended") return <EndScreen call={call} s={s} talkId={talkRef.current().id} onStore={() => stash(false)} onSave={save} onRejoin={onRejoin} storeFailed={storeFailed} />;
   if (s.phase === "limit")
     return <LimitNotice />;
   if (s.phase === "unavailable")
@@ -440,7 +468,11 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         : stage.bg && !stage.away && !group
         ? t("isOnVoice", { name: stage.name }) // their picture (or initials), and why there is no video
         : stageAudioOnly
-        ? t("youAreAudioOnly")
+        ? s.audioOnly
+          ? t("youAreAudioOnly") // said as yours, with how to get video back (it was read as theirs)
+          : s.camOn
+            ? "" // theirs: the line at the top says so
+            : t("theyAreAudioOnly")
         : stage.remoteCam === false
           ? group
             ? ""
@@ -585,13 +617,16 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         });
     }
   }
-  // Your own video on the bottom half of the screen (the right half in landscape).
-  const split = !!(s.camOn && s.selfVideo && selfMode === "split");
+  // Groups: the people strip shows for a few seconds after anything changes, then a tap brings it back.
+  const stripShown = now - stripAt < STRIP_MS;
 
   return (
     <main
-      className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${split ? "split" : ""}`}
-      style={{ ["--cap-size" as string]: CAPTION_SIZES[prefs.size] }}
+      className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""}`}
+      // The size picked (the stylesheet keeps it smaller on a phone on its side).
+      style={{ ["--cap-pick" as string]: CAPTION_SIZES[prefs.size] }}
+      // A tap on the picture brings back the people strip (groups).
+      onClick={() => group && setStripAt(Date.now())}
     >
       {/* They declined, or will call back: the whole screen says so, like a phone, then home. */}
       {declined && callee && typeof document !== "undefined" && createPortal(
@@ -638,25 +673,26 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
               {stageAudioOnly ? <AudioOnlyIcon size={44} /> : <CameraIcon off size={44} />}
             </div>
           )}
+          {/* Just their name: reporting or blocking them is under More, out of reach of a stray tap. */}
           {stage.name && (
-            <button className="stage-name" onClick={() => setReportFor({ name: stage.name, seat: stage.id })} aria-label={t("reportBlockTitle", { name: stage.name })}>
-              {stage.name} <span aria-hidden="true">⋯</span>
-            </button>
+            <p className="stage-name" dir="auto">
+              {stage.name}
+            </p>
           )}
           {placeholder && <p>{placeholder}</p>}
         </div>
       )}
       {connected && stage?.name && placeholder === null && (
-        <button className={`stage-label ${now - labelSince > 5000 ? "quiet" : ""}`} onClick={() => setReportFor({ name: stage.name, seat: stage.id })} aria-label={t("reportBlockTitle", { name: stage.name })}>
-          {stage.name} <span aria-hidden="true">⋯</span>
-        </button>
+        <span className={`stage-label ${now - labelSince > 5000 ? "quiet" : ""}`} dir="auto">
+          {stage.name}
+        </span>
       )}
 
       {status && !declined && (
         <div className="call-status">
           {!(calling && answeredAway) && <div className="spinner" aria-hidden="true" />}
           <p>{status}</p>
-          {s.phase === "waiting" && !calling && <ShareLink url={shareUrl} qr={group || wide} compact={split} />}
+          {s.phase === "waiting" && !calling && <ShareLink url={shareUrl} qr={group || wide} />}
           {calling && !s.ring && waitedLong && (
             <>
               <p className="muted small ring-hint">{t("ringNoAnswer", { name: callee ?? "" })}</p>
@@ -719,11 +755,16 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         <div className="topbar" onClick={(e) => e.stopPropagation()}>
           <div className="pills">
             <div className="pills-l">
-            <button className={`cc-pill ${ccState} ${ccState === "ok" && now - labelSince > 6000 ? "quiet" : ""}`} onClick={() => setTranscript(true)} aria-label={t("showTranscript")}>
-              <span className="dot" />
-              {ccState === "ok" ? t("captionsOn") : ccState === "paused" ? t("captionsPaused") : t("captionsUnavailable")}
-            </button>
-            {group && <span className="cc-pill count">{t("peopleCount", { n: String(s.participants.length + 1) })}</span>}
+            {/* What the captions are doing; a tap opens their settings (as More > Captions). */}
+            {(() => {
+              const said = ccState === "ok" ? t("captionsOn") : ccState === "paused" ? t("captionsPaused") : t("captionsUnavailable");
+              return (
+                <button className={`cc-pill ${ccState} ${ccState === "ok" && now - labelSince > 6000 ? "quiet" : ""}`} onClick={() => setCapsOpen(true)} aria-label={`${said}, ${t("captionSettings")}`}>
+                  <span className="dot" />
+                  {said}
+                </button>
+              );
+            })()}
             {/* "I'm in the same room" is on: always visible, in green, and a tap opens where it's changed. */}
             {s.inRoom && (
               <button className="cc-pill room-on" onClick={() => setMore(true)} aria-label={t("sameRoomQuiet")} title={t("sameRoomQuiet")}>
@@ -743,14 +784,14 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
             <Ctrl label={t("lblMic")} title={s.muted ? t("unmute") : t("mute")} danger={s.muted} active={s.meSpeaking && !s.muted} onClick={() => call.setMuted(!s.muted)}>
               <MicIcon off={s.muted} />
             </Ctrl>
-            {/* Second slot: the camera, or the way back to video once on audio only. */}
+            {/* Second slot: the camera. On audio only it stays the camera, crossed out, and turns video back on. */}
             {!s.audioOnly ? (
               <Ctrl label={t("lblCamera")} title={s.camOn ? t("cameraOff") : t("cameraOn")} danger={!s.camOn} onClick={() => call.setCamera(!s.camOn)}>
                 <CameraIcon off={!s.camOn} />
               </Ctrl>
             ) : (
-              <Ctrl label={t("lblVideo")} title={t("goVideo")} onClick={() => call.setAudioOnly(false)}>
-                <CameraIcon off={false} />
+              <Ctrl label={t("lblCamera")} title={t("goVideo")} danger onClick={() => call.setAudioOnly(false)}>
+                <CameraIcon off />
               </Ctrl>
             )}
             <Ctrl label={t("lblText")} title={t("showTranscript")} badge={s.unreadMedia} onClick={() => setTranscript(true)}>
@@ -758,7 +799,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
             </Ctrl>
             {/* Things changed once or rarely live under More, so five buttons fit in one row
                 with their labels on one line in every language. */}
-            <Ctrl label={t("lblMore")} title={t("moreTitle")} green={s.inRoom} onClick={() => setMore((v) => !v)}>
+            <Ctrl label={t("lblMore")} title={t("moreTitle")} green={s.inRoom} expanded={more} btnRef={moreBtn} onClick={() => setMore((v) => !v)}>
               <MoreIcon />
             </Ctrl>
             <Ctrl label={t("lblEnd")} title={t("endCall")} danger onClick={end}>
@@ -766,7 +807,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
             </Ctrl>
           </div>
           {more && (
-            <div className="more-menu" role="menu">
+            <div className="more-menu" role="menu" ref={moreMenu}>
               {!s.audioOnly && (
                 <button
                   role="menuitem"
@@ -798,6 +839,19 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
                   {s.inRoom ? "✓" : ""}
                 </i>
               </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setCapsOpen(true);
+                  setMore(false);
+                }}
+              >
+                <CaptionsIcon />
+                <span>
+                  {t("lblCaptions")}
+                  <small>{t("captionsMenuHint")}</small>
+                </span>
+              </button>
               {/* The iPhone's own Mic Mode panel: it only opens while the microphone is in use, as now. */}
               {hasMicModes() && !s.noMic && (
                 <button
@@ -814,26 +868,47 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
                   </span>
                 </button>
               )}
-              {!group && stage?.name && (
-                <button
-                  role="menuitem"
-                  onClick={() => {
-                    setReportFor({ name: stage.name, seat: stage.id });
-                    setMore(false);
-                  }}
-                >
-                  <FlagIcon />
-                  <span>{t("reportBlockTitle", { name: stage.name })}</span>
-                </button>
-              )}
+              {/* Reporting or blocking: only from here (and a long press on a group's tile), never a stray tap. */}
+              {(group ? s.participants : stage ? [stage] : [])
+                .filter((p) => p.name)
+                .map((p) => (
+                  <button
+                    key={p.id}
+                    role="menuitem"
+                    className="more-report"
+                    onClick={() => {
+                      setReportFor({ name: p.name, seat: p.id });
+                      setMore(false);
+                    }}
+                  >
+                    <FlagIcon />
+                    <span>{t("reportBlockTitle", { name: p.name })}</span>
+                  </button>
+                ))}
             </div>
           )}
         </div>
 
+        {/* Groups: who is in the call (with how many), for a few seconds; a tap on the picture brings it back.
+            A tap on someone puts them on the main screen (again: back to whoever talks); a long press
+            reports or blocks them. */}
         {group && s.participants.length > 0 && (
-          <div className="people" onClick={(e) => e.stopPropagation()}>
+          <div className={`people ${stripShown ? "" : "tucked"}`} inert={!stripShown} onClick={(e) => e.stopPropagation()} onPointerDown={() => setStripAt(Date.now())}>
+            <div className="people-count" role="status" aria-label={t("peopleCount", { n: String(s.participants.length + 1) })}>
+              <b aria-hidden="true">{s.participants.length + 1}</b>
+              <span aria-hidden="true">{t("inCallLabel")}</span>
+            </div>
             {s.participants.map((p) => (
-              <PersonTile key={p.id} p={p} active={p.id === stage?.id} showVideo={!s.audioOnly && p.videoOk && s.participants.length < 4} onMore={() => setReportFor({ name: p.name, seat: p.id })} />
+              <PersonTile
+                key={p.id}
+                p={p}
+                active={p.id === stage?.id}
+                pinned={p.id === pinned}
+                showVideo={!s.audioOnly && p.videoOk && s.participants.length < 4}
+                label={t(p.id === pinned ? "unpinPerson" : "pinPerson", { name: p.name })}
+                onTap={() => setPinned((x) => (x === p.id ? null : p.id))}
+                onLong={() => setReportFor({ name: p.name, seat: p.id })}
+              />
             ))}
             {s.participants.length + 1 < s.max && (
               <button className="person invite-tile" onClick={() => setInvite(true)} aria-label={t("inviteMore")}>
@@ -878,7 +953,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       )}
 
       {prefs.long === "room" ? (
-        <CaptionBox captions={s.captions} names={names} lang={call.info.lang.reads} speaking={connected && anySpeaking} />
+        <CaptionBox captions={s.captions} names={names} lang={call.info.lang.reads} speaking={connected && anySpeaking} whole />
       ) : (
         <Captions captions={s.captions} names={names} lang={call.info.lang.reads} speaking={connected && anySpeaking} onEarlier={() => setTranscript(true)} />
       )}
@@ -888,6 +963,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           name={reportFor.name}
           room={call.info.room}
           seat={reportFor.seat}
+          endsCall={!group}
           onClose={() => setReportFor(null)}
           onBlocked={() => {
             setReportFor(null);
@@ -900,8 +976,6 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         <Transcript
           lines={s.transcript}
           names={s.names}
-          prefs={prefs}
-          onPrefs={changePrefs}
           onSave={save}
           onClose={() => setTranscript(false)}
           onReport={(id) => call.report(id)}
@@ -915,6 +989,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           }}
         />
       )}
+      {capsOpen && <CaptionsSheet prefs={prefs} onPrefs={changePrefs} onClose={() => setCapsOpen(false)} />}
       {invite && (
         <div className="sheet invite-sheet" role="dialog" aria-modal="true" aria-label={t("inviteMore")} onClick={(e) => e.stopPropagation()}>
           <header className="sheet-head">
@@ -945,7 +1020,9 @@ function RemoteAudio({ stream, muted, onBlocked }: { stream: MediaStream | null;
   return <audio ref={ref} className="remote-audio" autoPlay />;
 }
 
-function PersonTile({ p, active, showVideo, onMore }: { p: Participant; active: boolean; showVideo: boolean; onMore: () => void }) {
+/** One person in a group's strip: a tap puts them on the main screen (or back), a long press reports or blocks them. */
+function PersonTile({ p, active, pinned, showVideo, label, onTap, onLong }: { p: Participant; active: boolean; pinned: boolean; showVideo: boolean; label: string; onTap: () => void; onLong: () => void }) {
+  const press = useLongPress(onLong, onTap);
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const v = ref.current;
@@ -956,12 +1033,18 @@ function PersonTile({ p, active, showVideo, onMore }: { p: Participant; active: 
   }, [p.stream, showVideo]);
   return (
     <div
-      className={`person ${p.speaking ? "speaking" : ""} ${active ? "active" : ""} ${p.connected ? "" : "pending"}`}
+      className={`person ${p.speaking ? "speaking" : ""} ${active ? "active" : ""} ${pinned ? "pinned" : ""} ${p.connected ? "" : "pending"}`}
       title={p.name}
       role="button"
+      aria-label={label}
+      aria-pressed={pinned}
       tabIndex={0}
-      onClick={onMore}
-      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && onMore()}
+      {...press}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        onTap();
+      }}
     >
       {showVideo && p.stream ? (
         <div className="avatar">
@@ -983,148 +1066,6 @@ function initials(name: string) {
   return ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts.at(-1)![0] : "")).toUpperCase();
 }
 
-/** After hanging up: call again, a new call, save the transcript. */
-function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: CallLike; s: CallState; onSave: () => void; onRejoin: () => void; onKeep?: () => void; storeFailed?: boolean }) {
-  const t = useT();
-  const [keep, setKeep] = useState(false);
-  useEffect(() => setKeep(keepsTalks()), []);
-  /** In a browser on an iPhone or iPad, once the app is on the App Store: its page (lib/getApp.ts). */
-  const [getApp, setGetApp] = useState<string | null>(null);
-  useEffect(() => void offerAfterCall().then(setGetApp), []);
-  const hadCall = s.startedAt !== null;
-  const minutes = s.startedAt && s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0;
-  const duration = minutes < 1 ? t("underMinute") : t("minutesShort", { n: String(minutes) });
-  const people = Object.values(s.names).filter(Boolean);
-  const hasTranscript = s.transcript.some((l) => l.final);
-  // A fresh call of the same kind (one-to-one or group), straight to its join screen.
-  const [starting, setStarting] = useState(false);
-  const newCall = async () => {
-    setStarting(true);
-    try {
-      const res = await fetch(`/api/rooms?kind=${s.kind}`, { method: "POST" });
-      const { code } = (await res.json()) as { code: string };
-      location.assign(`/r/${code}`);
-    } catch {
-      setStarting(false);
-    }
-  };
-  // The extras fold away under one-line rows (one open at a time), so the whole page fits one
-  // screen whatever the phone: nothing below the fold, nothing to scroll for.
-  const [openRow, setOpenRow] = useState<string | null>(null);
-  const fold = (id: string) => ({ open: openRow === id, toggle: () => setOpenRow((o) => (o === id ? null : id)) });
-  return (
-    <main className="screen end-screen">
-      <div className={`end-card ${openRow ? "has-open" : ""}`}>
-        <div className="end-main">
-          <header className="end-top">
-            <div className="end-badge" aria-hidden="true">
-              <LogoMark size={34} />
-            </div>
-            <div>
-              <h1>{t("callEnded")}</h1>
-              {s.endedBy !== null && <p className="end-by">{s.endedBy ? t("leftCall", { name: s.endedBy }) : t("peerLeft")}</p>}
-              {hadCall && <p className="muted small">{people.length ? t("callSummary", { minutes: duration, names: people.join(", ") }) : t("callSummaryAlone", { minutes: duration })}</p>}
-            </div>
-          </header>
-
-          <nav className="end-actions">
-            <button className="tile primary" onClick={onRejoin}>
-              <span className="tile-icon" aria-hidden="true">
-                <PhoneIcon />
-              </span>
-              {t("callAgain")}
-            </button>
-            <button className="tile" onClick={() => void newCall()} disabled={starting}>
-              <span className="tile-icon" aria-hidden="true">
-                ＋
-              </span>
-              {starting ? t("starting") : t("newCall")}
-            </button>
-            <Link className="tile" href="/">
-              <span className="tile-icon" aria-hidden="true">
-                ⌂
-              </span>
-              {t("backHome")}
-            </Link>
-            {hasTranscript && (
-              <button className="tile" onClick={onSave}>
-                <span className="tile-icon" aria-hidden="true">
-                  ⤓
-                </span>
-                {t("saveTranscript")}
-              </button>
-            )}
-          </nav>
-        </div>
-
-        <div className="end-side">
-          {hasTranscript && onKeep && (
-            <label className="check end-keep">
-              <input
-                type="checkbox"
-                checked={keep}
-                onChange={(e) => {
-                  setKeep(e.target.checked);
-                  setKeepTalks(e.target.checked);
-                  onKeep();
-                }}
-              />
-              <span>
-                {keep ? t("talkKept") : t("keepTalks")}
-                <small className="muted">{hasTranscript && !keep && !storeFailed ? t("talkRecoveryNote", { n: String(RECOVERY_DAYS) }) : t("keepTalksHint")}</small>
-              </span>
-            </label>
-          )}
-          {hasTranscript && storeFailed && <p className="small clear-warn">{t("talkStoreFailed")}</p>}
-
-          {hadCall && (
-            <div className="end-rows">
-              <LearnCard s={s} fold={fold("words")} />
-              <NotifyCard room={call.info.room} fold={fold("notify")} />
-              {getApp ? (
-                <GetAppRow
-                  url={getApp}
-                  fold={fold("app")}
-                  onLater={() => {
-                    notNowAfterCall();
-                    setGetApp(null);
-                  }}
-                />
-              ) : (
-                <AddToHome fold={fold("home")} />
-              )}
-              <SourceCard fold={fold("source")} />
-            </div>
-          )}
-        </div>
-      </div>
-    </main>
-  );
-}
-
-type Fold = { open: boolean; toggle: () => void };
-/** One folded extra on the end screen: a one-line row that opens its panel below it. */
-function EndRow({ title, badge, fold, children }: { title: string; badge?: number; fold: Fold; children: ReactNode }) {
-  return (
-    <section className={`end-row ${fold.open ? "open" : ""}`}>
-      <button type="button" className="end-row-head" aria-expanded={fold.open} onClick={fold.toggle}>
-        <span>{title}</span>
-        {badge ? <b className="end-row-n">{badge}</b> : null}
-        <i aria-hidden="true">▾</i>
-      </button>
-      {fold.open && <div className="end-row-body">{children}</div>}
-    </section>
-  );
-}
-
-function PhoneIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z" />
-    </svg>
-  );
-}
-
 /** Mirror the front camera only, like a mirror; the back camera shows the world as it is. */
 function facingMirror(s: CallState) {
   const settings = s.selfVideo?.getVideoTracks()[0]?.getSettings();
@@ -1138,6 +1079,8 @@ function Ctrl({
   active,
   green,
   badge,
+  expanded,
+  btnRef,
   onClick,
   children,
 }: {
@@ -1149,11 +1092,14 @@ function Ctrl({
   green?: boolean;
   /** A count on the button (new photos and videos on Text). */
   badge?: number;
+  /** A button that opens a menu (More): whether it is open. */
+  expanded?: boolean;
+  btnRef?: RefObject<HTMLButtonElement | null>;
   onClick: () => void;
   children: ReactNode;
 }) {
   return (
-    <button className={`ctrl ${danger ? "danger" : ""} ${active ? "active" : ""} ${green ? "green" : ""}`} aria-label={title} title={title} onClick={onClick}>
+    <button ref={btnRef} className={`ctrl ${danger ? "danger" : ""} ${active ? "active" : ""} ${green ? "green" : ""}`} aria-label={title} title={title} aria-haspopup={expanded !== undefined ? "menu" : undefined} aria-expanded={expanded} onClick={onClick}>
       <span className="round">
         {children}
         {!!badge && <span className="badge">{badge}</span>}
@@ -1208,6 +1154,15 @@ function AudioOnlyIcon({ size = 22 }: { size?: number }) {
     </svg>
   );
 }
+/** Captions: a box with two lines of words along its bottom. */
+function CaptionsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" {...svg} aria-hidden="true">
+      <rect x="3" y="5" width="18" height="14" rx="3" />
+      <path d="M7 12.5h3.5M13 12.5h4M7 15.5h10" />
+    </svg>
+  );
+}
 function TextIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" {...svg} aria-hidden="true">
@@ -1233,225 +1188,11 @@ function HangupIcon() {
   );
 }
 
-const A2HS_KEY = "talk.a2hs";
-const A2HS_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * After a real call, in a browser tab: suggest keeping Simpatico on the Home Screen. That's what
- * lets an iPhone show "someone's waiting" notifications, and it opens in one tap. "Not now" hides
- * it for a week.
- */
-function AddToHome({ fold }: { fold: Fold }) {
-  const t = useT();
-  const [show, setShow] = useState<null | "ios" | "android" | "other">(null);
-  useEffect(() => {
-    const env = detectEnv();
-    if (env.standalone || env.nativeApp || env.inApp) return;
-    try {
-      const last = Number(localStorage.getItem(A2HS_KEY) ?? 0);
-      if (Date.now() - last < A2HS_AGAIN_MS) return;
-    } catch {}
-    setShow(env.ios ? "ios" : env.android ? "android" : "other");
-  }, []);
-  if (!show || show === "other") return null;
-  return (
-    <EndRow title={t("a2hsTitle")} fold={fold}>
-      <p className="small muted">{t("a2hsBody")}</p>
-      <p className="small a2hs-steps">{show === "ios" ? t("a2hsIos") : t("a2hsAndroid")}</p>
-      <button
-        className="link a2hs-later"
-        onClick={() => {
-          try {
-            localStorage.setItem(A2HS_KEY, String(Date.now()));
-          } catch {}
-          setShow(null);
-        }}
-      >
-        {t("notNow")}
-      </button>
-    </EndRow>
-  );
-}
-
-/**
- * After a web call on an iPhone or iPad: the app, folded away like the other extras, in place of
- * the "Add to Home Screen" steps (the app does all that and more).
- */
-function GetAppRow({ url, fold, onLater }: { url: string; fold: Fold; onLater: () => void }) {
-  const t = useT();
-  return (
-    <EndRow title={t("getAppEndTitle")} fold={fold}>
-      <p className="small muted">{t("getAppWhy")}</p>
-      <div className="a2hs-buttons">
-        <a className="btn small primary" href={url}>
-          {t("getAppButton")}
-        </a>
-        <button className="link a2hs-later" onClick={onLater}>
-          {t("notNow")}
-        </button>
-      </div>
-    </EndRow>
-  );
-}
-
-/**
- * After a call: one tap to be told when someone's waiting on this call card (and your own).
- * Asked here, not while a call is starting, because a system question on top of a starting
- * camera and mic can interrupt them on iPhones. Already allowed: follows this card silently.
- */
-function NotifyCard({ room, fold }: { room: string; fold: Fold }) {
-  const t = useT();
-  const [show, setShow] = useState(false);
-  const text = t("waitingPush", { name: "{name}" });
-  useEffect(() => {
-    if (!notifyEnabled()) return;
-    const perm = pushPermission();
-    if (perm === "granted") void followCards(text, { ask: false, extra: room });
-    else if (perm === "default") setShow(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room]);
-  if (!show) return null;
-  return (
-    <EndRow title={t("notifyLabel")} fold={fold}>
-      <p className="small muted">{t("notifyHint")}</p>
-      <div className="a2hs-buttons">
-        <button
-          className="btn small primary"
-          onClick={() => {
-            void followCards(text, { ask: true, extra: room });
-            // Answered here: the home screen does not ask the same thing again by itself.
-            markNotifyAsked();
-            setShow(false);
-          }}
-        >
-          {t("notifyTurnOn")}
-        </button>
-        <button
-          className="link a2hs-later"
-          onClick={() => {
-            markNotifyAsked();
-            setShow(false);
-          }}
-        >
-          {t("notNow")}
-        </button>
-      </div>
-    </EndRow>
-  );
-}
-
-function BellGlyph() {
-  return (
-    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" />
-      <path d="M10 20.5a2 2 0 0 0 4 0" />
-    </svg>
-  );
-}
-
-/**
- * After a call: "Help it hear you next time". Names that came up in this call, picked out on
- * this phone from its captions, one tap to save each to the profile (they then help speech
- * recognition and translation for everyone in your next calls), plus a box for anything it
- * got wrong. Nothing from the call is sent or kept.
- */
-function LearnCard({ s, fold }: { s: CallState; fold: Fold }) {
-  const t = useT();
-  const [saved, setSaved] = useState<string[]>([]);
-  const [word, setWord] = useState("");
-  const [suggestions] = useState(() => {
-    const me = loadProfile();
-    const known = [me.name, ...me.words, ...Object.values(s.names)].filter(Boolean);
-    return suggestNames(
-      s.transcript.filter((l) => l.final).map((l) => l.text),
-      known,
-      12,
-    );
-  });
-  const clean = (w: string) => w.replace(/[<>"]/g, "").trim().slice(0, 40);
-  const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
-  /** Save words to the profile (or take back ones saved here): each chip turns on and off. */
-  const set = (words: string[], on: boolean) => {
-    const list = words.map(clean).filter(Boolean);
-    if (!list.length) return;
-    const me = loadProfile();
-    const kept = on ? [...me.words, ...list.filter((w) => !me.words.some((x) => same(x, w)))].slice(-MAX_WORDS) : me.words.filter((x) => !list.some((w) => same(x, w)));
-    saveProfile({ ...me, words: kept });
-    setSaved((x) => (on ? [...x, ...list.filter((w) => !x.includes(w))] : x.filter((w) => !list.includes(w))));
-  };
-  const allOn = suggestions.length > 0 && suggestions.every((w) => saved.includes(w));
-  const extra = saved.filter((w) => !suggestions.includes(w));
-  return (
-    <EndRow title={suggestions.length ? t("learnRow") : t("learnTitle")} badge={suggestions.length || undefined} fold={fold}>
-      <p className="small muted">{suggestions.length ? t("learnHint") : t("learnHintNone")}</p>
-      {suggestions.length > 1 && (
-        <button type="button" className="btn small learn-all" onClick={() => set(suggestions, !allOn)}>
-          {allOn ? t("learnRemoveAll") : t("learnAddAll")}
-        </button>
-      )}
-      {suggestions.length > 0 && (
-        <div className="learn-chips">
-          {suggestions.map((w) => {
-            const done = saved.includes(w);
-            return (
-              <button key={w} type="button" className={`chip ${done ? "on" : ""}`} onClick={() => set([w], !done)} aria-pressed={done}>
-                {done ? "✓ " : "+ "}
-                {w}
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <form
-        className="learn-add"
-        onSubmit={(e) => {
-          e.preventDefault();
-          set([word], true);
-          setWord("");
-        }}
-      >
-        <input value={word} onChange={(e) => setWord(e.target.value)} placeholder={t("learnPlaceholder")} maxLength={40} enterKeyHint="done" />
-        <button className="btn small" type="submit" disabled={!word.trim()}>
-          {t("learnAdd")}
-        </button>
-      </form>
-      {extra.length > 0 && <p className="small learn-saved">✓ {extra.join(", ")}</p>}
-      <p className="small muted learn-privacy">{t("learnPrivacy")}</p>
-    </EndRow>
-  );
-}
-
 function FlagIcon() {
   return (
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
     </svg>
-  );
-}
-
-/** Once, after the first call: where they found Simpatico (one tap, or close it). */
-function SourceCard({ fold }: { fold: Fold }) {
-  const t = useT();
-  const [state, setState] = useState<"ask" | "thanks" | "gone">("gone");
-  useEffect(() => setState(sourceAsked() ? "gone" : "ask"), []);
-  if (state === "gone") return null;
-  if (state === "thanks") return <p className="small muted source-thanks">{t("sourceThanks")}</p>;
-  const pick = (a: "tiktok" | "instagram" | "friend" | "other" | null) => {
-    answerSource(a);
-    setState(a ? "thanks" : "gone");
-  };
-  return (
-    <EndRow title={t("sourceTitle")} fold={fold}>
-      <div className="source-opts">
-        <button className="btn small" onClick={() => pick("tiktok")}>TikTok</button>
-        <button className="btn small" onClick={() => pick("instagram")}>Instagram</button>
-        <button className="btn small" onClick={() => pick("friend")}>{t("sourceFriend")}</button>
-        <button className="btn small" onClick={() => pick("other")}>{t("sourceOther")}</button>
-        <button className="link small" onClick={() => pick(null)}>
-          {t("notNow")}
-        </button>
-      </div>
-    </EndRow>
   );
 }
 

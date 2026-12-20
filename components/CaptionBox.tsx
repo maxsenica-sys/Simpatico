@@ -32,6 +32,7 @@ export function CaptionBox({
   lang,
   speaking,
   tr,
+  whole,
 }: {
   /** Wording in another language than the app's (In person: the other person's half). */
   tr?: (key: StringKey, vars?: Record<string, string>) => string;
@@ -40,10 +41,14 @@ export function CaptionBox({
   names: Record<string, string> | null;
   lang?: string;
   speaking: boolean;
+  /** Never show half a line at the box's edges (the call; In person turns one half upside down, where screen positions run the other way). */
+  whole?: boolean;
 }) {
   const appT = useT();
   const t = tr ?? appT;
   const box = useRef<HTMLDivElement>(null);
+  const wholeLines = useRef(!!whole);
+  wholeLines.current = !!whole;
   const history = useRef<Line[]>([]);
   /** Reading back: where the current stretch of talking began when you scrolled away (kept still). */
   const frozen = useRef<string | null>(null);
@@ -154,6 +159,7 @@ export function CaptionBox({
   const measure = (fromScroll = false) => {
     const el = box.current;
     if (!el) return;
+    if (wholeLines.current) snapLines(el);
     saveAnchor(el);
     const over = el.scrollHeight - el.clientHeight;
     const bottom = over - el.scrollTop < 8;
@@ -213,6 +219,7 @@ export function CaptionBox({
       // More than a box away, there's nothing worth watching go by: go straight there.
       if (d > el.clientHeight) el.scrollTop = to;
       else el.scrollTop += d < 2 ? d : Math.min(Math.max(1, d * 0.2), Math.max(line / 9, d / 14));
+      if (wholeLines.current) snapLines(el);
       saveAnchor(el);
       glide.current = requestAnimationFrame(step);
     };
@@ -292,7 +299,9 @@ export function CaptionBox({
     <div className="captions-zone boxed">
       {/* Under the box, where "Latest" appears once you scroll back. */}
       {bar && !gone && atBottom && now - hintAt.current < 5000 && <span className="cap-scroll-hint">{t("ownScroll")}</span>}
-      <div className={`cap-frame ${bar ? "scrollable" : ""} ${usesPreview.current ? "with-preview" : ""}`}>
+      {/* "has-words": the dark background (when it is on) is one box behind all of it, the words
+          still being spoken included, and only while there are words to show. */}
+      <div className={`cap-frame ${bar ? "scrollable" : ""} ${usesPreview.current ? "with-preview" : ""} ${!gone && shown.some((c) => c.text || c.tail) ? "has-words" : ""} ${fading ? "fading" : ""}`}>
         <div
           className={`captions cap-box-scroll ${scrolledUp ? "faded" : ""} ${fading ? "fading" : ""}`}
           ref={box}
@@ -378,6 +387,44 @@ export function CaptionBox({
       )}
     </div>
   );
+}
+
+/**
+ * Whole lines only: a line of words cut in half at the top or the bottom edge of a scrolling box
+ * (lines are not all exactly the same height: a name, an emoji, another script) is hidden until it
+ * is all in view, so the box never shows half a line. Measured from where the words really are.
+ * Also tells the frame where the first shown words start (--words-top), so the dark background
+ * (when it is on) covers the words and nothing above them.
+ */
+export function snapLines(el: HTMLElement) {
+  const top = el.scrollTop;
+  const bottom = top + el.clientHeight;
+  const box = el.getBoundingClientRect();
+  let cutTop = 0;
+  let cutBottom = 0;
+  let first = el.clientHeight;
+  for (const p of Array.from(el.querySelectorAll<HTMLElement>("p.cap"))) {
+    const a = p.offsetTop;
+    const b = a + p.offsetHeight;
+    if (b > top + 0.5 && a - top < first) first = Math.max(0, a - top);
+    // Wholly in view, or wholly out of it: nothing to measure.
+    if (b <= top + 0.5 || a >= bottom - 0.5 || (a >= top - 0.5 && b <= bottom + 0.5)) continue;
+    const r = document.createRange();
+    r.selectNodeContents(p);
+    for (const rect of Array.from(r.getClientRects())) {
+      const lt = rect.top - box.top;
+      const lb = rect.bottom - box.top;
+      if (lt < -0.5 && lb > 0.5) cutTop = Math.max(cutTop, lb);
+      if (lt < el.clientHeight - 0.5 && lb > el.clientHeight + 0.5) cutBottom = Math.max(cutBottom, el.clientHeight - lt);
+    }
+  }
+  const clip = cutTop || cutBottom ? `inset(${Math.ceil(cutTop)}px 0 ${Math.ceil(cutBottom)}px 0)` : "";
+  if (el.style.clipPath !== clip) el.style.clipPath = clip;
+  const frame = el.parentElement;
+  // Nothing settled in the box yet: the words still being spoken (the strip under it) are the first.
+  const pv = first >= el.clientHeight ? frame?.querySelector<HTMLElement>(".cap-preview p") : null;
+  const at = `${Math.round(pv && frame ? pv.getBoundingClientRect().top - frame.getBoundingClientRect().top : el.offsetTop + Math.max(first, cutTop))}px`;
+  if (frame && frame.style.getPropertyValue("--words-top") !== at) frame.style.setProperty("--words-top", at);
 }
 
 /**

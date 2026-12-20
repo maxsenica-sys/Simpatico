@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Simpatico";
+"NSCameraUsageDescription" = "Simpatico uses the camera for video calls.";
+"NSMicrophoneUsageDescription" = "Simpatico uses the microphone so the people you call can hear you and read your words in their language.";
+"NSLocalNetworkUsageDescription" = "Simpatico connects calls directly between phones on the same network when it can.";

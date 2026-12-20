@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Simpatico";
+"NSCameraUsageDescription" = "Simpatico 使用相机进行视频通话。";
+"NSMicrophoneUsageDescription" = "Simpatico 使用麦克风，让你呼叫的人能听到你的声音，并用他们的语言读到你说的话。";
+"NSLocalNetworkUsageDescription" = "在可行时，Simpatico 会在同一网络中的手机之间直接连接通话。";

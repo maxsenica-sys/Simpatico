@@ -1,0 +1,4 @@
+"CFBundleDisplayName" = "Simpatico";
+"NSCameraUsageDescription" = "Simpatico ویڈیو کالز کے لیے کیمرا استعمال کرتا ہے۔";
+"NSMicrophoneUsageDescription" = "Simpatico مائیکروفون استعمال کرتا ہے تاکہ جنہیں آپ کال کرتے ہیں وہ آپ کو سن سکیں اور آپ کی باتیں اپنی زبان میں پڑھ سکیں۔";
+"NSLocalNetworkUsageDescription" = "جب ممکن ہو، Simpatico ایک ہی نیٹ ورک پر موجود فونز کے درمیان کالز براہِ راست جوڑتا ہے۔";

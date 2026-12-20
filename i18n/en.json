@@ -660,7 +660,6 @@
   "notifyAskAfter": "So {name} can ring you next time",
   "notifyBlockedSettings": "Blocked in Settings",
   "notifyBlockedBrowser": "Blocked by browser",
-  "openSettings": "Open Settings",
   "howToAllow": "How to allow",
   "notifyAllowIos": "Open Settings › Notifications › Simpatico and turn on Allow Notifications.",
   "notifyAllowAndroid": "Tap the icon left of the address › Permissions › Notifications › Allow.",

@@ -639,7 +639,6 @@
   "notifyAskAfter": "这样{name}下次就能给你打电话",
   "notifyBlockedSettings": "已在“设置”中关闭",
   "notifyBlockedBrowser": "已在此浏览器中关闭",
-  "openSettings": "打开“设置”",
   "howToAllow": "如何开启",
   "notifyAllowIos": "打开“设置” › “通知” › Simpatico，然后开启“允许通知”。",
   "notifyAllowAndroid": "点按地址左侧的图标 › 权限 › 通知 › 允许。",

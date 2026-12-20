@@ -639,7 +639,6 @@
   "notifyAskAfter": "Pour que {name} puisse t’appeler la prochaine fois",
   "notifyBlockedSettings": "Bloquées dans Réglages",
   "notifyBlockedBrowser": "Bloquées dans ce navigateur",
-  "openSettings": "Ouvrir Réglages",
   "howToAllow": "Comment les autoriser",
   "notifyAllowIos": "Ouvre Réglages › Notifications › Simpatico et active Autoriser les notifications.",
   "notifyAllowAndroid": "Touche l’icône à gauche de l’adresse › Autorisations › Notifications › Autoriser.",

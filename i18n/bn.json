@@ -639,7 +639,6 @@
   "notifyAskAfter": "যাতে পরের বার {name} তোমাকে কল করতে পারেন",
   "notifyBlockedSettings": "সেটিংসে বন্ধ করা আছে",
   "notifyBlockedBrowser": "এই ব্রাউজারে বন্ধ করা আছে",
-  "openSettings": "সেটিংস খোলো",
   "howToAllow": "কীভাবে চালু করবে",
   "notifyAllowIos": "সেটিংস › নোটিফিকেশন › Simpatico খোলো আর নোটিফিকেশনের অনুমতি চালু করো।",
   "notifyAllowAndroid": "ঠিকানার বাঁদিকের আইকনে ট্যাপ করো › অনুমতি › নোটিফিকেশন › অনুমতি দাও।",

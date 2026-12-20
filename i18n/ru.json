@@ -639,7 +639,6 @@
   "notifyAskAfter": "Тогда {name} сможет позвонить тебе в следующий раз",
   "notifyBlockedSettings": "Запрещены в Настройках",
   "notifyBlockedBrowser": "Запрещены в этом браузере",
-  "openSettings": "Открыть Настройки",
   "howToAllow": "Как разрешить",
   "notifyAllowIos": "Открой Настройки › Уведомления › Simpatico и включи «Допуск уведомлений».",
   "notifyAllowAndroid": "Нажми на значок слева от адреса › Разрешения › Уведомления › Разрешить.",

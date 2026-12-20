@@ -639,7 +639,6 @@
   "notifyAskAfter": "Supaya {name} bisa meneleponmu lain kali",
   "notifyBlockedSettings": "Diblokir di Pengaturan",
   "notifyBlockedBrowser": "Diblokir di browser ini",
-  "openSettings": "Buka Pengaturan",
   "howToAllow": "Cara mengizinkan",
   "notifyAllowIos": "Buka Pengaturan › Notifikasi › Simpatico lalu aktifkan Izinkan Notifikasi.",
   "notifyAllowAndroid": "Ketuk ikon di kiri alamat › Izin › Notifikasi › Izinkan.",

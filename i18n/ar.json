@@ -639,7 +639,6 @@
   "notifyAskAfter": "ليتمكّن {name} من الاتصال بك في المرة القادمة",
   "notifyBlockedSettings": "محظورة في الإعدادات",
   "notifyBlockedBrowser": "محظورة في هذا المتصفح",
-  "openSettings": "افتح الإعدادات",
   "howToAllow": "كيف تسمح بها",
   "notifyAllowIos": "افتح الإعدادات › الإشعارات › Simpatico وفعّل السماح بالإشعارات.",
   "notifyAllowAndroid": "اضغط الرمز على يسار العنوان › الأذونات › الإشعارات › سماح.",

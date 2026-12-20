@@ -544,5 +544,9 @@
   "scanNoCamera": "Kamera tidak bisa dipakai. Izinkan di Pengaturan, lalu coba lagi.",
   "sameRoomPill": "Satu ruangan",
   "sameRoomQuiet": "Satu ruangan: kalian saling mendengar langsung, jadi ponsel tidak memutar suara satu sama lain.",
-  "autoLangShort": "Deteksi otomatis"
+  "autoLangShort": "Deteksi otomatis",
+  "updateTitle": "Perbarui Simpatico",
+  "updateBody": "Versi Simpatico ini sudah usang. Perbarui ke versi baru agar tetap bisa menelepon. Semua yang kamu simpan tetap seperti semula.",
+  "updateGo": "Perbarui",
+  "updateSoft": "Versi baru Simpatico sudah tersedia."
 }

@@ -544,5 +544,9 @@
   "scanNoCamera": "No se puede usar la cámara. Permítela en Ajustes y vuelve a intentarlo.",
   "sameRoomPill": "Misma sala",
   "sameRoomQuiet": "Misma sala: se oyen directamente, así que los teléfonos no reproducen el sonido del otro.",
-  "autoLangShort": "Detección automática"
+  "autoLangShort": "Detección automática",
+  "updateTitle": "Actualiza Simpatico",
+  "updateBody": "Esta versión de Simpatico está desactualizada. Actualiza a la nueva para seguir llamando. Todo lo que guardaste se queda como está.",
+  "updateGo": "Actualizar",
+  "updateSoft": "Hay una nueva versión de Simpatico."
 }

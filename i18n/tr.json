@@ -544,5 +544,9 @@
   "scanNoCamera": "Kamera kullanılamıyor. Ayarlar'dan izin ver, sonra tekrar dene.",
   "sameRoomPill": "Aynı odada",
   "sameRoomQuiet": "Aynı odada: birbirinizi doğrudan duyuyorsunuz, bu yüzden telefonlar birbirinin sesini çalmaz.",
-  "autoLangShort": "Otomatik algılama"
+  "autoLangShort": "Otomatik algılama",
+  "updateTitle": "Simpatico'yu güncelle",
+  "updateBody": "Simpatico'nun bu sürümü eskidi. Aramaya devam etmek için yeni sürüme güncelle. Kaydettiğin her şey olduğu gibi kalır.",
+  "updateGo": "Güncelle",
+  "updateSoft": "Simpatico'nun yeni sürümü hazır."
 }

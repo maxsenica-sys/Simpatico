@@ -544,5 +544,9 @@
   "scanNoCamera": "Impossible d'utiliser la caméra. Autorisez-la dans Réglages, puis réessayez.",
   "sameRoomPill": "Même pièce",
   "sameRoomQuiet": "Même pièce : vous vous entendez directement, donc les téléphones ne diffusent pas le son de l'autre.",
-  "autoLangShort": "Détection auto"
+  "autoLangShort": "Détection auto",
+  "updateTitle": "Mets à jour Simpatico",
+  "updateBody": "Cette version de Simpatico n'est plus à jour. Installe la nouvelle pour continuer à appeler. Tout ce que tu as enregistré reste comme avant.",
+  "updateGo": "Mettre à jour",
+  "updateSoft": "Une nouvelle version de Simpatico est disponible."
 }

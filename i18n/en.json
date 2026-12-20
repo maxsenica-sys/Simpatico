@@ -568,5 +568,9 @@
   "scanNoCamera": "Can't use the camera. Allow it in Settings, then try again.",
   "sameRoomPill": "Same room",
   "sameRoomQuiet": "Same room: you hear each other directly, so your phones don't play each other's sound.",
-  "autoLangShort": "Auto-detect"
+  "autoLangShort": "Auto-detect",
+  "updateTitle": "Update Simpatico",
+  "updateBody": "This version of Simpatico is out of date. Update to the new one to keep calling. Everything you've saved stays as it is.",
+  "updateGo": "Update",
+  "updateSoft": "A new version of Simpatico is ready."
 }

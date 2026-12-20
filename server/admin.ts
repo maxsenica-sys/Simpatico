@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { BRAND } from "../shared/brand";
 import { append, device, recent } from "./store";
+import { cleanWeb, crashGroups, crashLimited, crashLine, CRASHES_DAYS } from "./crash";
 
 /** Read a small JSON body (rejects anything over `limit` bytes). */
 export function readJson(req: IncomingMessage, limit = 8 * 1024): Promise<Record<string, unknown> | null> {
@@ -60,12 +61,18 @@ export async function source(req: IncomingMessage, res: ServerResponse) {
   send(res, 201, { ok: true });
 }
 
-/** POST /api/client-error — uncaught errors from testers' browsers. */
+/**
+ * POST /api/client-error — uncaught errors from browsers and the app's web view (lib/errors.ts):
+ * shown on the dashboard, and one `client_crash` line in the log like the app's own crash reports
+ * (server/crash.ts). Limited per phone, so a page stuck in a loop can't fill either.
+ */
 export async function clientError(req: IncomingMessage, res: ServerResponse) {
   const b = await readJson(req);
-  const message = str(b?.message, 500);
-  if (!message) return send(res, 400, { error: "bad-request" });
-  append("errors", { message, stack: str(b?.stack, 2000), path: str(b?.path, 120), tapped: str(b?.tapped, 100), device: device(req.headers["user-agent"]) });
+  const rec = cleanWeb(b, device(req.headers["user-agent"]));
+  if (!rec) return send(res, 400, { error: "bad-request" });
+  if (crashLimited(req)) return send(res, 429, { error: "slow-down" });
+  console.log(crashLine(rec));
+  append("errors", { message: rec.message, stack: rec.stack, path: rec.path, tapped: rec.tapped, device: rec.device });
   send(res, 201, { ok: true });
 }
 
@@ -97,6 +104,8 @@ export function dashboard(token: string | undefined, res: ServerResponse) {
   const errs = recent("errors", 200);
   const reports = recent("reports", 300);
   const sources = recent("sources", 5000);
+  const crashes = crashGroups();
+  const crashCount = crashes.reduce((n, g) => n + g.count, 0);
   const bySource = new Map<string, number>();
   for (const s of sources) {
     const k = String(s.link ? `link: ${s.link}` : `answer: ${s.answer}`);
@@ -129,6 +138,7 @@ th{color:#9aa0a8;font-weight:600}.wrap{overflow-x:auto}.great{color:#3ddc84}.bad
 <div class="kpi"><span class="muted">Caption cost (est.)</span><b>$${cost.toFixed(2)}</b><span class="muted">$${costPerHour.toFixed(2)} per call-hour</span></div>
 <div class="kpi"><span class="muted">Feedback</span><b><span class="great">${counts.great}</span> · <span class="ok">${counts.ok}</span> · <span class="bad">${counts.bad}</span></b><span class="muted">great · ok · bad</span></div>
 <div class="kpi"><span class="muted">Client errors</span><b>${errs.length}</b><span class="muted">latest 200</span></div>
+<div class="kpi"><span class="muted">App crash reports</span><b>${crashCount}</b><span class="muted">${crashes.length} kinds · last ${CRASHES_DAYS} days</span></div>
 </div>
 <h2>Where people found Simpatico</h2><p class="muted">"link" = they first opened a tagged link (bio links: ?src=tiktok, ?src=instagram). "answer" = what they tapped after their first call.</p><div class="wrap">${table(
     ["Source", "People"],
@@ -165,6 +175,19 @@ th{color:#9aa0a8;font-weight:600}.wrap{overflow-x:auto}.great{color:#3ddc84}.bad
 <h2>Client errors</h2><div class="wrap">${table(
     ["When (UTC)", "Message", "Where", "Device"],
     errs.map((e) => [when(e.ts), `${esc(e.message)}${e.tapped ? `<br><small>after tapping: ${esc(e.tapped)}</small>` : ""}${e.stack ? `<br><code>${esc(String(e.stack).slice(0, 600))}</code>` : ""}`, esc(e.path), esc(e.device)]),
+  )}</div>
+<h2>iPhone app crash reports</h2><p class="muted">What iOS told the app about crashes, hangs and heavy CPU or disk use, and the web view's page being stopped ("webview"), from the last ${CRASHES_DAYS} days (newest 500 kept). Grouped by kind, build and top frame. Function names: copy a group's latest report into a file and run <code>node scripts/symbolicate-crash.mjs &lt;that build's dSYMs&gt; &lt;file&gt;</code> on a Mac (mobile/README.md).</p><div class="wrap">${table(
+    ["Count", "Kind", "Build", "Top frame", "What", "Seen (UTC)", "Phones", "Latest report"],
+    crashes.map((g) => [
+      `<b>${g.count}</b>`,
+      esc(g.kind),
+      `${esc(g.build)} <small class="muted">(${esc(g.app)})</small>`,
+      `<code>${esc(g.top)}</code>${g.inApp && g.inApp !== g.top ? `<br><small>first in the app: <code>${esc(g.inApp)}</code></small>` : ""}`,
+      esc(g.what ?? ""),
+      `${when(g.last)}${g.first !== g.last ? `<br><small class="muted">since ${when(g.first)}</small>` : ""}`,
+      `${esc(g.models.join(", "))}<br><small class="muted">${esc(g.systems.join(", "))}</small>`,
+      `<details><summary>show</summary><code>client_crash ${esc(JSON.stringify(g.latest))}</code></details>`,
+    ]),
   )}</div>
 </main></body></html>`;
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });

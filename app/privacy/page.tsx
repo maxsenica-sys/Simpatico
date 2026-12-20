@@ -157,6 +157,13 @@ export default function Privacy() {
           Our server logs events such as the call room code, the languages chosen, whether the connection was direct, timings and errors. Logs contain no audio, video or
           words of your conversation. They are kept for troubleshooting for a few weeks at most (older entries are overwritten).
         </p>
+        <h3>Crash reports</h3>
+        <p>
+          If the app or a page crashes, freezes or is closed by your phone, a short technical report is sent to our own server and kept with the same logs, for
+          30 days at most: the app and phone system version, the phone model, the error and where in the app&rsquo;s code it happened. On iPhone this is what iOS itself tells the app
+          about its crashes, usually the next time you open it, and the app adds a random ID made only for these reports, so one phone can&rsquo;t send too many.
+          Reports contain no words of your conversations, no names and nothing you typed, and they go to no one else.
+        </p>
         <h3>On your device</h3>
         <p>
           Your browser stores your language, name, gender and caption settings, and a random ID for each call link (so a reload rejoins the same call), and the random ID for your free minutes. If you turn on

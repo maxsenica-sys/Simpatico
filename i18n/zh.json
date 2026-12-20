@@ -544,5 +544,9 @@
   "scanNoCamera": "无法使用相机。请在设置中允许，然后重试。",
   "sameRoomPill": "同一房间",
   "sameRoomQuiet": "同一房间：你们能直接听到对方，所以手机不会播放对方的声音。",
-  "autoLangShort": "自动识别"
+  "autoLangShort": "自动识别",
+  "updateTitle": "更新 Simpatico",
+  "updateBody": "这个版本的 Simpatico 已经过时。更新到新版本即可继续通话。你保存的内容都会保留。",
+  "updateGo": "更新",
+  "updateSoft": "Simpatico 有新版本了。"
 }

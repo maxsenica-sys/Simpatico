@@ -92,6 +92,7 @@ jobs:
           set -o pipefail
           # Every upload needs a higher build number than the last one.
           BUILD=$(( ${{ github.run_number }} + 1 ))
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
           archive() {
             rm -rf "$RUNNER_TEMP/App.xcarchive"
             xcodebuild -project App.xcodeproj -scheme App -configuration Release \
@@ -111,6 +112,17 @@ jobs:
             echo "::warning::The locally signed archive failed (see above); building it unsigned instead."
             archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
           fi
+
+      # The archive's debug symbols (dSYMs): crash reports from the app carry only code addresses
+      # (server/crash.ts); these turn them back into function names and lines. Kept with this run
+      # (Actions > the run > Artifacts) for 90 days; see scripts/symbolicate-crash.mjs.
+      - name: Keep the debug symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: dSYMs-${{ inputs.version }}-build-${{ env.BUILD }}
+          path: ${{ runner.temp }}/App.xcarchive/dSYMs
+          retention-days: 90
+          if-no-files-found: warn
 
       # Without the push entitlement in the archive the uploaded app could never be given a
       # notification address, and nothing would say so. Check; add it by hand if it is missing.

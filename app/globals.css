@@ -1840,6 +1840,14 @@ button, input, select, textarea { font-family: inherit; }
 .moved-title { margin: 0; font-weight: 750; font-size: 1rem; }
 .moved-body { margin: 4px 0 8px; color: var(--muted); font-size: 0.9rem; line-height: 1.35; }
 .moved-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* "A new version is ready" (components/AppUpdate.tsx): the iPhone app's home screen, at most once a day. */
+.update-banner {
+  position: sticky; top: 0; z-index: 60; margin: 0 auto; max-width: 640px;
+  padding: calc(max(var(--safe-t), 8px) + 4px) 16px 12px; background: #151a24; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.update-banner-text { margin: 0; flex: 1 1 180px; font-weight: 700; font-size: 0.95rem; line-height: 1.35; }
+.update-banner-actions { display: flex; gap: 8px; }
 .cam-wait h2 { margin: 0 0 6px; font-size: 1.1rem; }
 .cam-wait-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 

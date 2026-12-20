@@ -20,6 +20,7 @@
 		A1B2C3D42F00000100000005 /* PhoneCalls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000100000004 /* PhoneCalls.swift */; };
 		A1B2C3D42F00000100000007 /* NativeCall.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000100000006 /* NativeCall.swift */; };
 		A1B2C3D42F00000100000009 /* CallAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000100000008 /* CallAudio.swift */; };
+		A1B2C3D42F00000100000021 /* CrashReports.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D42F00000100000020 /* CrashReports.swift */; };
 		A1B2C3D42F0000010000000B /* LiveKitWebRTC in Frameworks */ = {isa = PBXBuildFile; productRef = A1B2C3D42F0000010000000A /* LiveKitWebRTC */; };
 /* End PBXBuildFile section */
 
@@ -40,6 +41,7 @@
 		A1B2C3D42F00000100000004 /* PhoneCalls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCalls.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000100000006 /* NativeCall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeCall.swift; sourceTree = "<group>"; };
 		A1B2C3D42F00000100000008 /* CallAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallAudio.swift; sourceTree = "<group>"; };
+		A1B2C3D42F00000100000020 /* CrashReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReports.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -81,6 +83,7 @@
 				A1B2C3D42F00000100000004 /* PhoneCalls.swift */,
 				A1B2C3D42F00000100000006 /* NativeCall.swift */,
 				A1B2C3D42F00000100000008 /* CallAudio.swift */,
+				A1B2C3D42F00000100000020 /* CrashReports.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -182,6 +185,7 @@
 				A1B2C3D42F00000100000005 /* PhoneCalls.swift in Sources */,
 				A1B2C3D42F00000100000007 /* NativeCall.swift in Sources */,
 				A1B2C3D42F00000100000009 /* CallAudio.swift in Sources */,
+				A1B2C3D42F00000100000021 /* CrashReports.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -42,8 +42,8 @@ const DECLINED_MS = 2500;
 export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; shareUrl: string; onRejoin: () => void }) {
   const t = useT();
   const s = useSyncExternalStore(call.subscribe, call.getState, call.getState);
-  // Phone app calls (lib/phoneCalls.ts, an experiment): the phone's own call system knows this
-  // call while it lasts. Does nothing unless the owner turned it on in the iPhone app.
+  // Phone app calls (lib/phoneCalls.ts): the phone's own call system knows this call while it
+  // lasts. Does nothing outside the iPhone app, or where the person turned it off.
   usePhoneCall(call);
   // Someone joined (first connection) or left: chime, buzz, and say so in the tab title when
   // the page is in the background, so a phone left on the table tells you the call started.

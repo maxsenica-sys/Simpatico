@@ -6,7 +6,8 @@ import Intents
 import PushKit
 import WebKit
 
-// MARK: - Phone app calls (an experiment: OFF unless the owner turns it on)
+// MARK: - Phone app calls (on by default: the web app turns it on, the person can turn it off on
+// the Me page, under Incoming calls)
 //
 // With it on, Simpatico calls are told to iOS's own call system (CallKit), so they are listed in
 // the Phone app's Recents (incoming, outgoing, missed; the person's name, "Simpatico" beneath;

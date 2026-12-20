@@ -1,7 +1,7 @@
 "use client";
 /**
  * "Phone app calls": on by default in the iPhone app (the person can turn it off on the Me page,
- * components/PhoneCallsSwitch.tsx). The phone's own call system (CallKit,
+ * under Incoming calls: components/me/CallsPage.tsx). The phone's own call system (CallKit,
  * mobile/ios/App/App/PhoneCalls.swift) is used to RING only:
  *  - a call to this phone rings full screen, also with the app closed or the phone locked: the
  *    server sends a VoIP push instead of the ringing notification (server/push.ts). Decline tells
@@ -92,8 +92,8 @@ export async function setPhoneCalls(on: boolean): Promise<boolean> {
 }
 
 /**
- * The server rings this phone through the VoIP token only while it's on (and only for the owner's
- * phone); off, it forgets the token, so no VoIP push is ever sent to a phone that won't show it.
+ * The server rings this phone through the VoIP token only while it's on; off, it forgets the
+ * token, so no VoIP push is ever sent to a phone that won't show it.
  */
 async function tellServer(token: string | null, on: boolean) {
   const sent = read(local(), SENT_KEY);
@@ -120,11 +120,11 @@ async function tellServer(token: string | null, on: boolean) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// "Test my ringing" (components/PhoneCallsSwitch.tsx, server/ringtest.ts): a few seconds after the
+// "Test my ringing" (components/me/CallsPage.tsx, server/ringtest.ts): a few seconds after the
 // tap, the server rings this phone like a real call, so the person can lock it and see.
 
 /** Why the test didn't ring (the server's reasons, see server/ringtest.ts). */
-export type RingTestReason = "notifications" | "unregistered" | "refused" | "not-shown" | "no-answer" | "off" | "error";
+export type RingTestReason = "notifications" | "unregistered" | "refused" | "not-shown" | "no-answer" | "off" | "limit" | "error";
 export type RingTest = { state: "waiting" | "sent" | "rang" | "failed"; reason?: RingTestReason };
 
 /**
@@ -141,6 +141,8 @@ export async function startRingTest(name: string): Promise<RingTest & { id?: str
     // The registration the server has, brought up to date first (a new token, new notifications).
     await tellServer(s.token, true);
     const r = await fetch("/api/push/voip/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ device, token: s.token, name: name.slice(0, 60) }) });
+    // Too many tests from this phone in a short while (server/ringtest.ts): try again in a few minutes.
+    if (r.status === 429) return { state: "failed", reason: "limit" };
     if (!r.ok) return { state: "failed", reason: "error" };
     return (await r.json()) as RingTest & { id: string };
   } catch {

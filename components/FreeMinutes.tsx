@@ -1,5 +1,4 @@
 "use client";
-import { PhoneCallsSwitch } from "./PhoneCallsSwitch";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -190,8 +189,6 @@ function FreeSheet({ a, refresh, onClose, withCode = false }: { a: Allowance; re
           )}
           {a.owner && <GiveCodes />}
           {a.owner && <PushKey />}
-          {/* Owner's phone only, iPhone app only (it renders nothing anywhere else). */}
-          {a.owner && <PhoneCallsSwitch />}
           {!a.unlimited &&
             (open ? (
               <form

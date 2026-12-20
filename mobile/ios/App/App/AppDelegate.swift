@@ -23,7 +23,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // ends, because the app can be started by a tap on a notification or one of its buttons.
         UNUserNotificationCenter.current().delegate = self
         NotifyLabels.registerCategories()
-        // "Phone app calls" (PhoneCalls.swift): an experiment, off unless the owner turned it on.
+        // "Phone app calls" (PhoneCalls.swift): on by default (the web app turns it on), off if the
+        // person turned it off on the Me page, never in mainland China.
         // On, it must be ready before launch ends: a VoIP push for a call may be what started the app.
         PhoneCalls.shared.start()
         return true
@@ -116,8 +117,8 @@ class MainViewController: CAPBridgeViewController {
         if #available(iOS 15.0, *) {
             // Only during a call (the page has the microphone); otherwise there is nothing to keep.
             guard web.microphoneCaptureState != .none else { return }
-            // A call with the phone's own call system (PhoneCalls.swift, an experiment that is off
-            // unless turned on) keeps the audio going itself, and must be the one to activate it.
+            // A call with the phone's own call system (PhoneCalls.swift, "Phone app calls", when it
+            // is on) keeps the audio going itself, and must be the one to activate it.
             if !PhoneCalls.shared.hasCall { try? AVAudioSession.sharedInstance().setActive(true) }
             if web.microphoneCaptureState == .muted, unmutes < 40 {
                 unmutes += 1

@@ -548,5 +548,13 @@
   "updateTitle": "حدّث Simpatico",
   "updateBody": "هذا الإصدار من Simpatico قديم. حدّثه إلى الإصدار الجديد لتواصل الاتصال. كل ما حفظته يبقى كما هو.",
   "updateGo": "تحديث",
-  "updateSoft": "يتوفر إصدار جديد من Simpatico."
+  "updateSoft": "يتوفر إصدار جديد من Simpatico.",
+  "getAppCallTitle": "انضم عبر تطبيق Simpatico",
+  "getAppWhy": "ترنّ المكالمات على شاشة القفل، وتُفتح روابط المكالمات مباشرة في التطبيق.",
+  "getAppAgain": "بعد تثبيته، افتح هذا الرابط مرة أخرى للانضمام إلى المكالمة في التطبيق.",
+  "getAppCodeTitle": "أضف هذا الرمز في التطبيق",
+  "getAppCodeBody": "نزّل تطبيق Simpatico، ثم افتح هذا الرابط مرة أخرى لإضافة الرمز فيه.",
+  "getAppButton": "احصل على التطبيق",
+  "getAppContinue": "المتابعة في المتصفح",
+  "getAppEndTitle": "احصل على تطبيق Simpatico"
 }

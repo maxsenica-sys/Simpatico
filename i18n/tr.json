@@ -548,5 +548,13 @@
   "updateTitle": "Simpatico'yu güncelle",
   "updateBody": "Simpatico'nun bu sürümü eskidi. Aramaya devam etmek için yeni sürüme güncelle. Kaydettiğin her şey olduğu gibi kalır.",
   "updateGo": "Güncelle",
-  "updateSoft": "Simpatico'nun yeni sürümü hazır."
+  "updateSoft": "Simpatico'nun yeni sürümü hazır.",
+  "getAppCallTitle": "Simpatico uygulamasıyla katıl",
+  "getAppWhy": "Aramalar kilit ekranında çalar, arama bağlantıları doğrudan uygulamada açılır.",
+  "getAppAgain": "Uygulamayı yükledikten sonra, aramaya uygulamada katılmak için bu bağlantıyı yeniden aç.",
+  "getAppCodeTitle": "Bu kodu uygulamada ekle",
+  "getAppCodeBody": "Simpatico uygulamasını indir, sonra kodu orada eklemek için bu bağlantıyı yeniden aç.",
+  "getAppButton": "Uygulamayı indir",
+  "getAppContinue": "Tarayıcıda devam et",
+  "getAppEndTitle": "Simpatico uygulamasını indir"
 }

@@ -7,6 +7,8 @@ import { codeLink, getAllowance, listCodes, makeCode, pushKeySet, resetDay, setP
 import { canShareLink, shareLink } from "@/lib/native";
 import { Notice } from "./Notice";
 import { Icon, Tile } from "./me/ui";
+import { GetAppLanding } from "./GetApp";
+import { offerOnCodeLink } from "@/lib/getApp";
 
 /** Free minutes for this phone: refreshed when shown, and when told to (after a code). */
 function useAllowance(): [Allowance | null, () => void] {
@@ -371,17 +373,37 @@ function PushKey() {
 export function CodeFromLink() {
   const t = useT();
   const [msg, setMsg] = useState<string | null>(null);
-  useEffect(() => {
+  /** On an iPhone or iPad browser without the app: the App Store page, offered before the code is used here. */
+  const [getApp, setGetApp] = useState<{ url: string; code: string } | null>(null);
+  const add = (code: string) => {
     const url = new URL(location.href);
-    const code = url.searchParams.get("code");
-    if (!code) return;
     url.searchParams.delete("code");
     history.replaceState(null, "", url.pathname + url.search + url.hash);
     void useCode(code).then((k) =>
       setMsg(t(k === "unlimited" || k === "owner" ? "codeAddedUnlimited" : k === "month" ? "codeAddedMonth" : k === "minutes60" ? "codeAddedMinutes" : "codeNotValid")),
     );
+  };
+  useEffect(() => {
+    const code = new URL(location.href).searchParams.get("code");
+    if (!code) return;
+    // The code stays unused (and in the address) until the browser is chosen, so it can go to the app.
+    void offerOnCodeLink().then((url) => (url ? setGetApp({ url, code }) : add(code)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  if (getApp)
+    return createPortal(
+      <div className="getapp-cover">
+        <GetAppLanding
+          url={getApp.url}
+          kind="code"
+          onContinue={() => {
+            setGetApp(null);
+            add(getApp.code);
+          }}
+        />
+      </div>,
+      document.body,
+    );
   return msg ? (
     <p className="code-added" role="status">
       {msg}

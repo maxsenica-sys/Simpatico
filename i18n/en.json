@@ -572,5 +572,13 @@
   "updateTitle": "Update Simpatico",
   "updateBody": "This version of Simpatico is out of date. Update to the new one to keep calling. Everything you've saved stays as it is.",
   "updateGo": "Update",
-  "updateSoft": "A new version of Simpatico is ready."
+  "updateSoft": "A new version of Simpatico is ready.",
+  "getAppCallTitle": "Join in the Simpatico app",
+  "getAppWhy": "Calls ring on your lock screen, and call links open straight in the app.",
+  "getAppAgain": "After you install it, open this link again to join the call in the app.",
+  "getAppCodeTitle": "Add this code in the app",
+  "getAppCodeBody": "Get the Simpatico app, then open this link again to add the code there.",
+  "getAppButton": "Get the app",
+  "getAppContinue": "Continue in the browser",
+  "getAppEndTitle": "Get the Simpatico app"
 }

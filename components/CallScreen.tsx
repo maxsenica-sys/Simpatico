@@ -33,6 +33,7 @@ import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
 import { OwnWords } from "./OwnWords";
 import { answerSource, sourceAsked } from "@/lib/source";
+import { notNowAfterCall, offerAfterCall } from "@/lib/getApp";
 
 const OWN_LINE_MS = 5000;
 const NO_VIDEO_GRACE_MS = 4000;
@@ -987,6 +988,9 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
   const t = useT();
   const [keep, setKeep] = useState(false);
   useEffect(() => setKeep(keepsTalks()), []);
+  /** In a browser on an iPhone or iPad, once the app is on the App Store: its page (lib/getApp.ts). */
+  const [getApp, setGetApp] = useState<string | null>(null);
+  useEffect(() => void offerAfterCall().then(setGetApp), []);
   const hadCall = s.startedAt !== null;
   const minutes = s.startedAt && s.endedAt ? Math.round((s.endedAt - s.startedAt) / 60000) : 0;
   const duration = minutes < 1 ? t("underMinute") : t("minutesShort", { n: String(minutes) });
@@ -1077,7 +1081,18 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
             <div className="end-rows">
               <LearnCard s={s} fold={fold("words")} />
               <NotifyCard room={call.info.room} fold={fold("notify")} />
-              <AddToHome fold={fold("home")} />
+              {getApp ? (
+                <GetAppRow
+                  url={getApp}
+                  fold={fold("app")}
+                  onLater={() => {
+                    notNowAfterCall();
+                    setGetApp(null);
+                  }}
+                />
+              ) : (
+                <AddToHome fold={fold("home")} />
+              )}
               <SourceCard fold={fold("source")} />
             </div>
           )}
@@ -1254,6 +1269,27 @@ function AddToHome({ fold }: { fold: Fold }) {
       >
         {t("notNow")}
       </button>
+    </EndRow>
+  );
+}
+
+/**
+ * After a web call on an iPhone or iPad: the app, folded away like the other extras, in place of
+ * the "Add to Home Screen" steps (the app does all that and more).
+ */
+function GetAppRow({ url, fold, onLater }: { url: string; fold: Fold; onLater: () => void }) {
+  const t = useT();
+  return (
+    <EndRow title={t("getAppEndTitle")} fold={fold}>
+      <p className="small muted">{t("getAppWhy")}</p>
+      <div className="a2hs-buttons">
+        <a className="btn small primary" href={url}>
+          {t("getAppButton")}
+        </a>
+        <button className="link a2hs-later" onClick={onLater}>
+          {t("notNow")}
+        </button>
+      </div>
     </EndRow>
   );
 }

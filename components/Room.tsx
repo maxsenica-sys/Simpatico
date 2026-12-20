@@ -19,6 +19,8 @@ import { useLang } from "./LangRoot";
 import { Notice } from "./Notice";
 import { ShareLink } from "./ShareLink";
 import { UpdateScreen, useAppUpdate } from "./AppUpdate";
+import { GetAppLanding } from "./GetApp";
+import { continueInBrowser, offerOnCallLink } from "@/lib/getApp";
 
 type RoomCheck = "checking" | "gone" | { peers: number; kind: RoomKind; max: number };
 
@@ -47,10 +49,13 @@ export function Room({ code }: { code: string }) {
   /** An iPhone app build too old to call with (components/AppUpdate.tsx): asked before joining, never in a call. */
   const update = useAppUpdate();
   const blocked = update?.level === "hard" && !call;
+  /** Opened without the app on an iPhone or iPad: the App Store page, offered first. undefined: not known yet. */
+  const [getApp, setGetApp] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
     const e = detectEnv();
     setEnv(e);
+    void offerOnCallLink().then(setGetApp);
     const on = nativeCallsOn();
     if (!on) setNative(false);
     else {
@@ -73,13 +78,13 @@ export function Room({ code }: { code: string }) {
   }, [code]);
 
   useEffect(() => {
-    if (!env || env.inApp || !env.canCall || typeof room !== "object" || explain !== null) return;
+    if (!env || env.inApp || !env.canCall || typeof room !== "object" || explain !== null || getApp !== null) return;
     needsExplainer().then(setExplain);
-  }, [env, room, explain]);
+  }, [env, room, explain, getApp]);
 
   // Ask for camera + mic as soon as we know the room is real, so the preview is live on arrival.
   useEffect(() => {
-    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call || blocked) return;
+    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call || blocked || getApp !== null) return;
     if (native) {
       // The camera before the call, drawn by the app; the microphone is asked for when the call starts.
       let cancelled = false;
@@ -121,7 +126,7 @@ export function Room({ code }: { code: string }) {
       cancelled = true;
       clearTimeout(waitTimer);
     };
-  }, [env, room, media, explain, ask, native, call, blocked]);
+  }, [env, room, media, explain, ask, native, call, blocked, getApp]);
 
   // Told to update after the camera had started: let it go (the update screen takes its place).
   useEffect(() => {
@@ -142,7 +147,7 @@ export function Room({ code }: { code: string }) {
 
   const url = typeof location !== "undefined" ? `${shareOrigin()}/r/${code}` : "";
 
-  if (!env || room === "checking" || native === null) return <div className="boot" />;
+  if (!env || room === "checking" || native === null || getApp === undefined) return <div className="boot" />;
   if (blocked && update) return <UpdateScreen store={update.store} />;
 
   if (env.inApp) {
@@ -167,6 +172,19 @@ export function Room({ code }: { code: string }) {
           {t("startNew")}
         </Link>
       </Notice>
+    );
+
+  // Before the camera is asked for: the app first, the browser second.
+  if (getApp && !call)
+    return (
+      <GetAppLanding
+        url={getApp}
+        kind="call"
+        onContinue={() => {
+          continueInBrowser();
+          setGetApp(null);
+        }}
+      />
     );
 
   if (explain)

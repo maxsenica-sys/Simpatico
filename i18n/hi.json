@@ -548,5 +548,13 @@
   "updateTitle": "Simpatico अपडेट करें",
   "updateBody": "Simpatico का यह संस्करण पुराना हो गया है। कॉल करते रहने के लिए नए संस्करण में अपडेट करें। आपका सहेजा हुआ सब कुछ वैसा ही रहेगा।",
   "updateGo": "अपडेट करें",
-  "updateSoft": "Simpatico का नया संस्करण तैयार है।"
+  "updateSoft": "Simpatico का नया संस्करण तैयार है।",
+  "getAppCallTitle": "Simpatico ऐप में जुड़ें",
+  "getAppWhy": "कॉल आपकी लॉक स्क्रीन पर बजती हैं, और कॉल लिंक सीधे ऐप में खुलते हैं।",
+  "getAppAgain": "ऐप इंस्टॉल करने के बाद, ऐप में कॉल से जुड़ने के लिए यह लिंक फिर से खोलें।",
+  "getAppCodeTitle": "यह कोड ऐप में जोड़ें",
+  "getAppCodeBody": "Simpatico ऐप लें, फिर कोड वहाँ जोड़ने के लिए यह लिंक फिर से खोलें।",
+  "getAppButton": "ऐप लें",
+  "getAppContinue": "ब्राउज़र में ही जारी रखें",
+  "getAppEndTitle": "Simpatico ऐप लें"
 }

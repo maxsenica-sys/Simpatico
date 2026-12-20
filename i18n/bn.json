@@ -548,5 +548,13 @@
   "updateTitle": "Simpatico আপডেট করুন",
   "updateBody": "Simpatico-র এই সংস্করণটি পুরোনো হয়ে গেছে। কল চালিয়ে যেতে নতুন সংস্করণে আপডেট করুন। আপনার সংরক্ষিত সবকিছু যেমন আছে তেমনই থাকবে।",
   "updateGo": "আপডেট করুন",
-  "updateSoft": "Simpatico-র নতুন সংস্করণ এসেছে।"
+  "updateSoft": "Simpatico-র নতুন সংস্করণ এসেছে।",
+  "getAppCallTitle": "Simpatico অ্যাপে যোগ দিন",
+  "getAppWhy": "কল আসলে লক স্ক্রিনে রিং হয়, আর কলের লিংক সরাসরি অ্যাপে খোলে।",
+  "getAppAgain": "অ্যাপটি ইনস্টল করার পর, অ্যাপে কলে যোগ দিতে এই লিংকটি আবার খুলুন।",
+  "getAppCodeTitle": "এই কোডটি অ্যাপে যোগ করুন",
+  "getAppCodeBody": "Simpatico অ্যাপটি নিন, তারপর কোডটি সেখানে যোগ করতে এই লিংকটি আবার খুলুন।",
+  "getAppButton": "অ্যাপটি নিন",
+  "getAppContinue": "ব্রাউজারেই চালিয়ে যান",
+  "getAppEndTitle": "Simpatico অ্যাপটি নিন"
 }

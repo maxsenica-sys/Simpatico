@@ -221,6 +221,10 @@ p { margin: 0; line-height: 1.5; }
 .notice .body { margin-bottom: 4px; }
 .notice.warn h1 { color: #ffd479; }
 .actions { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+/* Getting the iPhone app (components/GetApp.tsx); a code link's offer covers Home until answered. */
+.getapp-again { color: var(--text); font-weight: 600; }
+.getapp-get svg { flex: none; }
+.getapp-cover { position: fixed; inset: 0; z-index: 65; background: var(--bg); overflow-y: auto; }
 
 .logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 750; font-size: 2.1rem; letter-spacing: -0.035em; color: var(--text); }
 .logo svg { width: 52px; height: 52px; }

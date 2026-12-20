@@ -548,5 +548,13 @@
   "updateTitle": "更新 Simpatico",
   "updateBody": "这个版本的 Simpatico 已经过时。更新到新版本即可继续通话。你保存的内容都会保留。",
   "updateGo": "更新",
-  "updateSoft": "Simpatico 有新版本了。"
+  "updateSoft": "Simpatico 有新版本了。",
+  "getAppCallTitle": "在 Simpatico 应用中加入",
+  "getAppWhy": "来电会在锁屏上响铃，通话链接会直接在应用中打开。",
+  "getAppAgain": "安装后，再次打开此链接即可在应用中加入通话。",
+  "getAppCodeTitle": "在应用中添加此代码",
+  "getAppCodeBody": "下载 Simpatico 应用，然后再次打开此链接，即可在应用中添加代码。",
+  "getAppButton": "下载应用",
+  "getAppContinue": "继续使用浏览器",
+  "getAppEndTitle": "下载 Simpatico 应用"
 }

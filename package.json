@@ -26,7 +26,8 @@
     "e2e:end": "node test/e2e-end.mjs",
     "e2e:ask": "node test/e2e-ask.mjs",
     "e2e:calls": "node test/e2e-calls.mjs",
-    "e2e:update": "node test/e2e-update.mjs"
+    "e2e:update": "node test/e2e-update.mjs",
+    "e2e:getapp": "node test/e2e-getapp.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",

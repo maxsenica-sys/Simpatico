@@ -1,4 +1,5 @@
-# Read-only check of TestFlight (groups, public link, testers, builds, beta review), for the
+# Read-only check of TestFlight (groups, public link, testers, builds, beta review) and of the App
+# Store (the app's Apple ID for APP_STORE_ID, its App Store versions and whether it's live), for the
 # person running it. Emails and phone numbers are never printed. Same key as the iPhone build.
 name: TestFlight status
 

@@ -548,5 +548,13 @@
   "updateTitle": "Mets à jour Simpatico",
   "updateBody": "Cette version de Simpatico n'est plus à jour. Installe la nouvelle pour continuer à appeler. Tout ce que tu as enregistré reste comme avant.",
   "updateGo": "Mettre à jour",
-  "updateSoft": "Une nouvelle version de Simpatico est disponible."
+  "updateSoft": "Une nouvelle version de Simpatico est disponible.",
+  "getAppCallTitle": "Rejoignez l'appel dans l'app Simpatico",
+  "getAppWhy": "Les appels sonnent sur l'écran verrouillé, et les liens d'appel s'ouvrent directement dans l'app.",
+  "getAppAgain": "Une fois l'app installée, ouvrez à nouveau ce lien pour rejoindre l'appel dans l'app.",
+  "getAppCodeTitle": "Ajoutez ce code dans l'app",
+  "getAppCodeBody": "Téléchargez l'app Simpatico, puis ouvrez à nouveau ce lien pour y ajouter le code.",
+  "getAppButton": "Télécharger l'app",
+  "getAppContinue": "Continuer dans le navigateur",
+  "getAppEndTitle": "Téléchargez l'app Simpatico"
 }

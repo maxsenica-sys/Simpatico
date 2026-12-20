@@ -548,5 +548,13 @@
   "updateTitle": "Atualize o Simpatico",
   "updateBody": "Esta versão do Simpatico está desatualizada. Atualize para a nova para continuar ligando. Tudo o que você salvou continua como está.",
   "updateGo": "Atualizar",
-  "updateSoft": "Há uma nova versão do Simpatico."
+  "updateSoft": "Há uma nova versão do Simpatico.",
+  "getAppCallTitle": "Entre pelo app Simpatico",
+  "getAppWhy": "As chamadas tocam na tela de bloqueio, e os links de chamada abrem direto no app.",
+  "getAppAgain": "Depois de instalar, abra este link de novo para entrar na chamada pelo app.",
+  "getAppCodeTitle": "Adicione este código no app",
+  "getAppCodeBody": "Baixe o app Simpatico e abra este link de novo para adicionar o código lá.",
+  "getAppButton": "Baixar o app",
+  "getAppContinue": "Continuar no navegador",
+  "getAppEndTitle": "Baixe o app Simpatico"
 }

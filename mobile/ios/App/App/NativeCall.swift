@@ -351,6 +351,9 @@ final class CallSession: NSObject {
     private let outbox = AudioOutbox()
     private var healthTimer: Timer?
     private var healthReports = 0
+    /** The engine's microphone and loudspeaker counts at the last check (they run on across calls). */
+    private var lastTap = 0
+    private var lastRender = 0
     private var flushedFrames = 0
     private var weakChecks = 0
     private var goodChecks = 0
@@ -384,6 +387,8 @@ final class CallSession: NSObject {
         let factory = engine.factory
         CallSession.current = self
         engine.micTap.onChunk = { [weak self] c in self?.micChunk(c) }
+        lastTap = engine.micTap.buffers
+        lastRender = engine.renderTap.buffers
         captions.onFrame = { [weak self] frame, db in self?.sendAudio(frame, db) }
         captions.onSpeech = { [weak self] on in
             guard let self = self else { return }
@@ -467,6 +472,17 @@ final class CallSession: NSObject {
         shutdown()
         emit("ended", ["reason": reason])
         PhoneCalls.shared.end(id: room, reason: reason == "local" ? "local" : "remote")
+    }
+
+    /**
+     * No sound in this call here (the web app's check, lib/soundCheck.ts): the web app carries it on
+     * in its own engine with the same seat. Stop without leaving, so nobody is told I left.
+     */
+    func handOver() {
+        guard !stopped else { return }
+        log("native_handover")
+        shutdown()
+        PhoneCalls.shared.end(id: room, reason: "remote")
     }
 
     private func shutdown() {
@@ -742,7 +758,10 @@ final class CallSession: NSObject {
                 case .success:
                     self.receive(task)
                 case .failure:
-                    self.socketClosed(task, code: nil)
+                    // The server's close code, if it sent one: "replaced" (4000) may come this way
+                    // before the delegate's close, and must not be taken for a dropped connection
+                    // (which would reconnect and take the seat back from where it was opened).
+                    self.socketClosed(task, code: task.closeCode == .invalid ? nil : task.closeCode.rawValue)
                 }
             }
         }
@@ -758,6 +777,8 @@ final class CallSession: NSObject {
         msg["room"] = room
         msg["peerId"] = peerId
         msg["inRoom"] = inRoom
+        // The server then tells the web app how this call's sound is doing (lib/soundCheck.ts).
+        msg["engine"] = "native"
         send(msg, on: task)
     }
 
@@ -909,7 +930,8 @@ final class CallSession: NSObject {
             }
         case "error":
             shutdown()
-            PhoneCalls.shared.end(id: room, reason: "failed")
+            // "moved": this seat went to the web app's engine (lib/soundCheck.ts): the call goes on there.
+            PhoneCalls.shared.end(id: room, reason: msg["code"] as? String == "moved" ? "remote" : "failed")
         case "usage":
             if msg["state"] as? String == "stop" {
                 shutdown()
@@ -1159,6 +1181,8 @@ final class CallSession: NSObject {
             emitPeer(l)
             sendStatus(l)
             prioritiseAudio(pc)
+            // The answerer's video settings could only be set once negotiated (applyEncoding needs encodings).
+            applyVideoSender(l)
             startStatusLoop()
             logPath(l)
             PhoneCalls.shared.connected(id: room, name: l.name.isEmpty ? nil : l.name, handle: nil)
@@ -1301,6 +1325,13 @@ final class CallSession: NSObject {
 
     private func checkHealth() {
         guard !stopped else { return }
+        // Whether the call's audio runs at all: the microphone (after voice processing) and the
+        // loudspeaker, counted in 10 ms buffers since the last check. Both still: no sound either way.
+        let engine = CallEngine.shared
+        let tap = engine.micTap.buffers, render = engine.renderTap.buffers
+        emit("engine", ["tap": max(0, tap - lastTap), "render": max(0, render - lastRender), "enabled": LKRTCAudioSession.sharedInstance().isAudioEnabled])
+        lastTap = tap
+        lastRender = render
         for l in Array(links.values) {
             guard let pc = l.pc, pc.connectionState == .connected else { continue }
             pc.statistics { [weak self] report in
@@ -1595,7 +1626,7 @@ extension CallSession: URLSessionWebSocketDelegate {
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let ws = task as? URLSessionWebSocketTask else { return }
-        socketClosed(ws, code: nil)
+        socketClosed(ws, code: ws.closeCode == .invalid ? nil : ws.closeCode.rawValue)
     }
 }
 
@@ -1827,6 +1858,7 @@ public class SimpaticoRTCPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "retry", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fixVideo", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "leave", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "handOver", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "slots", returnType: CAPPluginReturnPromise),
     ]
 
@@ -1840,7 +1872,8 @@ public class SimpaticoRTCPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func info(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            call.resolve(["version": 1, "active": CallSession.current?.room ?? NSNull()])
+            // 2: handOver, the "engine" report.
+            call.resolve(["version": 2, "active": CallSession.current?.room ?? NSNull()])
         }
     }
 
@@ -1954,6 +1987,10 @@ public class SimpaticoRTCPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func leave(_ call: CAPPluginCall) {
         session(call) { $0.leave(reason: "local") }
+    }
+
+    @objc func handOver(_ call: CAPPluginCall) {
+        session(call) { $0.handOver() }
     }
 
     @objc func slots(_ call: CAPPluginCall) {

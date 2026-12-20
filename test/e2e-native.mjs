@@ -5,10 +5,15 @@
 // right join message; the call screen follows what the server and the app say; video boxes are
 // handed to the app (where to draw); typed messages go through the app; no <video>/<audio> plays
 // the call in the page; End on the phone's call screen ends the call screen too; a reload mid-call
-// shows the call again.
+// shows the call again. Then the safety net (lib/soundCheck.ts): someone reports my voice doesn't
+// reach them; muted, nothing happens; unmuted, the call moves to the page's own engine with the
+// same seat (they never see me leave), the app is told to stop running calls, and later calls on
+// this phone use the page's engine until the app's build changes.
 // Usage: BASE=http://localhost:3000 node test/e2e-native.mjs (server wired to test/mock-soniox.ts)
 import { createRequire } from "node:module";
-const { chromium } = createRequire(import.meta.url)("playwright");
+const require = createRequire(import.meta.url);
+const { chromium } = require("playwright");
+const NodeWebSocket = require("ws");
 
 const BASE = process.env.BASE ?? "http://localhost:3000";
 const step = (s) => console.log("•", s);
@@ -33,6 +38,15 @@ await appCtx.addInitScript(() => {
   const connect = () => {
     const ws = new WebSocket(`ws://${location.host}/ws`);
     rtc.ws = ws;
+    // The server closes the app engine's connection when the seat is opened elsewhere, or handed to the page.
+    ws.onclose = (e) => {
+      rtc.closes = [...(rtc.closes ?? []), e.code];
+      if (e.code === 4000 && rtc.ws === ws) {
+        emit("socket", { state: "replaced" });
+        rtc.session = null;
+        sessionStorage.removeItem("rtc.session");
+      }
+    };
     ws.onopen = () => ws.send(JSON.stringify({ ...rtc.session.join, t: "join", room: rtc.session.room, peerId: rtc.session.peerId }));
     ws.onmessage = (e) => {
       if (typeof e.data !== "string") return;
@@ -51,6 +65,7 @@ await appCtx.addInitScript(() => {
       const p = msg.t === "peer-joined" ? msg.peer : msg.t === "joined" ? msg.peers[0] : null;
       if (p)
         setTimeout(() => {
+          if (!rtc.session) return;
           rtc.session.startedAt ??= Date.now();
           save();
           emit("peer", peerState(p));
@@ -61,6 +76,11 @@ await appCtx.addInitScript(() => {
   window.Capacitor = {
     isNativePlatform: () => true,
     Plugins: {
+      // The app's build (the test changes it to stand for an update).
+      App: {
+        getInfo: async () => ({ build: localStorage.getItem("test.build") ?? "17", version: "1.0" }),
+        addListener: () => ({ remove() {} }),
+      },
       SimpaticoRTC: {
         info: async () => ({ version: 1, active: rtc.session?.room ?? null }),
         setUp: async (o) => (rtc.calls.push(["setUp", o]), { active: rtc.session?.room ?? null }),
@@ -225,8 +245,73 @@ try {
   await web.waitForFunction(() => /ended|left|Max/i.test(document.body.innerText) && !document.querySelector(".person"), null, { timeout: 15000 });
   await app.waitForFunction(() => !window.__rtc.slots.length, null, { timeout: 5000 });
 
+  step("Safety net: someone says my voice doesn't reach them. Muted, nothing happens");
+  await app.goto(BASE);
+  await app.getByRole("button", { name: /start a call/i }).click();
+  await app.waitForURL(/\/r\/[a-z0-9]{6}$/);
+  const room2 = app.url().split("/r/")[1];
+  await app.getByRole("button", { name: /join with video/i }).click();
+  await app.waitForSelector(".call", { timeout: 10000 });
+  const startsBefore = (await calls("start")).length;
+  // The other person: a plain connection to the server whose engine reports what it receives.
+  const q = new NodeWebSocket(BASE.replace(/^http/, "ws") + "/ws");
+  const qGot = [];
+  q.on("message", (d) => qGot.push(JSON.parse(d.toString())));
+  await new Promise((res, rej) => (q.on("open", res), q.on("error", rej)));
+  q.send(JSON.stringify({ t: "join", room: room2, peerId: "q-seat-" + Date.now(), lang: { speaks: "tr-TR", reads: "tr-TR", ui: "tr" }, name: "Ezgi" }));
+  const until = async (fn, ms, what) => {
+    for (const end = Date.now() + ms; Date.now() < end; await app.waitForTimeout(100)) if (fn()) return;
+    fail(what);
+  };
+  await until(() => qGot.some((m) => m.t === "joined"), 5000, "the other person should get into the call");
+  const appId = qGot.find((m) => m.t === "joined").peers?.[0]?.id;
+  if (!appId) fail(`the other person should see me in the call: ${JSON.stringify(qGot.slice(0, 3))}`);
+  await app.waitForFunction(() => document.body.innerText.includes("Ezgi"), null, { timeout: 10000 });
+  await app.getByRole("button", { name: /^mute/i }).first().click();
+  await app.getByRole("button", { name: /unmute/i }).first().waitFor({ timeout: 5000 });
+  const report = setInterval(() => q.send(JSON.stringify({ t: "signal", to: appId, data: { kind: "status", cam: true, wantVideo: true, recvVideo: false, recvAudio: false } })), 2000);
+  try {
+    await app.waitForTimeout(12000);
+    if ((await calls("setUp")).some(([, o]) => o.on === false)) fail("muted: no sound from me is expected, nothing should move");
+    if ((await calls("start")).length !== startsBefore || !(await app.evaluate(() => !!window.__rtc.session))) fail("muted: the call stays in the app");
+
+    step("Unmuted, still nothing arrives there: the call moves to the page's engine, same seat");
+    await app.getByRole("button", { name: /unmute/i }).first().click();
+    await app.waitForFunction(() => window.__rtc.calls.some((c) => c[0] === "setUp" && c[1].on === false), null, { timeout: 15000 });
+    // The page's engine joins with the same seat: the other person is asked to connect again.
+    await until(() => qGot.some((m) => m.t === "peer-joined" && m.peer?.id === appId && m.offer), 10000, "the page's engine should ask them to connect again, with the same seat");
+    const closes = await app.evaluate(() => window.__rtc.closes ?? []);
+    if (!closes.includes(4000)) fail(`the server should stop the app engine's connection to the call: ${closes}`);
+    if (qGot.some((m) => m.t === "peer-left")) fail("they must never see me leave");
+    await app.waitForSelector(".call", { timeout: 10000 });
+    await app.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => v.srcObject), null, { timeout: 10000 });
+    if ((await calls("start")).length !== startsBefore) fail("the app's engine must not start the call again");
+    await app.waitForFunction(() => !window.__rtc.slots.length, null, { timeout: 5000 });
+    if ((await app.evaluate(() => localStorage.getItem("talk.nativeCalls.fallback"))) !== "17") fail("this phone should remember, with the app's build");
+    // This stand-in never answers with media, so the page's call waits for them to connect.
+    await app.waitForFunction(() => /connecting/i.test(document.body.innerText), null, { timeout: 5000 }).catch(() => fail("the call screen should be connecting to them"));
+  } finally {
+    clearInterval(report);
+    q.close();
+  }
+
+  step("The next call on this phone uses the page's engine; an app update tries the app's again");
+  await app.goto(BASE);
+  await app.waitForFunction(() => window.__rtc.calls.some((c) => c[0] === "setUp"), null, { timeout: 10000 });
+  const lastUp = (await calls("setUp")).at(-1)[1];
+  if (lastUp.on) fail(`same build: calls stay in the page (${JSON.stringify(lastUp)})`);
+  await app.getByRole("button", { name: /start a call/i }).click();
+  await app.waitForURL(/\/r\/[a-z0-9]{6}$/);
+  await app.waitForFunction(() => [...document.querySelectorAll("video")].some((v) => v.srcObject), null, { timeout: 10000 });
+  if ((await calls("preview")).length) fail("the Join screen should use the page's camera now");
+  await app.evaluate(() => localStorage.setItem("test.build", "18"));
+  await app.goto(BASE);
+  await app.waitForFunction(() => window.__rtc.calls.some((c) => c[0] === "setUp" && c[1].on), null, { timeout: 10000 });
+  if (await app.evaluate(() => localStorage.getItem("talk.nativeCalls.fallback"))) fail("after an update the app's engine is tried again");
+
   if (errors.length) fail(`page errors: ${errors.join(" | ")}`);
   console.log("\nNATIVE E2E PASSED");
+
 } catch (e) {
   console.log(`\nNATIVE E2E FAILED: ${e.message}`);
   if (errors.length) console.log("page errors:", errors);

@@ -46,7 +46,8 @@ export type SignalData =
 
 export type ClientMsg =
   /** `device`: the id this phone made up for itself (free minutes are counted per phone, for whoever starts the call). */
-  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile; presence?: CallPresence }
+  /** `engine`: "native" when the call runs in the iPhone app's own call engine (lib/nativeCall.ts). */
+  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile; presence?: CallPresence; engine?: "native" }
   /** Ask one peer (or every peer) to send a fresh offer: our connection to them is gone. */
   | { t: "need-offer"; to?: string }
   | { t: "signal"; to: string; data: SignalData }
@@ -144,8 +145,16 @@ export type ServerMsg =
   | { t: "speaking"; peer: string; on: boolean }
   /** Free minutes: "out" — used up, this conversation may finish; "stop" — it has ended. */
   | { t: "usage"; state: "out" | "stop" }
+  /**
+   * Only to a call run in the iPhone app's own engine (which keeps connection messages to itself):
+   * whether sound and picture arrive on its connection with `peer`. "in": what it receives from
+   * them (its own report); "out": what they receive from it (theirs, with whether they are in
+   * another app or have no microphone). For lib/soundCheck.ts.
+   */
+  | { t: "link-status"; peer: string; side: "in" | "out"; audio: boolean | null; video: boolean | null; away?: boolean; bg?: boolean; noMic?: boolean }
   /** "limit": the free minutes of the one starting the call are used up (see server/usage.ts). */
-  | { t: "error"; code: "room-not-found" | "room-full" | "bad-request" | "unavailable" | "limit" };
+  /** "moved": the app's own call engine may not take back a seat it handed to the page (server/rooms.ts handOver). */
+  | { t: "error"; code: "room-not-found" | "room-full" | "bad-request" | "unavailable" | "limit" | "moved" };
 
 /** In person (one phone, two people): the phone to the server. Audio goes as binary frames. */
 export type InPersonClientMsg =

@@ -73,5 +73,37 @@ console.log("✓ release: quiet echoes ignored, real new speaker admitted");
   console.log("✓ personal link rooms close as soon as both have left; other rooms after 5 minutes");
 }
 
+// A call in the iPhone app's own engine is told what each side of its connections receives
+// (lib/soundCheck.ts), and can hand its seat to the page's engine without leaving the call.
+{
+  const { relayStatus, handOver } = await import("../server/rooms");
+  const duo = createRoom("pair")!;
+  const wa = fakeWs();
+  const wb = fakeWs();
+  let closed: number | null = null;
+  wa.close = (code: number) => (closed = code);
+  const a = seat(duo, "app-000001", lang("en-AU"), wa, { name: "Max", native: true });
+  const b = seat(duo, "web-000001", lang("tr-TR"), wb, { name: "Ezgi" });
+  assert.ok(a !== "room-full" && b !== "room-full");
+  const [N, W] = [a, b].map((r) => (r as Exclude<typeof r, "room-full">).peer);
+  const status = { kind: "status", cam: true, wantVideo: true, recvVideo: true, recvAudio: false, away: false };
+  relayStatus(W, N, status);
+  assert.deepEqual(wa.sent.at(-1), { t: "link-status", peer: W.id, side: "out", audio: false, video: true, away: false, bg: false, noMic: false }, "what they receive from the app");
+  relayStatus(N, W, { ...status, recvAudio: true, recvVideo: null });
+  assert.deepEqual(wa.sent.at(-1), { t: "link-status", peer: W.id, side: "in", audio: true, video: null }, "what the app receives from them");
+  const before = wb.sent.length;
+  relayStatus(N, W, { kind: "offer", session: "x", sdp: "y" });
+  relayStatus(W, N, { kind: "candidate", session: "x", candidate: {} });
+  assert.equal(wb.sent.length, before, "the page's engine is told nothing extra");
+  assert.equal(wa.sent.at(-1).side, "in", "only statuses are passed on");
+  handOver(W, wb);
+  assert.equal(W.webOnly, undefined, "only the app's own engine hands over");
+  handOver(N, wa);
+  assert.equal(closed, 4000, "the app's engine stops as if the seat had been opened elsewhere");
+  assert.equal(N.webOnly, true, "and may not take it back");
+  assert.equal(duo.peers.size, 2, "nobody left the call");
+  console.log("✓ the app's own engine is told how its sound is doing, and hands its seat to the page");
+}
+
 console.log("\nROOM TESTS PASSED");
 process.exit(0);

@@ -3,7 +3,7 @@ import { shareOrigin } from "@/shared/site";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { CallController, type CallLike } from "@/lib/call";
-import { NativeCallController, activeNativeCall, nativeCallsOn, nativePreviewStream, startNativePreview, stopNativePreview } from "@/lib/nativeCall";
+import { NativeCallController, activeNativeCall, nativeCallsOn, nativeIdentity, nativePreviewStream, startNativePreview, stopNativePreview, type Fallback } from "@/lib/nativeCall";
 import { loadCaptionPrefs } from "@/lib/captionPrefs";
 import { callLang, loadProfile, speakerProfile } from "@/lib/profile";
 import type { RoomKind } from "@/shared/protocol";
@@ -51,6 +51,43 @@ export function Room({ code }: { code: string }) {
   const blocked = update?.level === "hard" && !call;
   /** Opened without the app on an iPhone or iPad: the App Store page, offered first. undefined: not known yet. */
   const [getApp, setGetApp] = useState<string | null | undefined>(undefined);
+  /** A new call screen for each engine the call runs in (it can move from the app's to the page's). */
+  const [callKey, setCallKey] = useState(0);
+
+  /**
+   * The call had no sound in the app's own engine (lib/soundCheck.ts): it carries on here, in the
+   * page's engine, with the same seat and the same settings (the others see a short reconnect).
+   */
+  const toPage = async (how: Fallback) => {
+    const m = await getLocalMedia(detectEnv().ios, how.audioOnly || !how.camOn);
+    const local = m instanceof MediaStream ? m : new MediaStream();
+    mediaRef.current = local;
+    const me = nativeIdentity(lang).join;
+    const prefs = loadCaptionPrefs();
+    const c = new CallController(code, peerIdFor(code), me.lang, local, {
+      audioOnly: how.audioOnly,
+      name: me.name,
+      inRoom: how.inRoom,
+      gender: me.gender,
+      profile: me.profile,
+      photo: loadPhoto(),
+      key: myKey(),
+      captionStyle: prefs.style,
+      voiceFocus: prefs.focus,
+    });
+    callRef.current = c;
+    c.start();
+    if (how.muted) c.setMuted(true);
+    setCall(c);
+    setCallKey((k) => k + 1);
+  };
+  const toPageRef = useRef(toPage);
+  toPageRef.current = toPage;
+  /** A call in the app's own engine, watched for sound. */
+  const watched = (c: NativeCallController) => {
+    c.onFallback = (how) => void toPageRef.current(how);
+    return c;
+  };
 
   useEffect(() => {
     const e = detectEnv();
@@ -63,7 +100,7 @@ export function Room({ code }: { code: string }) {
       // this page was reloaded mid-call): show it at once.
       void activeNativeCall().then(async (active) => {
         if (active === code) {
-          const c = new NativeCallController(code, peerIdFor(code), callLang(withDetect(lang), loadProfile()), null, { captionStyle: loadCaptionPrefs().style, voiceFocus: loadCaptionPrefs().focus });
+          const c = watched(new NativeCallController(code, peerIdFor(code), callLang(withDetect(lang), loadProfile()), null, { captionStyle: loadCaptionPrefs().style, voiceFocus: loadCaptionPrefs().focus }));
           if (await c.attach()) {
             callRef.current = c;
             setCall(c);
@@ -245,7 +282,7 @@ export function Room({ code }: { code: string }) {
       </Notice>
     );
 
-  if (call) return <CallScreen call={call} shareUrl={url} onRejoin={() => location.reload()} />;
+  if (call) return <CallScreen key={callKey} call={call} shareUrl={url} onRejoin={() => location.reload()} />;
 
   return (
     <JoinScreen
@@ -285,6 +322,7 @@ export function Room({ code }: { code: string }) {
           captionStyle: loadCaptionPrefs().style,
           voiceFocus: loadCaptionPrefs().focus,
         });
+        if (c instanceof NativeCallController) watched(c);
         callRef.current = c;
         c.start();
         setCall(c);

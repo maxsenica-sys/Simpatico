@@ -32,6 +32,7 @@ import { deviceId } from "./usage";
 import { WeakPrompt } from "./weakPrompt";
 import { ScreenAwake } from "./wakeLock";
 import { feel } from "./haptics";
+import { SoundCheck, type Verdict } from "./soundCheck";
 
 type Listener = { remove(): Promise<void> | void };
 
@@ -83,6 +84,7 @@ export type JoinTemplate = {
   gender?: Gender;
   profile?: SpeakerProfile;
   presence?: CallPresence;
+  engine?: "native";
 };
 
 export type Slot = { slot: string; track: string; x: number; y: number; w: number; h: number; fit: "cover" | "contain"; radius: number; mirror: boolean; over: boolean };
@@ -103,6 +105,8 @@ type Plugin = {
   retry(o: { room: string }): Promise<void>;
   fixVideo(o: { room: string }): Promise<void>;
   leave(o: { room: string }): Promise<void>;
+  /** App builds after 17 (info().version 2): stop this call here without leaving it (the page's engine takes the seat over). */
+  handOver?(o: { room: string }): Promise<void>;
   /** `vw`: the page's width in CSS pixels, so the app can match a page iOS shows zoomed out (iPad). */
   slots(o: { slots: Slot[]; bg?: string; vw?: number }): Promise<void>;
   addListener(event: string, cb: (e: Record<string, unknown>) => void): Promise<Listener>;
@@ -118,6 +122,11 @@ function plugin(): Plugin | null {
 const OFF_KEY = "talk.nativeCalls.off";
 /** The server can turn native calls off for everyone (an emergency switch): remembered here. */
 const SERVER_OFF_KEY = "talk.nativeCalls.serverOff";
+/**
+ * A call in the app's own engine had no sound and moved to the page's engine (lib/soundCheck.ts):
+ * calls run in the page on this phone until the app is updated. Holds the app's build of then.
+ */
+const FALLBACK_KEY = "talk.nativeCalls.fallback";
 
 function read(key: string): string | null {
   try {
@@ -135,7 +144,31 @@ function write(key: string, value: string | null) {
 
 /** Calls run natively here. */
 export function nativeCallsOn(): boolean {
-  return typeof window !== "undefined" && isNativeApp() && !!plugin() && !read(OFF_KEY) && !read(SERVER_OFF_KEY);
+  return typeof window !== "undefined" && isNativeApp() && !!plugin() && !read(OFF_KEY) && !read(SERVER_OFF_KEY) && !read(FALLBACK_KEY);
+}
+
+/** The app's build number (CFBundleVersion), or null if the app can't say. */
+async function appBuild(): Promise<string | null> {
+  const cap = (globalThis as { Capacitor?: { Plugins?: { App?: { getInfo?(): Promise<{ build?: unknown }> } } } }).Capacitor;
+  try {
+    const info = await cap?.Plugins?.App?.getInfo?.();
+    return typeof info?.build === "string" && info.build ? info.build : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A call here had no sound in the app's own engine: from now on calls on this phone run in the
+ * page, also those answered on the lock screen (the app is told), until the app is updated.
+ */
+async function rememberFallback() {
+  write(FALLBACK_KEY, "?");
+  const build = await appBuild();
+  if (build) write(FALLBACK_KEY, build);
+  await plugin()
+    ?.setUp({ on: false })
+    .catch(() => {});
 }
 
 export function nativeEngine(): Plugin | null {
@@ -169,6 +202,8 @@ export function nativeIdentity(lang: ParticipantLang) {
       gender: g === "m" || g === "f" ? (g as Gender) : undefined,
       profile: speakerProfile(me, [spoken.speaks, ...(spoken.known ?? [])].slice(0, 3)),
       presence: callPresence(read("talk.name") ?? undefined),
+      // The server then tells this call how its sound is doing (lib/soundCheck.ts).
+      engine: "native",
     } as JoinTemplate,
     photo: loadPhoto(),
     key: myKey(),
@@ -208,6 +243,13 @@ export async function setUpNativeCalls(identity: () => { join: JoinTemplate; pho
       write(SERVER_OFF_KEY, on === false ? "1" : null);
     }
   } catch {}
+  // Calls moved to the page's engine after one without sound: the app's own engine is tried again
+  // once the app has been updated.
+  const fell = read(FALLBACK_KEY);
+  if (fell) {
+    const build = await appBuild();
+    if (build && build !== fell) write(FALLBACK_KEY, null);
+  }
   try {
     const on = nativeCallsOn();
     const id = identity();
@@ -382,6 +424,9 @@ export async function activeNativeCall(): Promise<string | null> {
 // ---------------------------------------------------------------------------------------------
 // One call, run by the app, shown here.
 
+/** How the call stood when it moved to the page's engine (lib/soundCheck.ts), so it carries on the same. */
+export type Fallback = { audioOnly: boolean; camOn: boolean; muted: boolean; inRoom: boolean; why: Verdict["why"] };
+
 export type NativeCallOptions = { audioOnly?: boolean; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; voiceFocus?: boolean; gender?: Gender; profile?: SpeakerProfile; photo?: string | null; key?: string };
 
 export class NativeCallController {
@@ -397,6 +442,17 @@ export class NativeCallController {
   private peers = new Map<string, PeerState>();
   private local: LocalState | null = null;
   readonly native = true;
+  /**
+   * The call page's way to carry this call on in the page's own engine (lib/call.ts) when this one
+   * has no sound (lib/soundCheck.ts). Without it, nothing is checked.
+   */
+  onFallback: ((how: Fallback) => void) | null = null;
+  private sound = new SoundCheck();
+  private soundTimer: ReturnType<typeof setInterval> | null = null;
+  /** Moving to the page's engine: the app's engine is stopping, nothing more is shown from it. */
+  private moving = false;
+  /** Called once the app's engine has stopped (while moving). */
+  private gone: (() => void) | null = null;
 
   constructor(
     private room: string,
@@ -487,6 +543,7 @@ export class NativeCallController {
       profile: this.opts.profile,
       inRoom: this.state.inRoom,
       presence: callPresence(this.opts.name),
+      engine: "native",
     };
     try {
       const r = await p.start({
@@ -528,6 +585,7 @@ export class NativeCallController {
       this.subs.push(
         p.addListener(event, (e) => {
           if (this.stopped || (e.room && e.room !== this.room)) return;
+          if (this.moving) return this.whileMoving(event, e);
           fn(e);
         }),
       );
@@ -542,6 +600,11 @@ export class NativeCallController {
     on("problem", (e) => this.setProblem(e.problem as Problem, !!e.on));
     on("hello", (e) => this.onHello(String(e.id), String(e.msg)));
     on("weak", (e) => this.onWeak(!!e.weak));
+    // App builds after 17: whether the phone's call audio is running at all (recording or playing).
+    on("engine", (e) => {
+      this.sound.engine(Number(e.tap) > 0 || Number(e.render) > 0, this.me(), Date.now());
+      this.checkSound();
+    });
     on("socket", (e) => {
       if (e.state === "replaced") {
         this.finish();
@@ -606,6 +669,7 @@ export class NativeCallController {
   private streams = new Map<string, NativeVideoStream>();
   private onPeer(ps: PeerState) {
     this.peers.set(ps.id, ps);
+    this.sound.connected(ps.id, ps.connected, Date.now());
     if (!this.participant(ps.id)) {
       if (!ps.info?.id) return;
       this.upsertParticipant(ps.info);
@@ -638,6 +702,91 @@ export class NativeCallController {
       const p = this.participant(id);
       if (p && (p.photo !== photo || p.key !== key)) this.patchParticipant(id, { photo, key });
     } catch {}
+  }
+
+  // ------------------------------------------------------------ is there sound? (lib/soundCheck.ts)
+
+  private me() {
+    return { muted: this.state.muted, noMic: this.state.noMic, reconnecting: this.state.reconnecting };
+  }
+
+  /** Both of us "in the room": my phone doesn't play their voice, nor theirs mine. */
+  private sameRoom(id: string) {
+    return this.state.inRoom && !!this.participant(id)?.inRoom;
+  }
+
+  /** What one side of a connection says arrives (the server passes it on: the app keeps these messages to itself). */
+  private onLinkStatus(msg: Extract<ServerMsg, { t: "link-status" }>) {
+    const now = Date.now();
+    if (msg.side === "out") this.sound.heard(msg.peer, msg.audio, this.me(), !!msg.away || !!msg.bg || this.sameRoom(msg.peer), now);
+    else this.sound.received(msg.peer, msg.audio, this.sameRoom(msg.peer) || !!this.peers.get(msg.peer)?.away, now);
+    this.checkSound();
+  }
+
+  private checkSound() {
+    if (!this.onFallback || this.moving || this.stopped) return;
+    const now = Date.now();
+    if (!this.sound.watching(now)) {
+      if (this.soundTimer) clearInterval(this.soundTimer);
+      this.soundTimer = null;
+      return;
+    }
+    this.soundTimer ??= setInterval(() => this.checkSound(), 1000);
+    const v = this.sound.check(now, this.me());
+    if (v) void this.moveToPage(v);
+  }
+
+  /**
+   * No sound in the app's engine: carry this call on in the page's engine, quietly, with the same
+   * seat (the others see a short reconnect, never that I left). The server is told (numbers only),
+   * and closes the app engine's connection to the call, which stops it without leaving; then the
+   * call page starts the page's engine (Room.tsx). This phone uses the page's engine from now on.
+   */
+  private async moveToPage(v: Verdict) {
+    if (this.moving || this.stopped || !this.onFallback) return;
+    this.moving = true;
+    const how: Fallback = { audioOnly: this.state.audioOnly, camOn: this.state.camOn, muted: this.state.muted, inRoom: this.state.inRoom, why: v.why };
+    this.send({ t: "log", event: "native_fallback", detail: { why: v.why, ms: Math.round(v.ms / 100) * 100, people: v.people, kind: this.state.kind } });
+    void rememberFallback();
+    await this.engineStopped();
+    this.finish();
+    this.onFallback?.(how);
+  }
+
+  /** Resolves once the app's engine has stopped this call (or has had time to), and the phone has its sound back. */
+  private engineStopped(): Promise<void> {
+    return new Promise((resolve) => {
+      const timers: ReturnType<typeof setTimeout>[] = [];
+      const done = () => {
+        if (!this.gone) return;
+        this.gone = null;
+        timers.forEach(clearTimeout);
+        // A moment for the phone's call system to hand the sound back (as lib/phoneCalls.ts does).
+        setTimeout(resolve, 700);
+      };
+      this.gone = done;
+      // Still going (its connection was down when the server was told): builds that can be told to
+      // stop are; an older one is replaced when the page's engine joins with the same seat.
+      timers.push(
+        setTimeout(() => {
+          try {
+            void Promise.resolve(this.p.handOver?.({ room: this.room })).then(done, () => {});
+          } catch {}
+        }, 2_500),
+      );
+      timers.push(setTimeout(done, 4_000));
+    });
+  }
+
+  /** While moving: only whether the app's engine has stopped matters. */
+  private whileMoving(event: string, e: Record<string, unknown>) {
+    let stopped = event === "ended" || (event === "socket" && e.state === "replaced");
+    if (event === "server") {
+      try {
+        stopped = (JSON.parse(String(e.msg)) as ServerMsg).t === "error";
+      } catch {}
+    }
+    if (stopped) this.gone?.();
   }
 
   private onWeak(weak: boolean) {
@@ -679,6 +828,7 @@ export class NativeCallController {
   private removeParticipant(id: string, replaying: boolean) {
     const p = this.participant(id);
     this.peers.delete(id);
+    this.sound.left(id);
     this.streams.delete(id);
     const participants = this.state.participants.filter((x) => x.id !== id);
     this.set({
@@ -757,6 +907,10 @@ export class NativeCallController {
       case "speaking":
         if (msg.on && msg.peer !== this.selfId) this.set({ activeId: msg.peer });
         if (msg.peer !== this.selfId) this.patchParticipant(msg.peer, { speaking: msg.on });
+        if (msg.peer !== this.selfId && !replaying) this.sound.speaking(msg.peer, msg.on, Date.now());
+        break;
+      case "link-status":
+        if (!replaying) this.onLinkStatus(msg);
         break;
       case "error":
         this.finish();
@@ -820,6 +974,8 @@ export class NativeCallController {
   private finish() {
     if (this.stopped) return;
     this.stopped = true;
+    if (this.soundTimer) clearInterval(this.soundTimer);
+    this.soundTimer = null;
     this.awake.off();
     for (const s of this.subs) void s.then((l) => l.remove()).catch(() => {});
     this.subs = [];

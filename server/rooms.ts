@@ -71,6 +71,10 @@ export type Peer = {
   mediaKey: string;
   /** Finished captions that came while their connection was down: sent when they're back. */
   missed: ServerMsg[];
+  /** Their call runs in the iPhone app's own call engine (lib/nativeCall.ts): told about its connections (relayStatus). */
+  native?: boolean;
+  /** The app's own engine handed this seat to the page's (handOver): it may not take it back. */
+  webOnly?: boolean;
 };
 
 export type Room = {
@@ -238,7 +242,7 @@ export function seat(
   peerId: string,
   lang: ParticipantLang,
   ws: WebSocket,
-  opts: { name?: string; inRoom?: boolean; device?: string; captionStyle?: unknown; gender?: unknown; profile?: unknown } = {},
+  opts: { name?: string; inRoom?: boolean; device?: string; captionStyle?: unknown; gender?: unknown; profile?: unknown; native?: boolean } = {},
 ): { peer: Peer; fresh: boolean } | "room-full" {
   let peer = room.peers.get(peerId);
   let fresh = false;
@@ -266,6 +270,7 @@ export function seat(
   peer.captionStyle = opts.captionStyle === "steady" ? "steady" : "instant";
   peer.gender = opts.gender === "m" || opts.gender === "f" ? opts.gender : undefined;
   peer.profile = cleanProfile(opts.profile);
+  peer.native = !!opts.native;
   room.emptySince = null;
   const connected = [...room.peers.values()].filter((p) => p.ws).length;
   room.stats.people.add(peerId);
@@ -324,6 +329,34 @@ function toClient(msg: ReaderMsg, from: string): ServerMsg {
 export function setInRoom(room: Room, peer: Peer, inRoom: boolean) {
   peer.inRoom = inRoom;
   broadcast(room, { t: "peer-info", peer: info(peer) }, peer);
+}
+
+/**
+ * A call run in the iPhone app's own engine (NativeCall.swift) keeps the connection messages to
+ * itself, so its page can't see whether sound arrives. When the 2 s "status" passes between two
+ * people, a side in the app's engine is also told, as "link-status": what it receives from the
+ * other ("in", its own report) and what they receive from it ("out", theirs). Flags only, never
+ * logged. lib/soundCheck.ts decides from these whether the call should move to the page's engine.
+ */
+export function relayStatus(from: Peer, to: Peer, data: unknown) {
+  if (!data || typeof data !== "object" || (data as { kind?: unknown }).kind !== "status" || (!from.native && !to.native)) return;
+  const d = data as Record<string, unknown>;
+  const flag = (v: unknown) => (typeof v === "boolean" ? v : null);
+  if (from.native) send(from.ws, { t: "link-status", peer: to.id, side: "in", audio: flag(d.recvAudio), video: flag(d.recvVideo) });
+  if (to.native) send(to.ws, { t: "link-status", peer: from.id, side: "out", audio: flag(d.recvAudio), video: flag(d.recvVideo), away: d.away === true, bg: d.bg === true, noMic: d.noMic === true });
+}
+
+/**
+ * The iPhone app's own call engine had no sound and hands this seat to the page's engine
+ * (lib/soundCheck.ts), which joins with the same seat a moment later. Its socket is closed as if
+ * the seat had been opened elsewhere (the app then stops its engine without leaving the call, so
+ * nobody is told this person left), the seat waits as after any drop, and the app's engine may
+ * not take it back (a reconnect it had already started is turned away: "moved").
+ */
+export function handOver(peer: Peer, ws: WebSocket) {
+  if (peer.ws !== ws || !peer.native) return;
+  peer.webOnly = true;
+  ws.close(4000, "replaced");
 }
 
 /** Socket dropped: stop billing immediately, keep the seat briefly. */

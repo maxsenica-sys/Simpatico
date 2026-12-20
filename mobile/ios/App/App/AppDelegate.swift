@@ -29,6 +29,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         PhoneCalls.shared.start()
         // Crash reports (CrashReports.swift): iOS hands over what went wrong last time, usually now.
         CrashReports.shared.start()
+        // Paid plans (Plans.swift): StoreKit's purchases and renewals are listened for from the start.
+        PlanStore.shared.start()
         return true
     }
 
@@ -88,6 +90,7 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(SimpaticoCallsPlugin())
         bridge?.registerPluginInstance(SimpaticoHapticsPlugin())
         bridge?.registerPluginInstance(SimpaticoRTCPlugin())
+        bridge?.registerPluginInstance(SimpaticoStorePlugin())
         // Capacitor would otherwise answer notifications itself (and do nothing with them). It is
         // told not to in capacitor.config.ts (ios.handleApplicationNotifications); this makes sure.
         UNUserNotificationCenter.current().delegate = UIApplication.shared.delegate as? UNUserNotificationCenterDelegate

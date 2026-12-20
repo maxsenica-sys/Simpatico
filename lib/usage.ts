@@ -20,15 +20,58 @@ export function deviceId(): string | undefined {
   }
 }
 
-export type Allowance = { unlimited: boolean; owner: boolean; until: number; trialDaysLeft: number; freeMinutes: number; minutesLeft: number; resetAt: number };
+export type Allowance = {
+  unlimited: boolean;
+  owner: boolean;
+  until: number;
+  trialDaysLeft: number;
+  freeMinutes: number;
+  minutesLeft: number;
+  resetAt: number;
+  // Paid plans (server/usage.ts, lib/plans.ts); left out by an older server.
+  plans?: boolean;
+  plan?: "free" | "plus" | "max";
+  planFromCode?: boolean;
+  store?: { plan: "plus" | "max"; product: string; until: number; renews: boolean } | null;
+  keep?: boolean;
+  monthMinutes?: number;
+  extraMinutes?: number;
+};
 export type CodeKind = "unlimited" | "month" | "minutes60";
+
+/**
+ * Set while paid plans are on and this phone has neither Plus nor Max: new conversations aren't
+ * kept (lib/saved.ts keepsTalks). Remembered from the server's last answer, so it holds offline.
+ * Never set while plans are off.
+ */
+const KEEP_LOCKED = "talk.keep.locked";
+export function keepLocked(): boolean {
+  try {
+    return localStorage.getItem(KEEP_LOCKED) === "1";
+  } catch {
+    return false;
+  }
+}
+function noteKeep(a: Allowance) {
+  try {
+    if (a.keep === false) localStorage.setItem(KEEP_LOCKED, "1");
+    else localStorage.removeItem(KEEP_LOCKED);
+  } catch {}
+}
+/** After a purchase: the server's newest answer. */
+export function noteAllowance(a: Allowance) {
+  noteKeep(a);
+}
 
 export async function getAllowance(): Promise<Allowance | null> {
   const id = deviceId();
   if (!id) return null;
   try {
     const r = await fetch(`/api/usage?device=${encodeURIComponent(id)}`, { cache: "no-store" });
-    return r.ok ? ((await r.json()) as Allowance) : null;
+    if (!r.ok) return null;
+    const a = (await r.json()) as Allowance;
+    noteKeep(a);
+    return a;
   } catch {
     return null;
   }

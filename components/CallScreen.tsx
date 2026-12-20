@@ -2,6 +2,8 @@
 import { createPortal } from "react-dom";
 import { RECOVERY_DAYS, callTalkId, getTalk, keepsTalks, mergeLines, setKeepTalks, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
 import { LimitNotice } from "./FreeMinutes";
+import { KeepLocked } from "./KeepLocked";
+import { keepLocked } from "@/lib/usage";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { worst, type CallLike, type CallState, type Participant } from "@/lib/call";
@@ -1058,7 +1060,14 @@ function EndScreen({ call, s, onSave, onRejoin, onKeep, storeFailed }: { call: C
         </div>
 
         <div className="end-side">
-          {hasTranscript && onKeep && (
+          {/* Paid plans on, and no plan: kept only as the recovery copy. */}
+          {hasTranscript && onKeep && keepLocked() && (
+            <div className="end-keep">
+              <KeepLocked />
+              {!storeFailed && <p className="muted small">{t("talkRecoveryNote", { n: String(RECOVERY_DAYS) })}</p>}
+            </div>
+          )}
+          {hasTranscript && onKeep && !keepLocked() && (
             <label className="check end-keep">
               <input
                 type="checkbox"

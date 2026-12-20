@@ -3,6 +3,7 @@ import { rename, writeFile } from "node:fs/promises";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { log } from "./log";
 import { dataFile } from "./store";
+import { PLAN_MINUTES, type PaidPlan, type Plan } from "../shared/plans";
 
 /**
  * Free allowance, per phone (until paid plans exist): everything free for TRIAL_DAYS from the
@@ -12,6 +13,11 @@ import { dataFile } from "./store";
  * free. A conversation that runs out of minutes is never cut off mid-sentence: it may carry on for
  * GRACE_MINUTES, and the next one waits for next month. Phones unlocked with the owner's code
  * (UNLOCK_CODE) are unlimited.
+ *
+ * Paid plans (iPhone app; off until PAID_PLANS=on, see server/plans.ts): Plus or Max gives that
+ * plan's hours a month in place of the free minutes, and 5 extra hours can be bought at any time.
+ * Phones with a code count as Max while it lasts (still unlimited). With plans on, only Plus and
+ * Max keep conversations on the phone; with them off, everyone keeps them as before.
  *
  * Kept on the data volume as one small record per phone: an id the phone made up, when it was
  * first seen, minutes used this month. Nothing about who the person is or what was said.
@@ -25,7 +31,30 @@ const DAY = 86_400_000;
  * `owner`: unlocked with the owner's code (may make codes for others). `until`: unlimited until then
  * (a month's code). `bonus`: extra minutes (seconds) from a code, used after the month's free ones.
  */
-type Rec = { first: number; month: string; used: number; unlimited?: boolean; owner?: boolean; until?: number; bonus?: number };
+type Rec = {
+  first: number;
+  month: string;
+  used: number;
+  unlimited?: boolean;
+  owner?: boolean;
+  until?: number;
+  bonus?: number;
+  /** A plan bought in the iPhone app (server/plans.ts). */
+  sub?: Subscription;
+  /** This install's purchase token: a random UUID the app made, which Apple hands back with each purchase. */
+  token?: string;
+  /** Apple's ids of the 5-hour top-ups added to `bonus`, so none counts twice. */
+  topups?: string[];
+  /** The month a paid plan last started here with this month's used minutes set back to 0 (once a month). */
+  fresh?: string;
+};
+
+/**
+ * A plan bought in the iPhone app: which plan and product, until when (Apple's expiry, or the end
+ * of a billing grace period), Apple's id for the subscription (the same through every renewal),
+ * when the current period was bought, and whether it renews (false once cancelled).
+ */
+export type Subscription = { plan: PaidPlan; product: string; until: number; otid: string; bought: number; renews?: boolean; env?: string };
 type Saved = Record<string, Rec>;
 
 /** Codes the owner makes for other people: what they give, how many phones may use each. */
@@ -114,6 +143,20 @@ function rec(id: string, now = Date.now()): Rec {
 
 export type Allowance = {
   unlimited: boolean;
+  /** Paid plans are on for this phone (PAID_PLANS): the app may show them. */
+  plans: boolean;
+  /** The plan this phone has now: a code counts as Max while it lasts. */
+  plan: Plan;
+  /** The plan comes from a code (not bought). */
+  planFromCode: boolean;
+  /** The plan bought in the iPhone app, while it lasts (also when a code covers it). */
+  store: { plan: PaidPlan; product: string; until: number; renews: boolean } | null;
+  /** May keep new conversations on the phone (always, while plans are off). */
+  keep: boolean;
+  /** Minutes this month brings: the plan's, or the free ones. */
+  monthMinutes: number;
+  /** Extra minutes (a top-up, a code), used after the month's and kept until used. */
+  extraMinutes: number;
   /** This phone may make codes for other people. */
   owner: boolean;
   /** Unlimited until then (a month's code), or 0. */
@@ -121,22 +164,51 @@ export type Allowance = {
   /** Days of the free trial left (0 once it's over). */
   trialDaysLeft: number;
   freeMinutes: number;
-  /** Free minutes left this month (after the trial). */
+  /** Minutes left this month (after the trial), extra ones included. */
   minutesLeft: number;
   resetAt: number;
 };
+
+/** PAID_PLANS: "on" for everyone; "owner" only on the owner's phones (to try purchases before launch); otherwise off. */
+export function paidPlansFor(id: string): boolean {
+  const v = (process.env.PAID_PLANS ?? "").trim().toLowerCase();
+  return v === "on" || (v === "owner" && !!load()[id]?.owner);
+}
+
+/** The plan bought in the app, while it lasts. */
+function storePlan(r: Rec, now: number): Subscription | null {
+  return r.sub && r.sub.until > now ? r.sub : null;
+}
+
+/** Minutes a month on this phone: the plan's, or the free ones. */
+function monthMinutes(r: Rec, now: number): number {
+  const s = storePlan(r, now);
+  return s ? PLAN_MINUTES[s.plan] : FREE_MINUTES;
+}
 
 export function allowance(id: string, now = Date.now()): Allowance {
   const r = rec(id, now);
   const trialLeft = r.first + TRIAL_DAYS * DAY - now;
   const until = r.until && r.until > now ? r.until : 0;
+  const unlimited = !!r.unlimited || until > 0;
+  const s = storePlan(r, now);
+  const month = monthMinutes(r, now);
+  const plans = paidPlansFor(id);
+  const plan: Plan = unlimited ? "max" : (s?.plan ?? "free");
   return {
-    unlimited: !!r.unlimited || until > 0,
+    unlimited,
+    plans,
+    plan,
+    planFromCode: unlimited,
+    store: s ? { plan: s.plan, product: s.product, until: s.until, renews: s.renews !== false } : null,
+    keep: !plans || plan !== "free",
+    monthMinutes: month,
+    extraMinutes: Math.floor((r.bonus ?? 0) / 60),
     owner: !!r.owner,
     until,
     trialDaysLeft: trialLeft > 0 ? Math.ceil(trialLeft / DAY) : 0,
     freeMinutes: FREE_MINUTES,
-    minutesLeft: Math.max(0, Math.floor(FREE_MINUTES + (r.bonus ?? 0) / 60 - r.used / 60)),
+    minutesLeft: Math.max(0, Math.floor(month + (r.bonus ?? 0) / 60 - r.used / 60)),
     resetAt: resetAt(now),
   };
 }
@@ -159,13 +231,14 @@ export function useSeconds(id: string | undefined, seconds: number, startedOutAt
   if (a.unlimited || a.trialDaysLeft > 0) return "ok";
   r.used += seconds;
   dirty = true;
-  // Past this month's free minutes, extra minutes from a code are used up as they go.
-  if (r.used / 60 > FREE_MINUTES && (r.bonus ?? 0) > 0) {
-    const over = Math.min(r.bonus!, r.used - FREE_MINUTES * 60);
+  const month = monthMinutes(r, now);
+  // Past this month's minutes, extra minutes (a code, a top-up) are used up as they go.
+  if (r.used / 60 > month && (r.bonus ?? 0) > 0) {
+    const over = Math.min(r.bonus!, r.used - month * 60);
     r.bonus! -= over;
     r.used -= over;
   }
-  if (r.used / 60 < FREE_MINUTES || (r.bonus ?? 0) > 0) return "ok";
+  if (r.used / 60 < month || (r.bonus ?? 0) > 0) return "ok";
   startedOutAt.at ??= now;
   return now - startedOutAt.at > GRACE_MINUTES * 60_000 ? "stop" : "out";
 }
@@ -244,6 +317,100 @@ export function listCodes(ownerId: string): { code: string; kind: CodeKind; max:
     .map(([code, c]) => ({ code, kind: c.kind, max: c.max, used: c.used.length, created: c.created }))
     .sort((a, b) => b.created - a.created)
     .slice(0, 50);
+}
+
+/*
+ * Plans bought in the iPhone app, kept on the phone's record (server/plans.ts decides what to
+ * keep, from what Apple signed). Looked up by Apple's subscription id or by the install's purchase
+ * token when Apple tells the server about a renewal, a refund or an expiry.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const validStoreToken = (t: unknown): t is string => typeof t === "string" && UUID.test(t);
+
+/** The phone a subscription is on, if any. */
+export function deviceWithSubscription(otid: string): string | null {
+  for (const [id, r] of Object.entries(load())) if (r.sub?.otid === otid) return id;
+  return null;
+}
+
+/** The phone that made this purchase token, if it told the server. */
+export function deviceWithToken(token: string): string | null {
+  const t = token.toLowerCase();
+  for (const [id, r] of Object.entries(load())) if (r.token === t) return id;
+  return null;
+}
+
+/** Remembers this install's purchase token (the first phone to give one keeps it). */
+export function noteStoreToken(id: string, token: string, now = Date.now()) {
+  const t = token.toLowerCase();
+  const r = rec(id, now);
+  if (r.token === t || deviceWithToken(t)) return;
+  r.token = t;
+  dirty = true;
+}
+
+export function subscriptionOf(id: string, now = Date.now()): Subscription | null {
+  return rec(id, now).sub ?? null;
+}
+
+/**
+ * Puts a subscription on this phone (taking it off any other phone it was on). The first time in a
+ * month that a paid plan starts on a phone, the minutes it already used this month are set back
+ * to 0, so the plan's hours are all there.
+ */
+export function putSubscription(id: string, sub: Subscription, now = Date.now()) {
+  const r = rec(id, now);
+  const had = storePlan(r, now);
+  // Two subscriptions on one phone (two Apple accounts): the one that lasts longer stays.
+  if (r.sub && r.sub.otid !== sub.otid && had && had.until > sub.until) return;
+  for (const [other, o] of Object.entries(load())) {
+    if (other !== id && o.sub?.otid === sub.otid) {
+      delete o.sub;
+      log("plan_moved", {});
+    }
+  }
+  if (!had && sub.until > now && r.fresh !== r.month) {
+    r.used = 0;
+    r.fresh = r.month;
+  }
+  r.sub = sub;
+  dirty = true;
+}
+
+/** A subscription refunded or revoked: off whichever phone has it. */
+export function dropSubscription(otid: string) {
+  for (const r of Object.values(load())) {
+    if (r.sub?.otid === otid) {
+      delete r.sub;
+      dirty = true;
+    }
+  }
+}
+
+/** Whether these extra hours (Apple's transaction id) were already added to some phone. */
+export function topUpAdded(txn: string): boolean {
+  return Object.values(load()).some((r) => r.topups?.includes(txn));
+}
+
+/** Adds bought extra minutes to this phone, once per purchase. False if already added. */
+export function addTopUp(id: string, txn: string, minutes: number, now = Date.now()): boolean {
+  if (topUpAdded(txn)) return false;
+  const r = rec(id, now);
+  r.topups = [...(r.topups ?? []), txn].slice(-500);
+  r.bonus = (r.bonus ?? 0) + minutes * 60;
+  dirty = true;
+  return true;
+}
+
+/** Extra hours refunded: taken back from what is left of them. */
+export function takeBackTopUp(txn: string, minutes: number) {
+  for (const r of Object.values(load())) {
+    if (!r.topups?.includes(txn)) continue;
+    r.topups = r.topups.filter((x) => x !== txn);
+    r.bonus = Math.max(0, (r.bonus ?? 0) - minutes * 60);
+    dirty = true;
+  }
 }
 
 /** Tests only. */

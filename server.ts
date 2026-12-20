@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { allowance, isOwner, listCodes, makeCode, unlock, validDevice } from "./server/usage";
+import { storeRoute } from "./server/plans";
 import { parse } from "node:url";
 import next from "next";
 import { WebSocketServer, type WebSocket } from "ws";
@@ -128,6 +129,8 @@ const server = createServer((req, res) => {
     return json(res, 200, allowance(id));
   }
   if (path === "/api/unlock" && req.method === "POST") return void unlockRoute(req, res);
+  // Paid plans bought in the iPhone app, and Apple's messages about them (server/plans.ts).
+  if (path.startsWith("/api/store/")) return void storeRoute(req, res, path);
   if (path === "/api/codes" && req.method === "POST") return void makeCodeRoute(req, res);
   if (path === "/api/codes" && req.method === "GET") {
     const list = validDevice(url.query.device) ? listCodes(url.query.device as string) : null;

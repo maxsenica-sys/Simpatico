@@ -1,0 +1,34 @@
+# Test certificates for test/storekit.test.ts: a made-up root, a WWDR-like intermediate and a
+# receipt-signing-like leaf carrying the same marks as Apple's (EC P-256), made with OpenSSL 3:
+#   openssl req -new -x509 -key root.key -days 7300 -extensions ca ...
+#   openssl x509 -req -in mid.csr -CA root.pem -CAkey root.key -extfile ext.cnf -extensions wwdr ...
+#   openssl x509 -req -in leaf.csr -CA mid.pem -CAkey mid.key -extfile ext.cnf -extensions leaf ...
+# They are trusted only where a test passes root.pem in; the server trusts Apple's root alone.
+# apple-sandbox-transaction.jws: a real sandbox transaction signed by Apple for another app (public
+# test data), to check the real chain against the Apple root kept in server/storekit.ts.
+[ca]
+basicConstraints = critical,CA:TRUE
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+[wwdr]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+1.2.840.113635.100.6.2.1 = ASN1:NULL
+[plainca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+[leaf]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid
+1.2.840.113635.100.6.11.1 = ASN1:NULL
+[plainleaf]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid

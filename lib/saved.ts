@@ -17,6 +17,7 @@
  */
 import { learnFrom } from "./learned";
 import { removeTalkFile, writeTalkFile } from "./native";
+import { keepLocked } from "./usage";
 
 export type SavedLine = {
   who: "me" | "them";
@@ -59,12 +60,14 @@ export const RECOVERY_DAYS = 2;
 const FALLBACK_MAX_CHARS = 1_500_000;
 
 /**
- * Whether conversations are kept when the person has not chosen. On for now, while the app is in
- * testing. The plan is for keeping to become a paid extra that is off unless bought: switch this
- * to false then (docs/launch-steps.md).
+ * Whether conversations are kept when the person has not chosen: on. With paid plans on
+ * (PAID_PLANS, docs/launch-steps.md), keeping is part of Plus and Max: on a phone with neither, new
+ * conversations aren't kept (only the recovery copy), whatever the setting says, and the setting
+ * is shown locked; it applies again once the phone has a plan. Conversations already kept stay.
  */
 export const KEEP_BY_DEFAULT = true;
 export function keepsTalks(): boolean {
+  if (keepLocked()) return false;
   try {
     const v = localStorage.getItem(KEEP);
     return v === "1" || (v === null && KEEP_BY_DEFAULT);
@@ -73,6 +76,8 @@ export function keepsTalks(): boolean {
   }
 }
 export function setKeepTalks(on: boolean) {
+  // Locked (plans on, no plan): the person's own choice is left as it was, for when they have one.
+  if (keepLocked()) return;
   try {
     localStorage.setItem(KEEP, on ? "1" : "0");
   } catch {}
@@ -213,6 +218,7 @@ export function stashTalk(talk: SavedTalk, open: boolean): Promise<boolean> {
 }
 /** Turn a recovery copy into a kept conversation. */
 export async function keepTalk(id: string): Promise<boolean> {
+  if (keepLocked()) return false;
   const t = (await everything()).find((x) => x.id === id);
   if (!t) return false;
   return saveTalk({ ...t, draft: undefined, expires: undefined, open: undefined });

@@ -27,6 +27,7 @@ import { WordsPage } from "./me/WordsPage";
 import { DataPage } from "./me/DataPage";
 import { BlockedPage } from "./me/BlockedPage";
 import { CallsPage } from "./me/CallsPage";
+import { PlansPage } from "./me/PlansPage";
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -34,7 +35,7 @@ export function initials(name: string): string {
 }
 
 /** The pages a row of the list opens. Each has its own address (/profile?p=captions), so the phone's Back comes back to the list and a link can open one directly. */
-const PAGES = ["about", "speak", "captions", "words", "calls", "saved", "blocked", "data"] as const;
+const PAGES = ["about", "speak", "captions", "words", "calls", "saved", "blocked", "data", "plans"] as const;
 type Page = (typeof PAGES)[number];
 const pageInUrl = (): Page | null => {
   const p = new URLSearchParams(location.search).get("p");
@@ -198,6 +199,7 @@ export function ProfileScreen() {
     saved: t("savedTalks"),
     blocked: t("blockedTitle"),
     data: t("meGroupData"),
+    plans: t("plansTitle"),
   };
   const face = initials(p.name) || <PersonGlyph />;
 
@@ -264,6 +266,8 @@ export function ProfileScreen() {
         return <SavedTalks />;
       case "blocked":
         return <BlockedPage list={blocked} onChange={() => setBlocked(loadBlocked())} />;
+      case "plans":
+        return <PlansPage />;
       case "data":
         return (
           <DataPage
@@ -297,7 +301,7 @@ export function ProfileScreen() {
           <header className="profile-head me-head">
             <span aria-hidden="true" />
             <h1>{t("profileTitle")}</h1>
-            <FreeMinutesChip />
+            <FreeMinutesChip onPlans={() => open("plans")} />
           </header>
 
           {/* Opened from a "copy my profile" link of another phone: asked first, above everything. */}
@@ -422,7 +426,7 @@ export function ProfileScreen() {
           </div>
 
           <div className="me-group">
-            <PlanRow />
+            <PlanRow onPlans={() => open("plans")} />
             <NavRow icon="phone" tint="grey" label={t("meGroupData")} value={t("meDataValue")} opt page="data" onOpen={() => open("data")} />
           </div>
 

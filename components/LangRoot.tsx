@@ -9,6 +9,7 @@ import { startAppMove } from "./MoveIn";
 import { installErrorReporter } from "@/lib/errors";
 import { captureSource } from "@/lib/source";
 import { installNativeLinks } from "@/lib/native";
+import { startPlans } from "@/lib/plans";
 import { loadLang, saveLang, uiCode } from "@/lib/prefs";
 import type { ParticipantLang } from "@/shared/lang";
 
@@ -30,6 +31,8 @@ export function LangRoot({ children }: { children: ReactNode }) {
     installErrorReporter();
     captureSource();
     installNativeLinks();
+    // Paid plans: whether keeping is part of a plan now, and purchases StoreKit still holds (lib/plans.ts).
+    startPlans();
     setLangState(loadLang());
   }, []);
   if (!lang) return <div className="boot" />;

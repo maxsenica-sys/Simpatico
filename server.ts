@@ -42,10 +42,10 @@ const APP_SITE_ASSOCIATION = JSON.stringify({
 });
 
 /** Client events kept on disk to diagnose dropped calls: connection health only. */
-const CONN_EVENTS = new Set(["ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
+const CONN_EVENTS = new Set(["native_fallback", "ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
 import { log } from "./server/log";
 import { refineConfigured } from "./server/refine";
-import { broadcast, catchUp, claimHost, createRoom, disconnect, pageClosing, ensureRoom, info, others, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
+import { broadcast, catchUp, claimHost, createRoom, disconnect, handOver, pageClosing, ensureRoom, info, others, relayStatus, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
 import { sonioxConfigured } from "./server/soniox";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -239,6 +239,9 @@ setInterval(() => {
 wss.on("connection", (ws, req) => {
   alive.add(ws);
   const devName = device(req.headers["user-agent"]);
+  // The iPhone app's own call engine (NativeCall.swift) connects with the phone's networking
+  // (CFNetwork), not from the page: its join also says so (`engine`), from app builds that know to.
+  const nativeUa = /CFNetwork\//.test(req.headers["user-agent"] ?? "");
   ws.on("pong", () => alive.add(ws));
   let room: Room | undefined;
   let peer: Peer | undefined;
@@ -267,9 +270,15 @@ wss.on("connection", (ws, req) => {
       if (!room) return send(ws, { t: "error", code: "room-not-found" });
       // Blocked from this call card or private room: told only that the person isn't available.
       if (isBlocked(room.code, msg.peerId)) return send(ws, { t: "error", code: "unavailable" });
+      const native = msg.engine === "native" || nativeUa;
+      // This seat moved from the app's own engine to the page's (handOver): the app's engine stops.
+      if (native && room.peers.get(msg.peerId)?.webOnly) {
+        log("native_rejoin_refused", { room: room.code });
+        return send(ws, { t: "error", code: "moved" });
+      }
       // Starting the call (first in): it uses this phone's free minutes, if it has any left.
       if (!claimHost(room, msg.peerId, validDevice(msg.device) ? msg.device : undefined)) return send(ws, { t: "error", code: "limit" });
-      const result = seat(room, msg.peerId, lang, ws, { name: msg.name, inRoom: msg.inRoom, device: devName, captionStyle: msg.captionStyle, gender: msg.gender, profile: msg.profile });
+      const result = seat(room, msg.peerId, lang, ws, { name: msg.name, inRoom: msg.inRoom, device: devName, captionStyle: msg.captionStyle, gender: msg.gender, profile: msg.profile, native });
       if (result === "room-full") return send(ws, { t: "error", code: "room-full" });
       peer = result.peer;
       const rest = others(room, peer);
@@ -323,7 +332,10 @@ wss.on("connection", (ws, req) => {
       }
       case "signal": {
         const to = typeof msg.to === "string" ? room.peers.get(msg.to) : undefined;
-        if (to && to !== peer) send(to.ws, { t: "signal", from: peer.id, data: msg.data });
+        if (to && to !== peer) {
+          send(to.ws, { t: "signal", from: peer.id, data: msg.data });
+          relayStatus(peer, to, msg.data);
+        }
         break;
       }
       case "speech":
@@ -347,6 +359,8 @@ wss.on("connection", (ws, req) => {
         log(`client_${event}`, detail);
         // Connection health is kept (no words, no media) to find out why calls drop.
         if (CONN_EVENTS.has(event)) append("conn", { event, device: devName, ...detail });
+        // The app's own call engine had no sound: the page's engine takes this seat over (lib/soundCheck.ts).
+        if (event === "native_fallback") handOver(peer, ws);
         break;
       }
       case "leave":

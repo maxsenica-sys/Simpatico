@@ -627,7 +627,26 @@ export function stopSpeaking(room: Room, peer: Peer) {
   }
 }
 
+/**
+ * Codes of rooms that have closed, kept a week (in memory only: just the code and when), so a
+ * link opened after its call is over says "This call has ended" rather than that it never existed.
+ */
+const ENDED_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_ENDED = 20_000;
+const ended = new Map<string, number>();
+export function wasRoom(code: string): boolean {
+  const at = ended.get(code.toLowerCase());
+  return at !== undefined && Date.now() - at < ENDED_MS;
+}
+
 function destroyRoom(room: Room, why: string) {
+  ended.delete(room.code);
+  ended.set(room.code, Date.now());
+  // Oldest first (a Map keeps the order things were added in).
+  for (const code of ended.keys()) {
+    if (ended.size <= MAX_ENDED) break;
+    ended.delete(code);
+  }
   for (const p of room.peers.values()) {
     for (const pl of p.pipelines.values()) pl.stop();
     if (p.graceTimer) clearTimeout(p.graceTimer);

@@ -3,6 +3,7 @@ import { shareOrigin } from "@/shared/site";
 import { UnsavedTalk } from "./UnsavedTalk";
 import { CodeFromLink, FreeLine } from "./FreeMinutes";
 import { NotifyAsk } from "./NotifyAsk";
+import { SourceAsk } from "./SourceAsk";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -18,7 +19,7 @@ import { loadPhoto } from "@/lib/photo";
 import { followCards } from "@/lib/push";
 import { PersonSheet, RecentRow } from "./Recent";
 import { loadRecent, type RecentPerson } from "@/lib/recent";
-import { usePresence } from "@/lib/waiting";
+import { usePresence, useStillWaiting } from "@/lib/waiting";
 import { samePerson } from "@/lib/recent";
 import { placeCall } from "@/lib/joinNow";
 import { MissedBanner } from "./MissedBanner";
@@ -28,9 +29,11 @@ type InstallEvent = Event & { prompt: () => Promise<void> };
 export function Home() {
   const t = useT();
   const router = useRouter();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | "pair" | "group">(false);
   const [install, setInstall] = useState<InstallEvent | null>(null);
   const [iosHint, setIosHint] = useState(false);
+  /** A phone's browser or Home Screen icon (not the app, not a computer): the only place "Setting up a new phone?" is offered. */
+  const [phoneBrowser, setPhoneBrowser] = useState(false);
   const [name, setName] = useState("");
   const [showLink, setShowLink] = useState(false);
   const [myLink, setMyLink] = useState<string | null>(null);
@@ -50,6 +53,7 @@ export function Home() {
     void followCards(t("waitingPush", { name: "{name}" }), { ask: false, extra: loadRecent().flatMap((r) => (r.pair ? [r.pair] : [])) });
     const env = detectEnv();
     if (env.ios && !env.standalone && !env.inApp && !env.nativeApp) setIosHint(true);
+    setPhoneBrowser((env.ios || env.android) && !env.nativeApp);
     const onPrompt = (e: Event) => {
       e.preventDefault();
       setInstall(e as InstallEvent);
@@ -61,11 +65,18 @@ export function Home() {
     };
   }, []);
 
-  const { waiting, active, seen } = usePresence(recent, name);
+  const presence = usePresence(recent, name);
+  const { active, seen } = presence;
+  // A ring just answered here ("Can't talk") isn't "waiting": they are about to leave.
+  const waiting = useStillWaiting(presence.waiting);
   const first = waiting[0];
+  const firstTime = recent.length === 0;
+
+  /** Straight into a call with them: their waiting room, else our own private room; null if neither. */
+  const callRoom = (p: RecentPerson) => waiting.find((x) => x.person && samePerson(x.person.name, p.name))?.room ?? p.pair ?? null;
 
   const start = async (kind: "pair" | "group") => {
-    setBusy(true);
+    setBusy(kind);
     try {
       const res = await fetch(`/api/rooms?kind=${kind}`, { method: "POST" });
       if (!res.ok) throw new Error(String(res.status));
@@ -107,15 +118,36 @@ export function Home() {
 
         {/* A call that rang here while I wasn't in the app (lib/missed.ts). */}
         <MissedBanner hide={waiting.map((w) => w.room)} />
+        {/* First time here: what this is, in the app's own words. */}
+        {firstTime && !first && <h1 className="slogan home-slogan">{t("slogan")}</h1>}
+
         <UnsavedTalk />
         <CodeFromLink />
-        {/* Once per phone: call notifications offered here, so nobody has to find the setting. */}
-        <NotifyAsk />
+        {/* Once per phone, after the first call with someone: call notifications, so they can ring you. */}
+        {!firstTime && <NotifyAsk name={recent[0].name.trim().split(/\s+/)[0]} />}
+        {/* After the first call, once: where they found Simpatico (it used to be on the end of a call). */}
+        <SourceAsk />
         <FreeLine className="home-free" />
 
         <nav className="home-actions">
+          {/* Nobody in Recent yet: starting a call is the one big thing to do. Later the people
+              themselves (and the Call button in the bar) take its place. */}
+          {firstTime && (
+            <button className="htile primary home-start" onClick={() => start("pair")} disabled={!!busy}>
+              <span className="htile-icon" aria-hidden="true">
+                <VideoIcon />
+              </span>
+              <span className="htile-text">
+                <b>{busy === "pair" ? t("starting") : t("startVideoCall")}</b>
+                <small>{t("how1Sub")}</small>
+              </span>
+              <span className="htile-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+          )}
           <div className="htile-row">
-            <button className="htile" onClick={() => start("group")} disabled={busy}>
+            <button className="htile" onClick={() => start("group")} disabled={!!busy}>
               <span className="htile-icon" aria-hidden="true">
                 <PeopleIcon />
               </span>
@@ -144,16 +176,13 @@ export function Home() {
             waiting={waiting}
             active={active}
             seen={seen}
-            onPick={(p, color) => {
-              // Straight into a call with them: their waiting room, else our own room. Only people
-              // from before this existed (no shared room yet) get the card with an invite.
-              const w = waiting.find((x) => x.person && samePerson(x.person.name, p.name));
-              // Ringing from this tap, as on a phone, once this phone has made a call (lib/joinNow.ts).
-              if (w) placeCall(w.room, (path) => router.push(path));
-              else if (p.pair) placeCall(p.pair, (path) => router.push(path));
+            onOpen={(p, color) => setPerson({ p, color })}
+            onCall={(p, color) => {
+              // Only people from before private rooms existed (none shared yet) get their sheet, with an invite.
+              const room = callRoom(p);
+              if (room) placeCall(room, (path) => router.push(path));
               else setPerson({ p, color });
             }}
-            onDetails={(p, color) => setPerson({ p, color })}
             headRight={
               <Link href="/contacts" className="all-contacts">
                 {t("allContacts")} ›
@@ -162,17 +191,10 @@ export function Home() {
           />
         )}
 
-        {/* First time here (nobody in Recent yet): what the app does, in three plain lines. */}
-        {recent.length === 0 && !first && (
+        {/* First time here (nobody in Recent yet): what happens after "Start a call", in two plain lines. */}
+        {firstTime && !first && (
           <section className="how" aria-label={t("howTitle")}>
             <p className="how-title">{t("howTitle")}</p>
-            <div className="how-step">
-              <VideoIcon />
-              <div>
-                <b>{t("how1")}</b>
-                <small>{t("how1Sub")}</small>
-              </div>
-            </div>
             <div className="how-step">
               <LinkIcon />
               <div>
@@ -191,8 +213,9 @@ export function Home() {
         )}
       </div>
 
+      {/* Installing, once there has been a call worth coming back for. */}
       <footer className="home-foot">
-        {install ? (
+        {firstTime ? null : install ? (
           <button
             className="link"
             onClick={() => {
@@ -205,9 +228,11 @@ export function Home() {
         ) : iosHint ? (
           <span className="muted small">{t("installIos")}</span>
         ) : null}
-        {!name && !recent.length && (
+        {/* Bringing everything over from another phone (or an older Home Screen icon): offered here
+            only on a phone, outside the app, before anything is set up (Me > Your data has it too). */}
+        {!name && firstTime && phoneBrowser && (
           <Link className="small move-link" href="/profile#move">
-            {t("moveNew")}
+            {t("moveNewPhone")}
           </Link>
         )}
       </footer>
@@ -218,7 +243,11 @@ export function Home() {
           color={person.color}
           link={myLink}
           onClose={() => setPerson(null)}
-          onCalling={() => (person.p.pair ? placeCall(person.p.pair, (path) => router.push(path)) : router.push(new URL(myLink).pathname))}
+          onCalling={() => {
+            const room = callRoom(person.p);
+            if (room) placeCall(room, (path) => router.push(path));
+            else router.push(new URL(myLink).pathname);
+          }}
           onRemoved={() => {
             setPerson(null);
             setRecent(loadRecent());

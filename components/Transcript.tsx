@@ -1,17 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import type { MediaError, MediaRef, TranscriptLine } from "@/lib/call";
-import type { CaptionPrefs } from "@/lib/captionPrefs";
-import { CaptionSettings } from "./CaptionSettings";
 import { useT } from "@/lib/i18n";
+import { ChatLine } from "./ChatLine";
 import { TYPED_MAX } from "@/shared/protocol";
 import { ChatPip, type PipProps } from "./ChatPip";
 
 export function Transcript({
   lines,
   names,
-  prefs,
-  onPrefs,
   onSave,
   onClose,
   onReport,
@@ -21,11 +18,9 @@ export function Transcript({
 }: {
   lines: TranscriptLine[];
   names: Record<string, string> | null;
-  prefs: CaptionPrefs;
-  onPrefs: (p: CaptionPrefs) => void;
   onSave: () => void;
   onClose: () => void;
-  /** "Not right?" on a received line: send it to improve translations. */
+  /** "Not right?" on a received line, once the person has agreed: send it to improve translations. */
   onReport?: (id: string) => void;
   /** Type to talk; returns false when it couldn't be sent. */
   onType?: (text: string) => boolean;
@@ -37,8 +32,6 @@ export function Transcript({
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
-  const [settings, setSettings] = useState(false);
-  const [reported, setReported] = useState<Set<string>>(() => new Set());
   const [draft, setDraft] = useState("");
   const [view, setView] = useState<MediaRef | null>(null);
   const [mediaError, setMediaError] = useState<MediaError | null>(null);
@@ -89,45 +82,11 @@ export function Transcript({
       <header className="sheet-head">
         <h2>{t("transcript")}</h2>
         <div className="sheet-actions">
-          <button
-            className={`round-btn ${settings ? "on" : ""}`}
-            aria-label={t("captionSettings")}
-            title={t("captionSettings")}
-            aria-expanded={settings}
-            aria-controls="caption-prefs"
-            onClick={() => setSettings((v) => !v)}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="22"
-              height="22"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
-          <button
-            ref={closeBtn}
-            className="round-btn"
-            aria-label={t("close")}
-            title={t("close")}
-            onClick={onClose}
-          >
+          <button ref={closeBtn} className="round-btn" aria-label={t("close")} title={t("close")} onClick={onClose}>
             ×
           </button>
         </div>
       </header>
-      {settings && (
-        <div className="caption-prefs" id="caption-prefs">
-          <CaptionSettings prefs={prefs} onPrefs={onPrefs} />
-        </div>
-      )}
       <div className="sheet-mid" style={{ ["--pip-top" as string]: `${clear.top}px`, ["--pip-bottom" as string]: `${clear.bottom}px` }}>
       <div
         className="sheet-body"
@@ -138,33 +97,17 @@ export function Transcript({
         }}
       >
         {lines.length === 0 && <p className="muted">{t("nothingYet")}</p>}
-        {lines.map((l) => (
-          <div
-            key={l.id}
-            className={`tline ${l.who} ${l.final ? "" : "live"}`}
-            dir="auto"
-          >
-            {l.who === "me" ? (
-              <span className="who">{t("you")}</span>
-            ) : (
-              names &&
-              l.from && <span className="who">{names[l.from] ?? ""}</span>
-            )}
-            {l.media ? <MediaBubble m={l.media} onOpen={() => setView(l.media!)} /> : <p>{l.text}</p>}
-            {onReport && l.who === "them" && l.final && !l.media && (
-              <button
-                className={`report-btn ${reported.has(l.id) ? "done" : ""}`}
-                disabled={reported.has(l.id)}
-                onClick={() => {
-                  onReport(l.id);
-                  setReported((r) => new Set(r).add(l.id));
-                }}
-              >
-                {reported.has(l.id) ? t("reportThanks") : t("reportWrong")}
-              </button>
-            )}
-          </div>
-        ))}
+        {lines.map((l, i) => {
+          const before = lines[i - 1];
+          // Who is speaking is said once, where it changes (as in a saved conversation).
+          const lead = !before || before.who !== l.who || before.from !== l.from;
+          const who = l.who === "me" ? t("you") : (names && l.from && names[l.from]) || "";
+          return (
+            <ChatLine key={l.id} line={l} who={who} lead={lead} onReport={onReport ? () => onReport(l.id) : undefined}>
+              {l.media ? <MediaBubble m={l.media} onOpen={() => setView(l.media!)} /> : undefined}
+            </ChatLine>
+          );
+        })}
         <div ref={end} />
       </div>
       {pip && <ChatPip {...pip} onClear={setClear} />}
@@ -225,8 +168,8 @@ export function Transcript({
           </form>
         )}
         {lines.some((l) => l.final) && (
-          <button className="btn small" onClick={onSave}>
-            {t("saveTranscript")}
+          <button className="btn small chat-save" onClick={onSave}>
+            {t("talkSaveFile")}
           </button>
         )}
       </footer>

@@ -48,10 +48,20 @@ export default function Terms() {
         <h2>Plans and payments</h2>
         <ul>
           <li>{BRAND.appName} starts with a free trial, then includes a free amount of conversation time each month for the person who starts the conversation (the people they talk to use none). Paid plans add more, as described in the app before you buy.</li>
-          <li>In the iPhone app, purchases are made through your Apple account and billed by Apple. Subscriptions renew automatically until you cancel them in your Apple
-            account settings, at least 24 hours before the renewal date. A free trial, where offered, becomes a paid subscription when it ends unless you cancel before.</li>
-          <li>Refunds for purchases made through Apple are handled by Apple (reportaproblem.apple.com).</li>
-          <li>Unused caption time doesn&rsquo;t carry over to the next period unless the app says otherwise.</li>
+          <li>Unused time in a plan doesn&rsquo;t carry over to the next month.</li>
+          <li>Extra hours bought as a top-up don&rsquo;t expire. They are used only after the month&rsquo;s own time has run out, and stay until they are used, for as long as the app keeps its record on that phone. They belong to that copy of the app: deleting the app or clearing its data loses them, and Restore purchases brings back subscriptions, not top-ups.</li>
+          <li>Codes we give out (for example for a month of Max) are free, can&rsquo;t be exchanged for money, and work only on the phone where they are used.</li>
+        </ul>
+
+        <h2>Subscriptions and free trials</h2>
+        <ul>
+          <li>Plans are bought in the iPhone app. Payment is charged to your Apple ID when you confirm the purchase, and Apple handles all payment.</li>
+          <li>Plans renew automatically at the end of each month or year, at the price shown in the app, until you cancel. Cancel at least 24 hours before the end of the current period to avoid the next charge.</li>
+          <li>A free trial, where offered, becomes the paid plan when it ends unless you cancel at least 24 hours before the end of the trial. If you cancel during a trial, you won&rsquo;t be charged.</li>
+          <li>Any unused part of a free trial ends when you buy a subscription.</li>
+          <li>Manage or cancel a plan in your iPhone&rsquo;s Settings &gt; Apple ID &gt; Subscriptions, or from the Plans page in the app. Cancelling stops the next renewal; the plan stays until the end of the period already paid for.</li>
+          <li>Refunds for purchases are handled by Apple under its policies (reportaproblem.apple.com). Time that came with a refunded purchase is taken back.</li>
+          <li>Prices may change. You will be told before a new price applies to your subscription, and you can cancel before it does.</li>
         </ul>
 
         <h2>Availability and changes</h2>

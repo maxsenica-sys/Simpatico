@@ -62,9 +62,9 @@ export default function Privacy() {
         </p>
         <p>
           You choose whether conversations are kept (Me page, &ldquo;Keep my conversations on this phone&rdquo;, or the tick box when a conversation ends).
-          {KEEP_BY_DEFAULT ? "For now this is on until you turn it off." : "It is off unless you turn it on."} When it is on, your calls and In person
+          {KEEP_BY_DEFAULT ? " For now this is on until you turn it off." : " It is off unless you turn it on."} When it is on, your calls and In person
           conversations stay on your device until you delete them, so you can read them again or save them as a file. In the iPhone app, kept conversations are also written as text files in the app&rsquo;s own folder on your phone, which your phone&rsquo;s
-          backups may include. None of this is stored on our servers. &ldquo;Clear my profile&rdquo; removes all of it. Tell the people you talk to if you
+          backups may include. None of this is stored on our servers. &ldquo;Clear everything on this phone&rdquo; removes all of it. Tell the people you talk to if you
           keep a copy.
         </p>
         <h3>Reporting a translation</h3>
@@ -79,7 +79,7 @@ export default function Privacy() {
           this device. We have no account for you. When you join a call, your name is shown to the other people, and the rest is sent to our server and held in memory
           only while you are in the call: gender is used for grammar in languages such as Russian or Arabic, and where you&rsquo;re from, your words and topics help
           speech recognition spell your words and the translation understand your slang. Your words and topics are also given to our speech recognition provider (as recognition hints) and
-          our AI translation provider (with the sentence being translated). Nothing of your profile is stored by us after the call. &ldquo;Clear my profile&rdquo; removes it from your
+          our AI translation provider (with the sentence being translated). Nothing of your profile is stored by us after the call. &ldquo;Clear everything on this phone&rdquo; removes it from your
           device.
         </p>
         <h3>Words your phone learns from your conversations</h3>
@@ -88,8 +88,8 @@ export default function Privacy() {
           place or a brand) and remembers up to 150 per language, with how often and when they were last used. This list is kept only on your device; words
           not heard for a few months are forgotten by themselves. Like the words you add yourself, the most used ones are sent with each call or In person
           conversation and held in our server&rsquo;s memory only while it lasts, to help speech recognition spell them and the translation recognise them. You can
-          see the list on the Me page under &ldquo;Names, words and topics&rdquo;, remove any word (it won&rsquo;t be learned again) or clear it all. &ldquo;Clear my
-          profile&rdquo; removes it too.
+          see the list on the Me page under &ldquo;Names, words and topics&rdquo;, remove any word (it won&rsquo;t be learned again) or clear it all. &ldquo;Clear everything
+          on this phone&rdquo; removes it too.
         </p>
         <p>
           Separately, our server tests its own translations every day with sentences made up for the test, and learns from its mistakes. No words from anyone&rsquo;s
@@ -100,7 +100,7 @@ export default function Privacy() {
           If you add a profile photo, it is kept only on your device. During a call it is sent directly from your device to the other people&rsquo;s devices over the
           call&rsquo;s own encrypted connection; it does not pass through or get stored on our servers (if a direct connection isn&rsquo;t possible, it travels encrypted
           through a relay that cannot read it, the same as your video). The &ldquo;Recent&rdquo; list on the home screen (the names, languages, call times and photos of
-          people you have called) is likewise kept only on your device. Removing someone from Recent, removing your photo, or &ldquo;Clear my profile&rdquo; deletes it
+          people you have called) is likewise kept only on your device. Removing someone from Recent, removing your photo, or &ldquo;Clear everything on this phone&rdquo; deletes it
           from your device; a photo you have already shared stays on the other person&rsquo;s device until they remove you from their Recent or clear their profile.
         </p>
         <h3>Photos and videos in a call&rsquo;s messages</h3>
@@ -110,7 +110,7 @@ export default function Privacy() {
           the call are given, and it is deleted as soon as everyone has left the call (and whenever the server restarts). Anyone in the call can save a copy to their own
           device; a copy they save is theirs to keep. We don&rsquo;t look at, scan or keep what you send.
         </p>
-        <h3>Moving to a new phone or icon</h3>
+        <h3>Moving to another phone</h3>
         <p>
           &ldquo;Copy everything&rdquo; on the Me page puts everything Simpatico keeps on your device (profile, saved words, photo, call card, Recent and your
           private room keys, settings) into your device&rsquo;s clipboard, or into a message you choose to send to yourself. &ldquo;Paste my data&rdquo; on the
@@ -149,8 +149,14 @@ export default function Privacy() {
         <h3>Free minutes</h3>
         <p>
           To give each phone its free trial and free minutes, your phone makes up a random ID for itself (it says nothing about you) and sends it when you start a
-          conversation. Our server keeps, for that ID only: when it was first used, the minutes used this month, and whether it has unlimited use. Nothing about who
+          conversation. Our server keeps, for that ID only: when it was first used, the minutes used this month, and any plan or extra minutes from a code. Nothing about who
           you are or what was said. The people you call use no minutes, and nothing is kept about them for this.
+        </p>
+        <h3>Purchases</h3>
+        <p>
+          If you buy a plan or extra hours in the iPhone app, Apple handles the payment and we never see your payment details or your Apple ID. Against the same random
+          ID, our server keeps the plan, when it ends or renews, Apple&rsquo;s transaction ID for each purchase, and a random purchase ID the app makes so Apple&rsquo;s
+          renewal notices reach the right phone. Nothing else about you is stored for this.
         </p>
         <h3>Technical logs</h3>
         <p>

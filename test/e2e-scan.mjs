@@ -1,4 +1,4 @@
-// "Scan a code" on the call card: the camera (here a fake one showing a QR code) reads someone's
+// "Scan" on the call card: the camera (here a fake one showing a QR code) reads someone's
 // Simpatico code and opens it; a code that isn't ours says so and keeps looking; links to the
 // app's address (old or new, with or without www) all count, anything else doesn't.
 // Against a running server. Usage: BASE=http://localhost:3000 node test/e2e-scan.mjs
@@ -47,7 +47,7 @@ async function phone(qrText) {
 async function openScanner(page) {
   await page.goto(BASE + "/");
   await page.locator(".card-chip").click();
-  await page.getByRole("button", { name: "Scan a code" }).click();
+  await page.getByRole("tab", { name: "Scan" }).click();
   await page.locator(".qr-scan").waitFor();
 }
 
@@ -76,10 +76,15 @@ try {
   if (new URL(p.url()).pathname !== "/") throw new Error("left the page for a code that isn't ours");
   console.log("  said: That's not a Simpatico code");
 
-  step("Close: back to the call card, the camera off");
+  step("My code: back to the call card, the camera off; Close: the sheet closes");
+  await p.getByRole("tab", { name: "My code" }).click();
+  await p.locator(".qr-scan").waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Copy link" }).waitFor();
+  await p.getByRole("tab", { name: "Scan" }).click();
+  await p.locator(".qr-scan").waitFor();
   await p.getByRole("button", { name: "Close" }).first().click();
   await p.locator(".qr-scan").waitFor({ state: "detached" });
-  await p.getByRole("button", { name: "Scan a code" }).waitFor();
+  await p.locator(".bsheet").waitFor({ state: "detached" });
   await p.context().close();
 
   console.log("\nSCAN E2E PASSED");

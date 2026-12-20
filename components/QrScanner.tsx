@@ -11,17 +11,20 @@ type Detector = { detect(src: CanvasImageSource): Promise<{ rawValue: string }[]
  * card, or a call link shown as a code). A Simpatico code opens straight here; anything else
  * says so and keeps looking. Nothing is sent anywhere while scanning: it all happens on the phone.
  */
-export function QrScanner({ onClose, onFound }: { onClose: () => void; onFound: (path: string) => void }) {
+export function QrScanner({ onClose, onFound, top }: { onClose: () => void; onFound: (path: string) => void; top?: React.ReactNode }) {
   const t = useT();
   const video = useRef<HTMLVideoElement>(null);
   const [error, setError] = useState(false);
   const [notOurs, setNotOurs] = useState(false);
+  /** Asking for the camera again ("Try again", after allowing it in Settings). */
+  const [attempt, setAttempt] = useState(0);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const foundRef = useRef(onFound);
   foundRef.current = onFound;
 
   useEffect(() => {
+    setError(false);
     let live = true;
     let stream: MediaStream | null = null;
     let timer = 0;
@@ -111,18 +114,25 @@ export function QrScanner({ onClose, onFound }: { onClose: () => void; onFound: 
       window.removeEventListener("keydown", onKey);
       stop();
     };
-  }, []);
+  }, [attempt]);
 
   return (
     <div className="qr-scan" role="dialog" aria-modal="true" aria-label={t("scanCode")}>
       <video ref={video} className="qr-scan-video" autoPlay playsInline muted />
-      <div className="qr-scan-frame" aria-hidden="true" />
+      {/* No camera: no frame to aim with, just what to do. */}
+      {!error && <div className="qr-scan-frame" aria-hidden="true" />}
+      {top && <div className="qr-scan-top">{top}</div>}
       <button className="round-btn qr-scan-close" aria-label={t("close")} onClick={onClose}>
         ×
       </button>
-      <p className={`qr-scan-hint ${notOurs || error ? "warn" : ""}`} role="status">
-        {error ? t("scanNoCamera") : notOurs ? t("scanNotOurs") : t("scanHint")}
-      </p>
+      <div className={`qr-scan-hint ${notOurs || error ? "warn" : ""} ${error ? "no-cam" : ""}`} role="status">
+        <p>{error ? t("scanNoCamera") : notOurs ? t("scanNotOurs") : t("scanHint")}</p>
+        {error && (
+          <button className="btn primary" onClick={() => setAttempt((n) => n + 1)}>
+            {t("retry")}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

@@ -8,7 +8,9 @@ const step = (s) => console.log("•", s);
 const b = await chromium.launch();
 const opts = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "en-AU", permissions: ["clipboard-read", "clipboard-write"] };
 const oldApp = await (await b.newContext(opts)).newPage();
-const newApp = await (await b.newContext(opts)).newPage();
+// The new icon is on an iPhone: the home screen offers bringing data over only on a phone.
+const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const newApp = await (await b.newContext({ ...opts, userAgent: IPHONE })).newPage();
 try {
   step("Old icon has a profile, saved words, photo, call card, Recent with a shared room, settings");
   await oldApp.goto(BASE);
@@ -45,7 +47,22 @@ try {
   console.log(`  all ${Object.keys(before).length} items identical on the new icon`);
 
   step("Straight to home on the new icon: Ezgi in Recent");
-  await newApp.getByRole("button", { name: "Call Ezgi" }).waitFor();
+  await newApp.getByRole("button", { name: "Video call Ezgi" }).waitFor();
+
+  step("Pasting again on a phone that now has data: it asks first; Cancel changes nothing, Replace brings it in");
+  await newApp.goto(BASE + "/profile#move");
+  await newApp.evaluate(() => localStorage.setItem("talk.name", "Someone else"));
+  await newApp.evaluate((c) => navigator.clipboard.writeText(c), code);
+  await newApp.getByRole("button", { name: "Paste my data" }).click();
+  const ask = newApp.getByRole("alertdialog", { name: /already has Simpatico data/ });
+  await ask.waitFor();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await ask.waitFor({ state: "detached" });
+  if ((await newApp.evaluate(() => localStorage.getItem("talk.name"))) !== "Someone else") throw new Error("Cancel should leave this phone's data as it was");
+  await newApp.getByRole("button", { name: "Paste my data" }).click();
+  await ask.getByRole("button", { name: "Replace" }).click();
+  await newApp.waitForURL((u) => u.pathname === "/");
+  if ((await newApp.evaluate(() => localStorage.getItem("talk.name"))) !== before["talk.name"]) throw new Error("Replace should bring the pasted data in");
 
   step("Rubbish pasted: a calm message, nothing changed");
   await newApp.goto(BASE + "/profile#move");

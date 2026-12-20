@@ -3,6 +3,7 @@ import { rename, writeFile } from "node:fs/promises";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { log } from "./log";
 import { dataFile } from "./store";
+import { PLAN_MINUTES, type PaidPlan, type Plan } from "../shared/plans";
 
 /**
  * Free allowance, per phone (until paid plans exist): everything free for TRIAL_DAYS from the
@@ -10,8 +11,18 @@ import { dataFile } from "./store";
  * five hours, at the free launch). Only the person who starts a
  * conversation uses minutes (the host of a call, the phone's owner In person); guests are always
  * free. A conversation that runs out of minutes is never cut off mid-sentence: it may carry on for
- * GRACE_MINUTES, and the next one waits for next month. Phones unlocked with the owner's code
- * (UNLOCK_CODE) are unlimited.
+ * GRACE_MINUTES, and the next one waits for next month.
+ *
+ * Codes: the owner's own phones (unlocked with UNLOCK_CODE) are unlimited, and so are phones given
+ * an "unlimited" code by the owner. Every other code gives Max (30 hours a month): for good ("max"),
+ * for a month ("month"), or 60 extra minutes ("minutes60"). Phones made unlimited by a code before
+ * codes said which kind they were (all but the owner's) count as Max for good.
+ *
+ * Paid plans (iPhone app; off until PAID_PLANS=on, see server/plans.ts): Plus or Max gives that
+ * plan's hours a month in place of the free minutes, and 5 extra hours can be bought at any time.
+ * A phone with both a code and a bought plan gets the better of the two. With plans on, only Plus
+ * and Max keep conversations in the iPhone app (lib/usage.ts keepLocked); with them off, and on the
+ * web, everyone keeps them as before.
  *
  * Kept on the data volume as one small record per phone: an id the phone made up, when it was
  * first seen, minutes used this month. Nothing about who the person is or what was said.
@@ -22,14 +33,42 @@ export const GRACE_MINUTES = 15;
 const DAY = 86_400_000;
 
 /**
- * `owner`: unlocked with the owner's code (may make codes for others). `until`: unlimited until then
- * (a month's code). `bonus`: extra minutes (seconds) from a code, used after the month's free ones.
+ * `owner`: unlocked with the owner's code (unlimited; may make codes for others). `unlimited`: set
+ * by an unlimited code (also by any code before codes said which kind, see `codes`). `max`: Max
+ * from a code, for good. `until`: Max from a month's code until then. `bonus`: extra minutes
+ * (seconds), used after the month's own. `codes`: the kinds of code used on this phone.
  */
-type Rec = { first: number; month: string; used: number; unlimited?: boolean; owner?: boolean; until?: number; bonus?: number };
+type Rec = {
+  first: number;
+  month: string;
+  used: number;
+  unlimited?: boolean;
+  owner?: boolean;
+  until?: number;
+  bonus?: number;
+  max?: boolean;
+  codes?: CodeKind[];
+  /** A plan bought in the iPhone app (server/plans.ts). */
+  sub?: Subscription;
+  /** This install's purchase token: a random UUID the app made, which Apple hands back with each purchase. */
+  token?: string;
+  /** Apple's ids of the 5-hour top-ups added to `bonus`, so none counts twice. */
+  topups?: string[];
+  /** The month a paid plan last started here with this month's used minutes set back to 0 (once a month). */
+  fresh?: string;
+};
+
+/**
+ * A plan bought in the iPhone app: which plan and product, until when (Apple's expiry, or the end
+ * of a billing grace period), Apple's id for the subscription (the same through every renewal),
+ * when the current period was bought, and whether it renews (false once cancelled).
+ */
+export type Subscription = { plan: PaidPlan; product: string; until: number; otid: string; bought: number; renews?: boolean; env?: string };
 type Saved = Record<string, Rec>;
 
 /** Codes the owner makes for other people: what they give, how many phones may use each. */
-export type CodeKind = "unlimited" | "month" | "minutes60";
+export type CodeKind = "max" | "unlimited" | "month" | "minutes60";
+export const CODE_KINDS: readonly CodeKind[] = ["max", "unlimited", "month", "minutes60"];
 type Code = { kind: CodeKind; max: number; used: string[]; created: number };
 const CODES = () => dataFile("codes.json");
 let codes: Record<string, Code> | null = null;
@@ -114,29 +153,88 @@ function rec(id: string, now = Date.now()): Rec {
 
 export type Allowance = {
   unlimited: boolean;
+  /** Paid plans are on for this phone (PAID_PLANS): the app may show them. */
+  plans: boolean;
+  /** The plan this phone has now: a code counts as Max while it lasts. */
+  plan: Plan;
+  /** The plan comes from a code (not bought): unlimited, or Max. */
+  planFromCode: boolean;
+  /** The plan bought in the iPhone app, while it lasts (also when a code covers it). */
+  store: { plan: PaidPlan; product: string; until: number; renews: boolean } | null;
+  /** May keep new conversations on the phone (always, while plans are off). */
+  keep: boolean;
+  /** Minutes this month brings: the plan's, or the free ones. */
+  monthMinutes: number;
+  /** Extra minutes (a top-up, a code), used after the month's and kept until used. */
+  extraMinutes: number;
   /** This phone may make codes for other people. */
   owner: boolean;
-  /** Unlimited until then (a month's code), or 0. */
+  /** Max from a month's code until then, or 0. */
   until: number;
   /** Days of the free trial left (0 once it's over). */
   trialDaysLeft: number;
   freeMinutes: number;
-  /** Free minutes left this month (after the trial). */
+  /** Minutes left this month (after the trial), extra ones included. */
   minutesLeft: number;
   resetAt: number;
 };
+
+/** PAID_PLANS: "on" for everyone; "owner" only on the owner's phones (to try purchases before launch); otherwise off. */
+export function paidPlansFor(id: string): boolean {
+  const v = (process.env.PAID_PLANS ?? "").trim().toLowerCase();
+  return v === "on" || (v === "owner" && !!load()[id]?.owner);
+}
+
+/** The plan bought in the app, while it lasts. */
+function storePlan(r: Rec, now: number): Subscription | null {
+  return r.sub && r.sub.until > now ? r.sub : null;
+}
+
+/** Unlimited: the owner's phones, and phones given an unlimited code (said so since codes record their kind). */
+function isUnlimited(r: Rec): boolean {
+  return !!r.owner || (!!r.unlimited && !!r.codes?.includes("unlimited"));
+}
+
+/** Max from a code: for good, for a month, or an unlimited code from before codes said their kind. */
+function codeMax(r: Rec, now: number): boolean {
+  return !!r.max || (!!r.until && r.until > now) || (!!r.unlimited && !isUnlimited(r));
+}
+
+/** The best plan this phone has (unlimited aside): bought, or from a code. */
+function planOf(r: Rec, now: number): Plan {
+  if (codeMax(r, now)) return "max";
+  return storePlan(r, now)?.plan ?? "free";
+}
+
+/** Minutes a month on this phone: the plan's, or the free ones. */
+function monthMinutes(r: Rec, now: number): number {
+  const p = planOf(r, now);
+  return p === "free" ? FREE_MINUTES : PLAN_MINUTES[p];
+}
 
 export function allowance(id: string, now = Date.now()): Allowance {
   const r = rec(id, now);
   const trialLeft = r.first + TRIAL_DAYS * DAY - now;
   const until = r.until && r.until > now ? r.until : 0;
+  const unlimited = isUnlimited(r);
+  const s = storePlan(r, now);
+  const month = monthMinutes(r, now);
+  const plans = paidPlansFor(id);
+  const plan: Plan = unlimited ? "max" : planOf(r, now);
   return {
-    unlimited: !!r.unlimited || until > 0,
+    unlimited,
+    plans,
+    plan,
+    planFromCode: unlimited || codeMax(r, now),
+    store: s ? { plan: s.plan, product: s.product, until: s.until, renews: s.renews !== false } : null,
+    keep: !plans || plan !== "free",
+    monthMinutes: month,
+    extraMinutes: Math.floor((r.bonus ?? 0) / 60),
     owner: !!r.owner,
     until,
     trialDaysLeft: trialLeft > 0 ? Math.ceil(trialLeft / DAY) : 0,
     freeMinutes: FREE_MINUTES,
-    minutesLeft: Math.max(0, Math.floor(FREE_MINUTES + (r.bonus ?? 0) / 60 - r.used / 60)),
+    minutesLeft: Math.max(0, Math.floor(month + (r.bonus ?? 0) / 60 - r.used / 60)),
     resetAt: resetAt(now),
   };
 }
@@ -159,20 +257,21 @@ export function useSeconds(id: string | undefined, seconds: number, startedOutAt
   if (a.unlimited || a.trialDaysLeft > 0) return "ok";
   r.used += seconds;
   dirty = true;
-  // Past this month's free minutes, extra minutes from a code are used up as they go.
-  if (r.used / 60 > FREE_MINUTES && (r.bonus ?? 0) > 0) {
-    const over = Math.min(r.bonus!, r.used - FREE_MINUTES * 60);
+  const month = monthMinutes(r, now);
+  // Past this month's minutes, extra minutes (a code, a top-up) are used up as they go.
+  if (r.used / 60 > month && (r.bonus ?? 0) > 0) {
+    const over = Math.min(r.bonus!, r.used - month * 60);
     r.bonus! -= over;
     r.used -= over;
   }
-  if (r.used / 60 < FREE_MINUTES || (r.bonus ?? 0) > 0) return "ok";
+  if (r.used / 60 < month || (r.bonus ?? 0) > 0) return "ok";
   startedOutAt.at ??= now;
   return now - startedOutAt.at > GRACE_MINUTES * 60_000 ? "stop" : "out";
 }
 
 /**
  * A code on this phone: the owner's code (unlimited, and may make codes), or one the owner made
- * (unlimited, a month unlimited, or 60 extra minutes), each usable by a set number of phones, once
+ * (Max for good, unlimited, a month of Max, or 60 extra minutes), each usable by a set number of phones, once
  * per phone. Returns what it gave, or null.
  */
 export function unlock(id: string, code: string, now = Date.now()): "owner" | CodeKind | null {
@@ -196,9 +295,18 @@ export function unlock(id: string, code: string, now = Date.now()): "owner" | Co
     c.used.push(id);
     codesDirty = true;
     const r = rec(id, now);
+    const wasFree = !isUnlimited(r) && planOf(r, now) === "free";
     if (c.kind === "unlimited") r.unlimited = true;
+    else if (c.kind === "max") r.max = true;
     else if (c.kind === "month") r.until = Math.max(r.until ?? 0, now) + 30 * DAY;
     else r.bonus = (r.bonus ?? 0) + 60 * 60;
+    // Recorded, so an unlimited code is told apart from a Max one later.
+    r.codes = [...new Set([...(r.codes ?? []), c.kind])];
+    // Max starting on a free phone: all of this month's 30 hours (once a month, as for a bought plan).
+    if (wasFree && (c.kind === "max" || c.kind === "month") && r.fresh !== r.month) {
+      r.used = 0;
+      r.fresh = r.month;
+    }
     dirty = true;
     log("usage_code_used", { kind: c.kind });
   }
@@ -246,8 +354,103 @@ export function listCodes(ownerId: string): { code: string; kind: CodeKind; max:
     .slice(0, 50);
 }
 
-/** Tests only. */
-export function resetUsageForTests() {
-  saved = {};
+/*
+ * Plans bought in the iPhone app, kept on the phone's record (server/plans.ts decides what to
+ * keep, from what Apple signed). Looked up by Apple's subscription id or by the install's purchase
+ * token when Apple tells the server about a renewal, a refund or an expiry.
+ */
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const validStoreToken = (t: unknown): t is string => typeof t === "string" && UUID.test(t);
+
+/** The phone a subscription is on, if any. */
+export function deviceWithSubscription(otid: string): string | null {
+  for (const [id, r] of Object.entries(load())) if (r.sub?.otid === otid) return id;
+  return null;
+}
+
+/** The phone that made this purchase token, if it told the server. */
+export function deviceWithToken(token: string): string | null {
+  const t = token.toLowerCase();
+  for (const [id, r] of Object.entries(load())) if (r.token === t) return id;
+  return null;
+}
+
+/** Remembers this install's purchase token (the first phone to give one keeps it). */
+export function noteStoreToken(id: string, token: string, now = Date.now()) {
+  const t = token.toLowerCase();
+  const r = rec(id, now);
+  if (r.token === t || deviceWithToken(t)) return;
+  r.token = t;
+  dirty = true;
+}
+
+export function subscriptionOf(id: string, now = Date.now()): Subscription | null {
+  return rec(id, now).sub ?? null;
+}
+
+/**
+ * Puts a subscription on this phone (taking it off any other phone it was on). The first time in a
+ * month that a paid plan starts on a phone, the minutes it already used this month are set back
+ * to 0, so the plan's hours are all there.
+ */
+export function putSubscription(id: string, sub: Subscription, now = Date.now()) {
+  const r = rec(id, now);
+  const had = storePlan(r, now);
+  const wasFree = had === null && planOf(r, now) === "free";
+  // Two subscriptions on one phone (two Apple accounts): the one that lasts longer stays.
+  if (r.sub && r.sub.otid !== sub.otid && had && had.until > sub.until) return;
+  for (const [other, o] of Object.entries(load())) {
+    if (other !== id && o.sub?.otid === sub.otid) {
+      delete o.sub;
+      log("plan_moved", {});
+    }
+  }
+  if (wasFree && sub.until > now && r.fresh !== r.month) {
+    r.used = 0;
+    r.fresh = r.month;
+  }
+  r.sub = sub;
+  dirty = true;
+}
+
+/** A subscription refunded or revoked: off whichever phone has it. */
+export function dropSubscription(otid: string) {
+  for (const r of Object.values(load())) {
+    if (r.sub?.otid === otid) {
+      delete r.sub;
+      dirty = true;
+    }
+  }
+}
+
+/** Whether these extra hours (Apple's transaction id) were already added to some phone. */
+export function topUpAdded(txn: string): boolean {
+  return Object.values(load()).some((r) => r.topups?.includes(txn));
+}
+
+/** Adds bought extra minutes to this phone, once per purchase. False if already added. */
+export function addTopUp(id: string, txn: string, minutes: number, now = Date.now()): boolean {
+  if (topUpAdded(txn)) return false;
+  const r = rec(id, now);
+  r.topups = [...(r.topups ?? []), txn].slice(-500);
+  r.bonus = (r.bonus ?? 0) + minutes * 60;
+  dirty = true;
+  return true;
+}
+
+/** Extra hours refunded: taken back from what is left of them. */
+export function takeBackTopUp(txn: string, minutes: number) {
+  for (const r of Object.values(load())) {
+    if (!r.topups?.includes(txn)) continue;
+    r.topups = r.topups.filter((x) => x !== txn);
+    r.bonus = Math.max(0, (r.bonus ?? 0) - minutes * 60);
+    dirty = true;
+  }
+}
+
+/** Tests only (optionally starting from records as an older server saved them). */
+export function resetUsageForTests(records: Saved = {}) {
+  saved = records;
   codes = {};
 }

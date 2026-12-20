@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { useT } from "@/lib/i18n";
 import { isNativeApp } from "@/lib/env";
 import { canShareLink, shareText } from "@/lib/native";
+import { keepLocked } from "@/lib/usage";
+import { KeepLocked } from "./KeepLocked";
 import { RECOVERY_DAYS, canContinue, clearTalks, deleteLater, deleteTalk, finishDeletes, keepTalk, keepsTalks, listDrafts, listTalks, setKeepTalks, talkText, undoDelete, type SavedTalk } from "@/lib/saved";
 import { saveTranscript } from "@/lib/transcriptFile";
 import { langInfo } from "@/shared/lang";
@@ -15,8 +17,15 @@ type T = ReturnType<typeof useT>;
 const stamp = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace(/[:T]/g, "-");
 
 const kindName = (t: T, k: SavedTalk["kind"]) => t(k === "inperson" ? "talkInPerson" : k === "group" ? "talkGroup" : "talkCall");
-/** Who it was with; a conversation with no names (In person) is called by its kind. */
-const titleOf = (t: T, x: SavedTalk) => (x.with.length ? x.with.join(", ") : kindName(t, x.kind));
+/**
+ * Who it was with; a conversation with no names is called by its kind, and In person also by the
+ * other person's language ("In person · Español"), so a list of them tells one from another.
+ */
+export const titleOf = (t: T, x: SavedTalk) => {
+  if (x.with.length) return x.with.join(", ");
+  const theirs = x.kind === "inperson" && x.langs[1] ? langInfo(x.langs[1]).native : "";
+  return theirs ? `${kindName(t, x.kind)} · ${theirs}` : kindName(t, x.kind);
+};
 const lengthOf = (t: T, x: SavedTalk) => {
   const mins = Math.round((x.endedAt - x.startedAt) / 60000);
   return mins < 1 ? t("underMinute") : t("minutesShort", { n: String(mins) });
@@ -81,6 +90,8 @@ type Swipe = {
 export function SavedTalks() {
   const t = useT();
   const [keep, setKeep] = useState(false);
+  /** Paid plans on, and this phone has no plan: keeping is shown locked (lib/usage.ts keepLocked). */
+  const [locked, setLocked] = useState(false);
   const [talks, setTalks] = useState<SavedTalk[] | null>(null);
   const [open, setOpen] = useState<SavedTalk | null>(null);
   const [all, setAll] = useState(false);
@@ -96,7 +107,12 @@ export function SavedTalks() {
   const noClickUntil = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
   const body = useRef<HTMLDivElement>(null);
-  const refresh = () => Promise.all([listTalks(), listDrafts()]).then(([kept, drafts]) => setTalks([...kept, ...drafts].sort((a, b) => b.startedAt - a.startedAt)));
+  const refresh = () =>
+    Promise.all([listTalks(), listDrafts()]).then(([kept, drafts]) => {
+      const list = [...kept, ...drafts].sort((a, b) => b.startedAt - a.startedAt);
+      setTalks(list);
+      return list;
+    });
   /** The Undo offer is over (its time ran out, another row was deleted, the page is being left): really delete. */
   const settle = () => {
     if (goneTimer.current) clearTimeout(goneTimer.current);
@@ -108,9 +124,21 @@ export function SavedTalks() {
   };
   useEffect(() => {
     setKeep(keepsTalks());
+    setLocked(keepLocked());
     setNative(isNativeApp());
     // A page closed with Undo still showing never got to delete: do it now, before listing.
-    void finishDeletes().then(refresh);
+    // Opened from the home screen's "View" (?talk=<id>): that conversation opens straight away.
+    void finishDeletes()
+      .then(refresh)
+      .then((list) => {
+        const want = new URLSearchParams(location.search).get("talk");
+        if (!want) return;
+        const u = new URL(location.href);
+        u.searchParams.delete("talk");
+        history.replaceState(history.state, "", u.pathname + u.search);
+        const found = list.find((x) => x.id === want);
+        if (found) setOpen(found);
+      });
     // Leaving (another page, the app put away, the tab closed) ends the Undo offer: nothing is
     // left half deleted. If the phone gives no time for it, the line above finishes it next time.
     const onHide = () => document.visibilityState === "hidden" && settle();
@@ -239,13 +267,21 @@ export function SavedTalks() {
           role="switch"
           className="switch"
           checked={keep}
+          disabled={locked}
+          aria-describedby={locked ? "keep-locked-why" : undefined}
           onChange={(e) => {
             setKeep(e.target.checked);
             setKeepTalks(e.target.checked);
           }}
         />
       </label>
-      <p className="muted small">{t("keepTalksHint")}</p>
+      {locked ? (
+        <div id="keep-locked-why">
+          <KeepLocked />
+        </div>
+      ) : (
+        <p className="muted small">{t("keepTalksHint")}</p>
+      )}
       {talks && talks.length === 0 && <p className="talk-empty">{t("noSavedTalks")}</p>}
       {shown.length > 0 && (
         <ul className="talk-list">
@@ -381,7 +417,7 @@ export function SavedTalks() {
  * bottom. A recovery copy says when it deletes itself, with the button that keeps it. Deleting
  * takes two taps: Delete, then Delete for good.
  */
-function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClose: () => void; onKept: () => void; onDelete: () => void }) {
+export function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClose: () => void; onKept: () => void; onDelete: () => void }) {
   const t = useT();
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
@@ -576,7 +612,7 @@ function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClo
                           {t("ipContinueTalk")}
                         </button>
                       )}
-                      {draft && (
+                      {draft && !keepLocked() && (
                         <button
                           className={`btn ${resumable ? "" : "primary"}`}
                           onClick={() => {
@@ -594,6 +630,8 @@ function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClo
                       )}
                     </div>
                   )}
+                  {/* Paid plans on, and no plan: a recovery copy can't be kept. */}
+                  {draft && keepLocked() && <KeepLocked />}
                 </div>
               )}
               <div className="talk-actions">

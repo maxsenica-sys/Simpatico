@@ -1,38 +1,39 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { MicCapture } from "@/lib/audio";
 import type { Caption } from "@/lib/call";
 import { useT } from "@/lib/i18n";
 import { getTableMicTrack } from "@/lib/media";
-import { onAppResume } from "@/lib/native";
+import { canOpenAppSettings, onAppResume, openAppSettings } from "@/lib/native";
 import { askMotion, watchHeld, type Held } from "@/lib/orientation";
 import { loadLang, noteSpoken } from "@/lib/prefs";
 import { learnedFor, learnedLanguages } from "@/lib/learned";
 import { loadProfile } from "@/lib/profile";
-import { langNameIn, noteLanguage, recentLanguages } from "@/lib/recentLangs";
+import { langNameIn, noteLanguage } from "@/lib/recentLangs";
 import { RECOVERY_DAYS, closeTalk, keepsTalks, setKeepTalks, stashTalk, talkText, unfinishedInPerson, type SavedTalk } from "@/lib/saved";
 import { saveTranscript } from "@/lib/transcriptFile";
 import { ScreenAwake } from "@/lib/wakeLock";
 import { en, loadStrings, type StringKey, type Strings } from "@/i18n";
 import { baseLang, isRtl, langInfo } from "@/shared/lang";
-import { LANGUAGES } from "@/shared/languages";
 import type { CaptionState, InPersonClientMsg, InPersonServerMsg } from "@/shared/protocol";
 import { CaptionBox } from "./CaptionBox";
-import { KeepSign } from "./KeepSign";
 import { FreeLine, LimitNotice } from "./FreeMinutes";
-import { deviceId } from "@/lib/usage";
+import { LangDialog, LangSheet } from "./LangPicker";
+import { deviceId, keepLocked } from "@/lib/usage";
+import { KeepLocked } from "./KeepLocked";
 import { LanguageLine } from "./LanguageLine";
+import { BackButton } from "./BackButton";
 import { useLang } from "./LangRoot";
 import { Logo } from "./Logo";
 import { AudioOutbox } from "@/lib/outbox";
 
-/** Languages people most often need face to face; the rest are under "More". */
-// People choosing their own language find it by its own name: alphabetical by that.
-const BY_NATIVE = [...LANGUAGES].sort((a, b) => a.native.localeCompare(b.native));
 // vmin: the width of a half, upright or (phone turned sideways) the height of a half on its side.
 const SIZES = ["clamp(20px, 5.4vmin, 28px)", "clamp(25px, 6.6vmin, 34px)", "clamp(30px, 8vmin, 42px)"];
+/** What Aa says the text size is now, for a screen reader ("Text size: Large"). */
+const SIZE_NAMES: StringKey[] = ["sizeSmall", "sizeMedium", "sizeLarge"];
+/** A half shorter than this (an iPhone SE, a small browser window): "You said" keeps to one line, the captions get the rest. */
+const SHORT_PX = 720;
 
 type Own = { id: string; text: string; final: boolean; at: number } | null;
 
@@ -64,21 +65,18 @@ export function InPerson() {
   const [phase, setPhase] = useState<"setup" | "starting" | "live">("setup");
   const [error, setError] = useState<"mic" | "unavailable" | "limit" | null>(null);
 
-  // The last few languages used on this phone come first, then every language in alphabetical
-  // order, by its name in the language of the screen (the one the person choosing reads).
+  // Their language, picked from the app's one language list (components/LangPicker.tsx), in the
+  // language of the screen (the one the person choosing reads).
   const { lang: uiLang } = useLang();
   const ui = baseLang(uiLang.ui) ?? "en";
-  const [recent, setRecent] = useState<string[]>([]);
+  const [choosing, setChoosing] = useState(false);
   useEffect(() => {
-    const speaks = loadLang().speaks;
-    setMine(speaks);
-    setRecent(recentLanguages(speaks));
+    setMine(loadLang().speaks);
   }, []);
-  const myBase = baseLang(mine);
-  const choices = recent.filter((c) => c !== myBase);
-  const all = LANGUAGES.filter((l) => l.code !== myBase)
-    .map((l) => ({ code: l.code as string, native: l.native, label: langNameIn(l.code, ui, l.name) }))
-    .sort((a, b) => a.label.localeCompare(b.label, ui));
+  // The microphone was refused: in the iPhone app it is allowed in the phone's Settings (which
+  // a button opens); in a browser, in the browser's settings for this site.
+  const [inApp, setInApp] = useState(false);
+  useEffect(() => setInApp(canOpenAppSettings()), []);
 
   // An In person conversation that stopped without End (the app was closed, iOS dropped the page,
   // the back gesture) in the last few hours: offer to carry it on. From the home screen's banner
@@ -154,9 +152,7 @@ export function InPerson() {
     return (
       <main className="screen ip-setup">
         <header className="join-head">
-          <Link href="/" className="round-btn join-back" aria-label={t("backHome")}>
-            ‹
-          </Link>
+          <BackButton href="/" label={t("backHome")} className="join-back" />
           <Logo small />
         </header>
         <h1>{t("ipHeading")}</h1>
@@ -178,45 +174,39 @@ export function InPerson() {
           <b>{t("ipDetect")}</b>
           <small>{t("ipDetectSub")}</small>
         </button>
-        <div className={`ip-choice ${!detect ? "on" : ""}`}>
+        <button className={`ip-choice ip-pick ${!detect ? "on" : ""}`} onClick={() => setChoosing(true)} aria-pressed={!detect} aria-haspopup="dialog">
           <b>{t("ipPick")}</b>
-          {choices.length > 0 && <small className="ip-recent-label">{t("langRecent")}</small>}
-          <div className="ip-chips">
-            {choices.map((c) => (
-              <button
-                key={c}
-                className={`chip ${!detect && baseLang(theirs) === c ? "on" : ""}`}
-                onClick={() => {
-                  setTheirs(c);
-                  setDetect(false);
-                }}
-              >
-                {langNameIn(c, ui, langInfo(c).name)}
-              </button>
-            ))}
-          </div>
-          <select
-            className="ip-more"
-            aria-label={t("langAll")}
-            value={!detect && theirs && !choices.includes(baseLang(theirs)!) ? baseLang(theirs)! : ""}
-            onChange={(e) => {
-              if (!e.target.value) return;
-              setTheirs(e.target.value);
-              setDetect(false);
+          <span className={`ip-pick-value ${!detect && theirs ? "set" : ""}`}>
+            <span>{!detect && theirs ? langNameIn(theirs, ui, langInfo(theirs).name) : t("langChoose")}</span>
+            <span aria-hidden="true">▾</span>
+          </span>
+        </button>
+        {choosing && (
+          <LangDialog
+            title={t("ipTheirLang")}
+            label={t("ipTheirLang")}
+            value={detect ? null : theirs}
+            exclude={mine}
+            ui={ui}
+            onPick={(code) => {
+              if (code) {
+                setTheirs(code);
+                setDetect(false);
+              }
+              setChoosing(false);
             }}
-          >
-            <option value="">{t("langAll")}</option>
-            {all.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.label === l.native ? l.label : `${l.label} · ${l.native}`}
-              </option>
-            ))}
-          </select>
-        </div>
+            onClose={() => setChoosing(false)}
+          />
+        )}
         {error && (
-          <p className="field-error" role="alert">
-            {error === "limit" ? t("limitTitle") : t(error === "mic" ? "ipMicBlocked" : "ipUnavailable")}
-          </p>
+          <div className="field-error ip-error" role="alert">
+            <p>{error === "limit" ? t("limitTitle") : error === "mic" ? t(inApp ? "ipMicBlockedApp" : "ipMicBlocked") : t("ipUnavailable")}</p>
+            {error === "mic" && inApp && (
+              <button className="btn small" onClick={openAppSettings}>
+                {t("openSettings")}
+              </button>
+            )}
+          </div>
         )}
         <button
           className="btn primary big"
@@ -225,7 +215,7 @@ export function InPerson() {
         >
           {phase === "starting" ? t("starting") : t("ipStart")}
         </button>
-        <KeepSign />
+        <KeepLine />
         <FreeLine />
         <LanguageLine />
       </main>
@@ -964,6 +954,7 @@ function turnedStyle(turn: 0 | 90 | 270, side: boolean, vp: { w: number; h: numb
 
 function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => void; onAgain: (old: Session, their: string | null) => Promise<void> }) {
   const t = useT();
+  const { lang: uiLang } = useLang();
   const [, setTick] = useState(0);
   const [flipped, setFlipped] = useState(layoutMemo.flipped);
   useEffect(() => {
@@ -1002,7 +993,8 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [picking]);
-  const [them, setThem] = useState<Strings>(en);
+  /** Their half's words, and the language they are really in (English until theirs is known, or when the app has no words in it). */
+  const [them, setThem] = useState<{ code: string; strings: Strings }>({ code: "en", strings: en });
   useEffect(() => {
     const f = () => setTick((n) => n + 1);
     s.listeners.add(f);
@@ -1065,12 +1057,35 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
   const theirUi = baseLang(s.theirs);
   useEffect(() => {
     let live = true;
-    if (theirUi) loadStrings(theirUi).then((x) => live && setThem(x));
+    if (theirUi) loadStrings(theirUi).then((x) => live && setThem({ code: x === en ? "en" : theirUi, strings: x }));
     return () => {
       live = false;
     };
   }, [theirUi]);
-  const tt = (key: StringKey, vars?: Record<string, string>) => (them[key] ?? en[key]).replace(/\{(\w+)\}/g, (_, k: string) => vars?.[k] ?? "");
+  const tt = (key: StringKey, vars?: Record<string, string>) => (them.strings[key] ?? en[key]).replace(/\{(\w+)\}/g, (_, k: string) => vars?.[k] ?? "");
+  // The controls stay in one row: when their words don't fit (a narrow phone, a long language),
+  // Flip shows only its arrows, then everything gets a little tighter. Set on the bar itself, so
+  // measuring it again never redraws the screen.
+  const mid = useRef<HTMLElement>(null);
+  const uiCode = baseLang(uiLang.ui) ?? "en";
+  useLayoutEffect(() => {
+    const el = mid.current;
+    if (!el) return;
+    const fit = () => {
+      el.classList.remove("tight", "tighter");
+      for (const step of ["tight", "tighter"]) {
+        if (el.scrollWidth <= el.clientWidth + 1) break;
+        el.classList.add(step);
+      }
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [lay.side, uiCode]);
+  // A short half: "You said" keeps to one line (the layout's height, whichever way it is drawn).
+  const short = !lay.side && (lay.turn ? lay.vp.w : lay.vp.h) < SHORT_PX;
 
   const theyTalk = !!s.ownThem && !s.ownThem.final;
   const iTalk = !!s.ownMe && !s.ownMe.final;
@@ -1098,7 +1113,7 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
 
   return (
     <main
-      className={`ip-live ${lay.side ? "side" : ""} ${flipped ? "flipped" : ""} ${lay.turn ? `turned turn${lay.turn}` : ""}`}
+      className={`ip-live ${lay.side ? "side" : ""} ${flipped ? "flipped" : ""} ${lay.turn ? `turned turn${lay.turn}` : ""} ${short ? "short" : ""}`}
       style={{ ["--cap-size" as string]: SIZES[size], ...turnedStyle(flipped && !lay.side && lay.turn ? ((lay.turn === 90 ? 270 : 90) as 90 | 270) : lay.turn, lay.side, lay.vp) }}
     >
       {!done && <Recovery session={s} onEnd={finish} />}
@@ -1131,15 +1146,18 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
               >
                 {againBusy ? t("starting") : t("ipAgain")}
               </button>
+              {/* A file to share or keep elsewhere (the conversation itself is kept, or not, by the tick box below). */}
               <button className="btn" onClick={() => void saveTranscript(talkText(s.talk(), { you: t("you"), them: t("talkThem"), title: t("talkInPerson") }), `simpatico-${new Date(s.startedAt).toISOString().slice(0, 16).replace(/[:T]/g, "-")}.txt`)}>
-                {t("talkSave")}
+                {t("talkSaveFile")}
               </button>
-              <button className="ip-lang ip-again-lang" disabled={againBusy} onClick={() => setPicking("again")} aria-label={t("ipTheirLang")}>
-                {againLang ? langInfo(againLang).native : t("ipDetect")} ▾
+              <button className="ip-lang ip-again-lang" disabled={againBusy} onClick={() => setPicking("again")} aria-haspopup="dialog">
+                {t("ipTheirLangIs", { lang: againLang ? langInfo(againLang).native : t("ipDetect") })} <span aria-hidden="true">▾</span>
               </button>
             </div>
             </div>
             <div className="ip-end-more">
+            {/* Paid plans on, and no plan: kept only as the recovery copy. */}
+            {keepLocked() ? <KeepLocked /> : (
             <label className="check">
               <input
                 type="checkbox"
@@ -1150,11 +1168,9 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
                   void stashTalk(s.talk(), false).then((ok) => setStoreFailed(!ok));
                 }}
               />
-              <span>
-                {keep ? t("talkKept") : t("keepTalks")}
-                <small className="muted">{t("keepTalksHint")}</small>
-              </span>
+              <span>{keep ? t("talkKept") : t("keepTalks")}</span>
             </label>
+            )}
             {storeFailed && <p className="small clear-warn">{t("talkStoreFailed")}</p>}
             {!keep && !storeFailed && <p className="muted small">{t("talkRecoveryNote", { n: String(RECOVERY_DAYS) })}</p>}
             <button className="btn" onClick={onEnd}>
@@ -1167,22 +1183,24 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
       {/* Their language for Talk again: over the whole screen, whichever way it is held. The ×,
           a tap outside the list, or Escape closes it without changing anything. */}
       {done && picking === "again" && (
-        <div className="ip-pick-over" onClick={(e) => e.target === e.currentTarget && setPicking(null)}>
-          <LangList
-            labels={{ recent: t("langRecent"), all: t("langAll") }}
-            title={t("ipTheirLang")}
-            current={againLang}
-            exclude={s.mine}
-            detect={{ label: t("ipDetect"), on: againLang === null }}
-            onPick={(code) => {
-              setNextTheirs(code);
-              setPicking(null);
-            }}
-            onClose={() => setPicking(null)}
-          />
-        </div>
+        <LangDialog
+          overClass="ip-pick-over"
+          title={t("ipTheirLang")}
+          label={t("ipTheirLang")}
+          value={againLang}
+          exclude={s.mine}
+          detect={t("ipDetect")}
+          ui={uiCode}
+          onPick={(code) => {
+            setNextTheirs(code);
+            setPicking(null);
+          }}
+          onClose={() => setPicking(null)}
+        />
       )}
-      <section className="ip-half them" lang={s.theirs ?? undefined} dir={s.theirs && isRtl(s.theirs) ? "rtl" : "ltr"}>
+      {/* In the language of its words: English until theirs is known (so "You said" is not written
+          the Turkish way, "YOU SAİD", on a Turkish phone), theirs once the app has words in it. */}
+      <section className="ip-half them" lang={them.code} dir={isRtl(them.code) ? "rtl" : "ltr"}>
         <div className="ip-head">
           {/* New key when their language is known: the label pops in, so it's noticed. */}
           <button key={s.theirs ?? "detecting"} className={`ip-lang ${s.theirs ? "ip-lang-set" : "ip-lang-detecting"}`} onClick={() => setPicking("them")}>
@@ -1199,13 +1217,15 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
           )}
           {reporting?.half === "them" && <ReportPill state={reporting} tr={tt} onReport={sendReport} />}
         </div>
-        <OwnHistory session={s} who="them" label={tt("ipYouSaid")} latest={tt("ownLatest")} />
+        <OwnHistory session={s} who="them" lang={s.theirs} label={tt("ipYouSaid")} latest={tt("ownLatest")} />
         {picking === "them" && (
-          <LangList
-            labels={{ recent: tt("langRecent"), all: tt("langAll") }}
+          <LangSheet
             title={tt("ipYourLang")}
-            current={s.theirs}
+            label={tt("ipYourLang")}
+            value={s.theirs}
             exclude={s.mine}
+            ui={them.code}
+            tr={tt}
             onPick={(code) => {
               if (code) s.setTheirs(code);
               setPicking(null);
@@ -1217,19 +1237,19 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
 
       {/* The owner's controls, in the owner's language: between the halves, or (phone on its
           side) along the top edge, above the two columns. */}
-      <nav className="ip-mid">
+      <nav className="ip-mid" ref={mid}>
         {/* The other layout, whichever way the phone is held (until it is next turned). */}
-        <button className="pill" onClick={lay.toggle} aria-pressed={lay.side}>
+        <button className="pill ip-layout" onClick={lay.toggle}>
           {t(lay.side ? "ipFaceToFace" : "ipSideBySide")}
         </button>
         {/* Face to face: the whole screen turns round. Side by side: the two sides swap. */}
-        <button className="pill" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
+        <button className="pill ip-flip" onClick={() => setFlipped((f) => !f)} aria-label={t("ipFlip")}>
           <span className="ip-flip-icon" aria-hidden="true">
             ⇅
-          </span>{" "}
-          {t("ipFlip")}
+          </span>
+          <span className="ip-flip-word">{t("ipFlip")}</span>
         </button>
-        <button className="pill" onClick={() => setSize((n) => (n + 1) % SIZES.length)} aria-label={t("ipSize")}>
+        <button className="pill ip-size" onClick={() => setSize((n) => (n + 1) % SIZES.length)} aria-label={t("textSizeIs", { size: t(SIZE_NAMES[size]) })}>
           Aa
         </button>
         <button
@@ -1256,13 +1276,14 @@ function Live({ session: s, onEnd, onAgain }: { session: Session; onEnd: () => v
           )}
           {reporting?.half === "me" && <ReportPill state={reporting} tr={t} onReport={sendReport} />}
         </div>
-        <OwnHistory session={s} who="me" label={t("ipYouSaid")} latest={t("ownLatest")} />
+        <OwnHistory session={s} who="me" lang={s.mine} label={t("ipYouSaid")} latest={t("ownLatest")} />
         {picking === "me" && (
-          <LangList
-            labels={{ recent: t("langRecent"), all: t("langAll") }}
+          <LangSheet
             title={t("ipYourLang")}
-            current={s.mine}
+            label={t("ipYourLang")}
+            value={s.mine}
             exclude={s.theirs}
+            ui={uiCode}
             onPick={(code) => {
               if (code) s.setMine(code);
               setPicking(null);
@@ -1294,17 +1315,13 @@ function ReportPill({ state, tr, onReport }: { state: ReportState; tr: (key: Str
 }
 
 /**
- * A language list that opens inside one person's half (so it's the right way up for them).
- * Our own list rather than the phone's picker, which misbehaves inside an upside-down screen.
- */
-/**
  * What this person has said, in their own words: always there and the same size on both halves
  * (so the two sides line up), newest at the bottom, scrollable back through the whole
  * conversation. It keeps to the newest words, also while a line is still growing and when the box
  * changes size (a turn of the phone). Only the person's own finger or wheel, scrolling back, stops
  * that; then a small "Latest" button brings them back (as in the caption box).
  */
-function OwnHistory({ session: s, who, label, latest }: { session: Session; who: "me" | "them"; label: string; latest: string }) {
+function OwnHistory({ session: s, who, lang, label, latest }: { session: Session; who: "me" | "them"; lang: string | null; label: string; latest: string }) {
   const box = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [away, setAway] = useState(false);
@@ -1334,6 +1351,8 @@ function OwnHistory({ session: s, who, label, latest }: { session: Session; who:
       <div
         ref={box}
         className="ip-own-list"
+        lang={lang ?? undefined}
+        dir={lang ? (isRtl(lang) ? "rtl" : "ltr") : "auto"}
         onTouchStart={() => (touchedAt.current = Date.now())}
         onTouchMove={() => (touchedAt.current = Date.now())}
         onWheel={() => (touchedAt.current = Date.now())}
@@ -1366,44 +1385,6 @@ function OwnHistory({ session: s, who, label, latest }: { session: Session; who:
           ↓ {latest}
         </button>
       )}
-    </div>
-  );
-}
-
-/**
- * A language list inside the conversation: the last few used at the top, then every language in
- * alphabetical order (all of them, so a language is always where the alphabet says it is).
- */
-function LangList({ title, current, exclude, onPick, onClose, detect, labels }: { title: string; current: string | null; exclude: string | null; onPick: (code: string | null) => void; onClose: () => void; detect?: { label: string; on: boolean }; labels: { recent: string; all: string } }) {
-  const cur = baseLang(current);
-  const not = baseLang(exclude);
-  const first = recentLanguages(not);
-  const rest = BY_NATIVE.filter((l) => l.code !== not);
-  const item = (code: string, native: string, name: string, key = code) => (
-    <button key={key} className={`ip-lang-item ${code === cur ? "on" : ""}`} onClick={() => onPick(code)}>
-      <b>{native}</b>
-      {native !== name && <small>{name}</small>}
-    </button>
-  );
-  return (
-    <div className="ip-langs" role="dialog" aria-label={title}>
-      <div className="ip-langs-head">
-        <b>{title}</b>
-        <button className="round-btn ip-langs-x" onClick={onClose} aria-label="Close">
-          ×
-        </button>
-      </div>
-      <div className="ip-langs-list">
-        {detect && (
-          <button className={`ip-lang-item ip-lang-detect ${detect.on ? "on" : ""}`} onClick={() => onPick(null)}>
-            <b>{detect.label}</b>
-          </button>
-        )}
-        {first.length > 0 && <p className="ip-langs-label">{labels.recent}</p>}
-        {first.map((c) => item(c, langInfo(c).native, langInfo(c).name, `recent-${c}`))}
-        <p className="ip-langs-label">{labels.all}</p>
-        {rest.map((l) => item(l.code, l.native, l.name))}
-      </div>
     </div>
   );
 }
@@ -1467,5 +1448,40 @@ function ContinueTalk({ talk, onContinue, onDismiss }: { talk: SavedTalk; onCont
         </button>
       </div>
     </section>
+  );
+}
+
+/**
+ * Above Start: one small line saying whether this conversation will be kept on this phone (green
+ * when it will), from the same setting as "Keep my conversations on this phone" on the Me page,
+ * where it is changed (and on the end card).
+ */
+function KeepLine() {
+  const t = useT();
+  const [on, setOn] = useState<boolean | null>(null);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    setOn(keepsTalks());
+    setLocked(keepLocked());
+  }, []);
+  if (on === null) return null;
+  // Paid plans on, and no plan: only the recovery copy, and the way to keeping (as KeepSign).
+  if (locked)
+    return (
+      <div className="keep-sign locked">
+        <span className="keep-line">
+          <i aria-hidden="true" />
+          {t("keepSignOff", { n: String(RECOVERY_DAYS) })}
+        </span>
+        <KeepLocked compact />
+      </div>
+    );
+  return (
+    <p className={`keep-sign ${on ? "on" : ""}`}>
+      <span className="keep-line">
+        <i aria-hidden="true" />
+        {on ? t("keepSignOn") : t("keepSignOff", { n: String(RECOVERY_DAYS) })}
+      </span>
+    </p>
   );
 }

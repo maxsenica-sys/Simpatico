@@ -1,10 +1,11 @@
 // Call notifications are offered by the app itself, once (components/NotifyAsk.tsx, lib/push.ts):
-//  - a browser that can notify and has not been asked shows a small card on the home screen, "Turn on"
-//    (the tap a browser needs before it will ask) and "Not now"; after either it never comes back by itself;
-//  - nothing shows where notifications are already allowed or blocked, were switched off on the Me
-//    page, or cannot be shown at all;
-//  - the iPhone app (stood in for here: its user agent and its notifications plugin) shows the phone's
-//    own question by itself, once, the first time the home screen opens for someone with a name.
+//  - only after a first call (someone in Recent), a small card on the home screen says why in their
+//    terms ("So Ezgi can ring you next time"), with "Turn on" (the tap a browser needs before it will
+//    ask) and "Not now"; after either it never comes back by itself;
+//  - nothing shows before anyone has been called, where notifications are already allowed or
+//    blocked, were switched off on the Me page, or cannot be shown at all;
+//  - the iPhone app (stood in for here: its user agent and its notifications plugin) shows the same
+//    card; the phone's own question shows only from its Turn on tap, never by itself.
 // Usage: BASE=http://localhost:3000 node test/e2e-notify.mjs   (SHOTS=<folder> for the screenshots)
 //
 // Needs the full Chromium (`channel: "chromium"`): the cut-down headless one the other tests use
@@ -28,7 +29,7 @@ const top = await browser.newBrowserCDPSession();
  * A phone on the home screen. `permission`: where notifications stand before the app is opened
  * ("default" is a browser that has never been asked). `splash`: leave the opening animation in.
  */
-const phone = async ({ permission = "default", name = "Max", size = [390, 844], locale = "en-AU", store = {}, init, initArg, userAgent, splash = false } = {}) => {
+const phone = async ({ permission = "default", name = "Max", size = [390, 844], locale = "en-AU", store = {}, init, initArg, userAgent, splash = false, recent = true } = {}) => {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale, ...(userAgent ? { userAgent } : {}) });
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log("[pageerror]", e.message));
@@ -57,10 +58,12 @@ const phone = async ({ permission = "default", name = "Max", size = [390, 844], 
     const { targetInfo } = await (await ctx.newCDPSession(page)).send("Target.getTargetInfo");
     await top.send("Browser.setPermission", { origin: BASE, browserContextId: targetInfo.browserContextId, permission: { name: "notifications" }, setting: "denied" });
   }
-  await page.evaluate(([name, store]) => {
+  // `recent`: a first call is behind them (Ezgi, in Recent), the reason the card is shown at all.
+  await page.evaluate(([name, store, recent]) => {
     if (name) localStorage.setItem("talk.name", name);
+    if (recent) localStorage.setItem("talk.recent.v1", JSON.stringify([{ name: "Ezgi", lang: "tr", at: Date.now(), calls: 1, seconds: 300, pair: "pairroom77" }]));
     for (const [k, v] of Object.entries(store)) localStorage.setItem(k, v);
-  }, [name, store]);
+  }, [name, store, recent]);
   await page.goto(BASE);
   await home(page);
   return page;
@@ -137,11 +140,17 @@ const fakeApp = (permission) => {
 const registers = (page) => page.evaluate(() => window.__app.registers);
 
 try {
-  step("A new person in a browser that can notify: one small card on the home screen, nothing asked yet");
-  let p = await phone();
+  step("No one called yet: no card (there is no one to be rung by)");
+  let p = await phone({ recent: false });
+  await absent(p, "before a first call the card must not show");
+  if ((await p.evaluate(() => window.__asks.length)) !== 0) fail("nothing may be asked before a first call");
+  await p.context().close();
+
+  step("After a first call, in a browser that can notify: one small card on the home screen, nothing asked yet");
+  p = await phone();
   if ((await perm(p)) !== "default") fail(`this browser should not have been asked yet, it says "${await perm(p)}" (is this the full Chromium?)`);
   await card(p).waitFor({ timeout: 8000 });
-  await card(p).getByText("Get notified when someone calls you").waitFor();
+  await card(p).getByText("So Ezgi can ring you next time").waitFor();
   await card(p).getByRole("button", { name: "Turn on" }).waitFor();
   await card(p).getByRole("button", { name: "Not now" }).waitFor();
   if ((await card(p).count()) !== 1) fail("one card, once");
@@ -165,7 +174,7 @@ try {
   await p.reload();
   await home(p);
   await absent(p, "after Not now the card must not come back on a reload");
-  await p.locator(".tabbar").getByRole("link", { name: "Your profile" }).click();
+  await p.locator(".tabbar").getByRole("link", { name: "Me", exact: true }).click();
   await p.locator(".me-head").waitFor();
   await p.locator(".tabbar").getByRole("link", { name: "Home" }).click();
   await home(p);
@@ -198,9 +207,9 @@ try {
 
   step("Right to left, and the longest words on the smallest phone: the card still fits");
   for (const [locale, why, on, later] of [
-    ["ar-EG", "احصل على إشعار عندما يتصل بك أحد", "تشغيل", "ليس الآن"],
-    ["ru-RU", "Получайте уведомление, когда вам звонят", "Включить", "Не сейчас"],
-    ["tr-TR", "Biri seni aradığında bildirim al", "Aç", "Şimdi değil"],
+    ["ar-EG", "ليتمكّن Ezgi من الاتصال بك في المرة القادمة", "تشغيل", "ليس الآن"],
+    ["ru-RU", "Тогда Ezgi сможет позвонить тебе в следующий раз", "Включить", "Не сейчас"],
+    ["tr-TR", "Böylece Ezgi bir dahaki sefere seni arayabilir", "Aç", "Şimdi değil"],
   ]) {
     p = await phone({ locale, size: [320, 568] });
     await card(p).waitFor({ timeout: 8000 });
@@ -247,30 +256,33 @@ try {
   await p.context().close();
 
   // ---------------------------------------------------------------------------------- the iPhone app
-  step("iPhone app, no name yet (a new install's very first screen): nothing is asked");
-  p = await phone({ userAgent: APP_UA, init: fakeApp, initArg: "default", splash: true, name: "" });
+  step("iPhone app, no one called yet (a new install's first screens): no card, nothing asked");
+  p = await phone({ userAgent: APP_UA, init: fakeApp, initArg: "default", splash: true, name: "", recent: false });
   await p.waitForTimeout(4000);
-  if ((await registers(p)) !== 0) fail("iPhone app: nobody with no name yet should be asked on their very first screen");
+  if ((await registers(p)) !== 0) fail("iPhone app: nobody should be asked before a first call");
   if ((await asked(p)) !== null) fail("iPhone app: nothing was asked, so nothing should be remembered as asked");
-  if (await card(p).count()) fail("iPhone app: the card is for browsers; the app uses the phone's own question");
+  if (await card(p).count()) fail("iPhone app: no card before a first call");
   await p.context().close();
 
-  step("iPhone app, name set, never asked: the phone's own question shows by itself after the opening, once");
+  step("iPhone app, after a first call: the same card; the phone's own question only from Turn on, once");
   p = await phone({ userAgent: APP_UA, init: fakeApp, initArg: "default", splash: true });
   let sent = p.sent;
-  // While the opening animation is on screen nothing is asked.
-  await p.waitForTimeout(1200);
-  if ((await registers(p)) !== 0) fail("iPhone app: the question should wait for the opening animation to finish");
+  await card(p).waitFor({ timeout: 8000 });
+  await card(p).getByText("So Ezgi can ring you next time").waitFor();
+  await p.waitForTimeout(1500);
+  if ((await registers(p)) !== 0) fail("iPhone app: the phone's question must not show by itself");
+  await card(p).getByRole("button", { name: "Turn on" }).click();
+  await card(p).waitFor({ state: "detached" });
   await p.waitForFunction(() => window.__app.registers === 1, null, { timeout: 8000 });
-  if (await card(p).count()) fail("iPhone app: no card as well as the phone's question");
+  if ((await p.evaluate(() => window.__app.questions)) !== 1) fail("iPhone app: Turn on should show the phone's question once");
   if ((await asked(p)) !== "1") fail("iPhone app: having asked should be remembered");
   // Allowed: on at once, nothing more to set up. The phone's token and my own call card go to the server.
   await p.waitForFunction(() => localStorage.getItem("talk.notify.token") !== null, null, { timeout: 8000 });
-  if (sent.length !== 1 || sent[0].apns !== TOKEN) fail("iPhone app: once allowed, the phone should follow its call card straight away: " + JSON.stringify(sent).slice(0, 200));
-  const rooms = Object.values(sent[0].rooms ?? {});
+  if (sent.length < 1 || sent.at(-1).apns !== TOKEN) fail("iPhone app: once allowed, the phone should follow its call card straight away: " + JSON.stringify(sent).slice(0, 200));
+  const rooms = Object.values(sent.at(-1).rooms ?? {});
   if (!rooms.some((r) => r.own)) fail("iPhone app: the person's own call card should be followed");
   if ((await p.evaluate(() => localStorage.getItem("talk.notify"))) === "off") fail("iPhone app: the setting stays on");
-  console.log("  asked once, allowed, following", rooms.length, "call card(s)");
+  console.log("  asked once, from the tap, allowed, following", rooms.length, "call card(s)");
   await p.context().close();
 
   step("iPhone app: whoever said no is not asked again by itself, on later opens");
@@ -288,11 +300,12 @@ try {
     try { delete window.Notification; delete window.PushManager; } catch {}
   } });
   sent = p.sent;
+  await card(p).getByRole("button", { name: "Turn on" }).click();
   await p.waitForFunction(() => window.__app.registers === 1, null, { timeout: 8000 });
   for (let i = 0; i < 2; i++) {
     await p.reload();
     await home(p);
-    await p.waitForTimeout(2000);
+    await absent(p, "iPhone app: after an answer the card must not come back");
   }
   if ((await registers(p)) !== 1) fail(`iPhone app: the phone's question should have been shown once, was shown ${await registers(p)} times`);
   if (sent.length) fail("iPhone app: not allowed, so nothing should be sent to the server");

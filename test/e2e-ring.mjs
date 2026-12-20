@@ -54,7 +54,7 @@ try {
   await max.goto(BASE);
 
   const call = async () => {
-    await max.getByRole("button", { name: "Call Ezgi" }).click();
+    await max.getByRole("button", { name: "Video call Ezgi" }).click();
     await max.waitForURL(new RegExp(`/r/${pair}$`));
     // Ringing from the tap, the calling screen with Ezgi's name (lib/joinNow.ts, components/Calling.tsx).
     await max.getByText(/Calling…|Ringing…/).waitFor({ timeout: 10000 });

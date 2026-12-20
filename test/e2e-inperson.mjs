@@ -130,26 +130,26 @@ try {
 
   step("Their language button: the list opens on their half, in their language; pick Türkçe");
   await page.locator(".ip-half.them .ip-lang").click();
-  await page.locator(".ip-half.them .ip-langs").waitFor();
-  const head = await page.locator(".ip-half.them .ip-langs-head b").textContent();
+  await page.locator(".ip-half.them .lang-sheet").waitFor();
+  const head = await page.locator(".ip-half.them .lang-sheet-head b").textContent();
   if (head !== "Tu idioma") throw new Error("their list should be titled in Spanish, got " + head);
-  await page.locator(".ip-half.them .ip-lang-item", { hasText: "Türkçe" }).first().click();
+  await page.locator(".ip-half.them .lang-item", { hasText: "Türkçe" }).first().click();
   await page.waitForFunction(() => /Türkçe/.test(document.querySelector(".ip-half.them .ip-lang")?.textContent ?? ""));
   await page.waitForFunction(() => /Senin için|Söylediğin|Kendi dilinde/.test(document.querySelector(".ip-half.them")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
 
   step("Flip, then change their language again: still works, no errors");
   await page.getByRole("button", { name: "Flip" }).click();
   await page.locator(".ip-half.them .ip-lang").click();
-  await page.locator(".ip-half.them .ip-lang-item", { hasText: "Español" }).first().click();
+  await page.locator(".ip-half.them .lang-item", { hasText: "Español" }).first().click();
   await page.waitForFunction(() => /Español/.test(document.querySelector(".ip-half.them .ip-lang")?.textContent ?? ""));
   await page.getByRole("button", { name: "Flip" }).click();
 
   step("My language button: change mine (Français), then back to English");
   await page.locator(".ip-half.me .ip-lang").click();
-  await page.locator(".ip-half.me .ip-lang-item", { hasText: "Français" }).first().click();
+  await page.locator(".ip-half.me .lang-item", { hasText: "Français" }).first().click();
   await page.waitForFunction(() => /Français/.test(document.querySelector(".ip-half.me .ip-lang")?.textContent ?? ""));
   await page.locator(".ip-half.me .ip-lang").click();
-  await page.locator(".ip-half.me .ip-lang-item", { hasText: "English" }).first().click();
+  await page.locator(".ip-half.me .lang-item", { hasText: "English" }).first().click();
   await page.waitForTimeout(3000);
   await page.screenshot({ path: out("inperson-3-after-changes.png") });
   if (errors.length) throw new Error("page errors: " + errors.join("; "));
@@ -338,7 +338,7 @@ try {
   step("Ending with something said: a last chance to save it, and the choice to keep conversations on this phone");
   await page.getByRole("dialog", { name: "Conversation ended" }).waitFor({ timeout: 5000 });
   // For now keeping is on unless turned off (it becomes a paid extra later), so it is already kept.
-  await page.getByRole("button", { name: "Save conversation" }).waitFor();
+  await page.getByRole("button", { name: "Save as a file" }).waitFor();
   await page.getByText("Kept on this phone").waitFor({ timeout: 3000 });
   if (!(await page.locator(".ip-end-card input[type=checkbox]").isChecked())) throw new Error("keeping should be on by default for now");
   await page.getByRole("button", { name: "Done" }).click();
@@ -440,7 +440,7 @@ try {
     await ap.getByRole("button", { name: "End" }).click();
     const card = ap.getByRole("dialog", { name: "Conversation ended" });
     await card.waitFor({ timeout: 5000 });
-    const again = card.getByRole("button", { name: "Talk again" }), save = card.getByRole("button", { name: "Save conversation" });
+    const again = card.getByRole("button", { name: "Talk again" }), save = card.getByRole("button", { name: "Save as a file" });
     const [ab, sb] = [await again.boundingBox(), await save.boundingBox()];
     if (Math.abs(ab.y - sb.y) > 2 || Math.abs(ab.width - sb.width) > 2 || ab.x >= sb.x) throw new Error("Talk again and Save should sit side by side, the same size: " + JSON.stringify([ab, sb]));
     if (!/Español/.test(await card.locator(".ip-again-lang").textContent())) throw new Error("the small language button should show the language just used");
@@ -454,9 +454,9 @@ try {
     await ap.getByRole("button", { name: "End" }).click();
     await card.waitFor({ timeout: 5000 });
     await card.locator(".ip-again-lang").click();
-    await ap.locator(".ip-pick-over .ip-langs").waitFor();
+    await ap.locator(".ip-pick-over .lang-sheet").waitFor();
     await ap.screenshot({ path: out("inperson-again-2-languages.png") });
-    await ap.locator(".ip-pick-over .ip-lang-item", { hasText: "Türkçe" }).first().click();
+    await ap.locator(".ip-pick-over .lang-item", { hasText: "Türkçe" }).first().click();
     if (!/Türkçe/.test(await card.locator(".ip-again-lang").textContent())) throw new Error("the small button should show the language picked");
     await card.getByRole("button", { name: "Talk again" }).click();
     await card.waitFor({ state: "detached", timeout: 10000 });
@@ -490,33 +490,33 @@ try {
     await lp.getByRole("button", { name: "End" }).click();
     const card = lp.getByRole("dialog", { name: "Conversation ended" });
     await card.waitFor({ timeout: 5000 });
-    for (const [name, loc] of [["the card", lp.locator(".ip-end-card")], ["Talk again", card.getByRole("button", { name: "Talk again" })], ["Save", card.getByRole("button", { name: "Save conversation" })], ["the language button", card.locator(".ip-again-lang")], ["Done", card.getByRole("button", { name: "Done" })]]) await inView(loc, name, 844, 390);
+    for (const [name, loc] of [["the card", lp.locator(".ip-end-card")], ["Talk again", card.getByRole("button", { name: "Talk again" })], ["Save", card.getByRole("button", { name: "Save as a file" })], ["the language button", card.locator(".ip-again-lang")], ["Done", card.getByRole("button", { name: "Done" })]]) await inView(loc, name, 844, 390);
     await lp.screenshot({ path: out("inperson-again-3-side-card.png") });
     const before = await card.locator(".ip-again-lang").textContent();
     // Open the list: ×, the languages and "Let them talk first" on screen, three columns.
     await card.locator(".ip-again-lang").click();
-    const list = lp.locator(".ip-pick-over .ip-langs");
+    const list = lp.locator(".ip-pick-over .lang-sheet");
     await list.waitFor();
     await inView(list, "the language list", 844, 390);
-    await inView(lp.locator(".ip-pick-over .ip-langs-x"), "the × of the language list", 844, 390);
+    await inView(lp.locator(".ip-pick-over .lang-x"), "the × of the language list", 844, 390);
     // The list is alphabetical now (after up to three recently used): its first language is in view.
-    await inView(lp.locator(".ip-pick-over .ip-lang-item:not(.ip-lang-detect)").first(), "the first language", 844, 390);
-    const names = await lp.locator(".ip-pick-over .ip-langs-label").last().evaluate((label) => {
+    await inView(lp.locator(".ip-pick-over .lang-item:not(.lang-detect)").first(), "the first language", 844, 390);
+    const names = await lp.locator(".ip-pick-over .lang-label").last().evaluate((label) => {
       const out = [];
       for (let el = label.nextElementSibling; el; el = el.nextElementSibling) out.push(el.querySelector("b")?.textContent ?? "");
       return out;
     });
     const sorted = [...names].sort((x, y) => x.localeCompare(y));
     if (names.length < 50 || names.join("|") !== sorted.join("|")) throw new Error("every language should be listed in alphabetical order: " + names.slice(0, 8).join(", "));
-    const recentShown = await lp.locator(".ip-pick-over .ip-langs-label").count() === 2 ? await lp.locator(".ip-pick-over .ip-langs-label").first().evaluate((label) => { let n = 0; for (let el = label.nextElementSibling; el && !el.classList.contains("ip-langs-label"); el = el.nextElementSibling) n++; return n; }) : 0;
+    const recentShown = await lp.locator(".ip-pick-over .lang-label").count() === 2 ? await lp.locator(".ip-pick-over .lang-label").first().evaluate((label) => { let n = 0; for (let el = label.nextElementSibling; el && !el.classList.contains("lang-label"); el = el.nextElementSibling) n++; return n; }) : 0;
     if (recentShown > 3) throw new Error("at most three recently used languages, got " + recentShown);
     console.log("  languages:", names.length, "in alphabetical order | recently used:", recentShown);
-    await lp.locator(".ip-pick-over .ip-lang-detect").waitFor();
-    const cols = await lp.evaluate(() => new Set([...document.querySelectorAll(".ip-pick-over .ip-lang-item:not(.ip-lang-detect)")].slice(0, 9).map((e) => Math.round(e.getBoundingClientRect().left))).size);
+    await lp.locator(".ip-pick-over .lang-detect").waitFor();
+    const cols = await lp.evaluate(() => new Set([...document.querySelectorAll(".ip-pick-over .lang-item:not(.lang-detect)")].slice(0, 9).map((e) => Math.round(e.getBoundingClientRect().left))).size);
     if (cols !== 3) throw new Error("on its side the languages should be in three columns, got " + cols);
     await lp.screenshot({ path: out("inperson-again-4-side-languages.png") });
     // Three ways out without choosing: ×, a tap outside, Escape. Nothing changes.
-    await lp.locator(".ip-pick-over .ip-langs-x").click();
+    await lp.locator(".ip-pick-over .lang-x").click();
     await list.waitFor({ state: "detached" });
     await card.locator(".ip-again-lang").click();
     await list.waitFor();
@@ -529,9 +529,9 @@ try {
     if ((await card.locator(".ip-again-lang").textContent()) !== before) throw new Error("closing the list should change nothing");
     // A wrong pick can be put right: pick one, then another.
     await card.locator(".ip-again-lang").click();
-    await lp.locator(".ip-pick-over .ip-lang-item", { hasText: "Français" }).first().click();
+    await lp.locator(".ip-pick-over .lang-item", { hasText: "Français" }).first().click();
     await card.locator(".ip-again-lang").click();
-    await lp.locator(".ip-pick-over .ip-lang-item", { hasText: "Türkçe" }).first().click();
+    await lp.locator(".ip-pick-over .lang-item", { hasText: "Türkçe" }).first().click();
     await card.getByRole("button", { name: "Talk again" }).click();
     await card.waitFor({ state: "detached", timeout: 10000 });
     let k = await layout(lp);
@@ -555,10 +555,10 @@ try {
     await card.waitFor({ timeout: 5000 });
     for (const [name, loc] of [["the card", lp.locator(".ip-end-card")], ["Talk again", card.getByRole("button", { name: "Talk again" })], ["Done", card.getByRole("button", { name: "Done" })]]) await inView(loc, name + " (turned)", 390, 844);
     await card.locator(".ip-again-lang").click();
-    await inView(lp.locator(".ip-pick-over .ip-langs"), "the language list (turned)", 390, 844);
-    await inView(lp.locator(".ip-pick-over .ip-langs-x"), "the × (turned)", 390, 844);
+    await inView(lp.locator(".ip-pick-over .lang-sheet"), "the language list (turned)", 390, 844);
+    await inView(lp.locator(".ip-pick-over .lang-x"), "the × (turned)", 390, 844);
     await lp.screenshot({ path: out("inperson-again-5-locked-languages.png") });
-    await lp.locator(".ip-pick-over .ip-langs-x").click();
+    await lp.locator(".ip-pick-over .lang-x").click();
     await card.getByRole("button", { name: "Talk again" }).click();
     await card.waitFor({ state: "detached", timeout: 10000 });
     k = await layout(lp);
@@ -614,9 +614,9 @@ try {
   // No End, no goodbye: the page is simply gone.
   await crash.goto("about:blank");
   await crash.goto(BASE);
-  await crash.getByText("Your last conversation was not saved").waitFor({ timeout: 15000 });
+  await crash.getByText("Your conversation wasn't saved").waitFor({ timeout: 15000 });
   await crash.screenshot({ path: out("inperson-5-unsaved-banner.png") });
-  await crash.getByRole("button", { name: "Keep it" }).click();
+  await crash.getByRole("button", { name: "Keep", exact: true }).click();
   await crash.getByText("Kept on this phone").waitFor({ timeout: 3000 });
   await crash.goto(BASE + "/profile");
   await crash.locator('[data-open="saved"]').click();
@@ -635,7 +635,7 @@ try {
   await declined.getByRole("button", { name: "Done" }).click();
   await declined.waitForURL((u) => new URL(u).pathname === "/", { timeout: 5000 });
   await declined.waitForTimeout(800);
-  if (await declined.getByText("Your last conversation was not saved").count()) throw new Error("no banner after a deliberate Done");
+  if (await declined.locator(".unsaved").count()) throw new Error("no banner after a deliberate Done");
   await declined.goto(BASE + "/profile");
   await declined.locator('[data-open="saved"]').click();
   await declined.locator(".talk-row.draft").first().waitFor({ timeout: 5000 });
@@ -673,7 +673,7 @@ try {
   await talkABit(none);
   await none.getByRole("button", { name: "End" }).click();
   await none.getByText("This phone could not store the conversation").waitFor({ timeout: 5000 });
-  await none.getByRole("button", { name: "Save conversation" }).waitFor();
+  await none.getByRole("button", { name: "Save as a file" }).waitFor();
   await none.context().close();
 
   // ---------------------------------------------------------------- away and back

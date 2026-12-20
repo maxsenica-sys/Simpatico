@@ -127,20 +127,23 @@ try {
   }
   await host.setViewportSize({ width: 390, height: 844 });
 
-  step("The owner's phone makes a code (a month, one person) and another phone opens the link");
+  step("The owner's phone makes a code (a month of Max, one person) and another phone opens the link");
   await host.getByText("Give someone free minutes").waitFor();
-  await host.getByRole("radio", { name: "Unlimited for a month" }).click();
+  if ((await host.getByRole("radio", { name: "Max (30 hours a month)" }).getAttribute("aria-checked")) !== "true") throw new Error("Max is the default kind of code");
+  for (const k of ["Unlimited", "60 extra minutes"]) await host.getByRole("radio", { name: k, exact: true }).waitFor();
+  await host.getByRole("radio", { name: "A month of Max" }).click();
   await host.getByRole("button", { name: "Make a code" }).click();
   const code = (await host.locator(".give-made code").textContent()).trim();
   console.log("  made", code);
   const friend = await (await ctx()).newPage();
   await friend.goto(BASE + "/?code=" + code);
-  await friend.getByText("Code added: unlimited for a month.").waitFor({ timeout: 8000 });
+  await friend.getByText("Code added: a month of Max.").waitFor({ timeout: 8000 });
   if (/code=/.test(friend.url())) throw new Error("the code should be taken out of the address");
   await friend.goto(BASE + "/profile");
-  await friend.locator(".me-head .free-chip").getByText("Unlimited").waitFor({ timeout: 8000 });
+  await friend.locator(".me-head .free-chip").getByText("Max", { exact: true }).waitFor({ timeout: 8000 });
   await friend.locator(".me-head .free-chip").click();
-  await friend.getByRole("dialog", { name: "Free minutes" }).getByText(/Unlimited until/).waitFor({ timeout: 8000 });
+  await friend.getByRole("dialog", { name: "Free minutes" }).getByText(/Max from a code, until/).waitFor({ timeout: 8000 });
+  await friend.getByRole("dialog", { name: "Free minutes" }).getByText(/30 hours/).waitFor({ timeout: 8000 });
   if (await friend.getByText("Give someone free minutes").count()) throw new Error("only the owner's phone gives codes away");
   if (await friend.getByText("iPhone notifications key").count()) throw new Error("only the owner's phone sees the notifications key");
   const late = await (await ctx()).newPage();

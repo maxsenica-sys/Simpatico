@@ -1,5 +1,6 @@
 "use client";
 import { OLD_HOSTS, SITE_HOST } from "@/shared/site";
+import { isNativeApp } from "./env";
 
 /**
  * Bridges to the Simpatico app shells (Capacitor, see mobile/). The shell injects
@@ -31,6 +32,8 @@ export type NativeNotify = {
   register(): Promise<{ granted: boolean; token: string | null }>;
   /** Where things stand, without asking. */
   status(): Promise<{ permission: "granted" | "denied" | "default"; token: string | null }>;
+  /** Opens Simpatico's page in the phone's Settings. Missing in app versions from before it. */
+  openSettings?(): Promise<unknown>;
   /** The words on a ringing call's three answers (and on "Are you free?"'s), in this phone's language. */
   setLabels(o: { accept: string; soon: string; busy: string; askYes?: string; askLater?: string; askNo?: string }): Promise<unknown>;
   /** A notification from the app itself, now (only seen while the app isn't in front). */
@@ -106,6 +109,18 @@ export async function shareText(text: string, title?: string): Promise<boolean> 
   if (!native) return false;
   await native.share({ text, title }).catch(() => {});
   return true;
+}
+
+/**
+ * iPhone app only: this app's page in the phone's Settings (where the microphone and camera are
+ * allowed). The app's web view hands any address that isn't the app's own to the phone, and
+ * "app-settings:" is the phone's address for that page (UIApplication.openSettingsURLString).
+ */
+export function canOpenAppSettings(): boolean {
+  return isNativeApp() && /iPad|iPhone|iPod/.test(navigator.userAgent) && !!plugins();
+}
+export function openAppSettings(): void {
+  if (canOpenAppSettings()) location.href = "app-settings:";
 }
 
 /** iPhone app only: opens iOS's microphone mode picker (Voice Isolation keeps just your voice). */

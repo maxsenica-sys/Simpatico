@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { useT } from "@/lib/i18n";
 import { RECOVERY_DAYS, keepsTalks, setKeepTalks } from "@/lib/saved";
+import { keepLocked } from "@/lib/usage";
+import { KeepLocked } from "./KeepLocked";
 
 /**
  * Before a call or an In person conversation starts: one small green line saying it will be
@@ -12,8 +14,23 @@ import { RECOVERY_DAYS, keepsTalks, setKeepTalks } from "@/lib/saved";
 export function KeepSign() {
   const t = useT();
   const [on, setOn] = useState<boolean | null>(null);
-  useEffect(() => setOn(keepsTalks()), []);
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    setOn(keepsTalks());
+    setLocked(keepLocked());
+  }, []);
   if (on === null) return null;
+  // Paid plans on, and no plan: only the recovery copy, and the way to keeping.
+  if (locked)
+    return (
+      <div className="keep-sign locked">
+        <span className="keep-line">
+          <i aria-hidden="true" />
+          {t("keepSignOff", { n: String(RECOVERY_DAYS) })}
+        </span>
+        <KeepLocked compact />
+      </div>
+    );
   return (
     <div className={`keep-sign ${on ? "on" : ""}`}>
       <span className="keep-line">

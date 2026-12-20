@@ -1,6 +1,6 @@
-// End-to-end: report and block. Max and Ezgi have a call; Max blocks Ezgi from her name on the
-// call screen. The call ends, she leaves his Recent, and when she taps him later she's told he
-// isn't available. Max unblocks her on the Me page and she can reach him again.
+// End-to-end: report and block. Max and Ezgi have a call; Max blocks Ezgi from More on the call
+// screen (asked first: Cancel keeps the call). The call ends, she leaves his Recent, and when she
+// taps him later she's told he isn't available. Max unblocks her on the Me page and she can reach him again.
 // Usage: BASE=http://localhost:3000 node test/e2e-block.mjs (server wired to test/mock-soniox.ts)
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -33,15 +33,33 @@ try {
   await max.waitForTimeout(2500);
   const pair = await max.evaluate(() => JSON.parse(localStorage.getItem("talk.recent.v1"))[0].pair);
 
-  step("Max taps Ezgi's name on the call screen > Block Ezgi: the call ends");
-  await max.getByRole("button", { name: "Report or block Ezgi" }).first().click();
+  step("A tap on Ezgi's name or picture never opens report or block");
+  const show = () => max.evaluate(() => document.querySelector(".call")?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })));
+  if (await max.getByRole("button", { name: "Report or block Ezgi" }).count()) throw new Error("report or block should only be in More");
+  await max.locator(".stage-label").click({ force: true }).catch(() => {});
+  await max.waitForTimeout(300);
+  if (await max.getByRole("dialog", { name: "Report or block Ezgi" }).count()) throw new Error("a tap on the name opened report or block");
+
+  step("More > Report or block Ezgi > Block Ezgi asks first; Cancel keeps the call");
+  await show();
+  await max.getByRole("button", { name: "More options" }).click();
+  await max.getByRole("menuitem", { name: "Report or block Ezgi" }).click();
   await max.getByRole("button", { name: "Block Ezgi", exact: true }).click();
+  await max.getByText("Block Ezgi? This ends the call.").waitFor();
+  await max.getByRole("button", { name: "Cancel", exact: true }).click();
+  await max.waitForTimeout(500);
+  if (!(await max.locator("video.remote").count())) throw new Error("Cancel should keep the call going");
+  if (await max.getByText("Ezgi is blocked.").count()) throw new Error("Cancel should not block");
+
+  step("Block Ezgi, then Block: the call ends");
+  await max.getByRole("button", { name: "Block Ezgi", exact: true }).click();
+  await max.getByRole("button", { name: "Block", exact: true }).click();
   await max.getByText("Ezgi is blocked.").waitFor();
   await max.getByText("Call ended").waitFor({ timeout: 8000 });
 
   step("Ezgi is gone from Max's Recent and listed under Blocked people");
   await max.goto(BASE);
-  if (await max.getByRole("button", { name: "Call Ezgi" }).count()) throw new Error("still in Recent");
+  if (await max.getByRole("button", { name: "Video call Ezgi" }).count()) throw new Error("still in Recent");
   await max.goto(BASE + "/profile");
   await max.locator('[data-open="blocked"]').click();
   await max.getByRole("heading", { name: "Blocked people" }).waitFor();
@@ -49,7 +67,7 @@ try {
 
   step("Ezgi taps Max later: told he isn't available");
   await ezgi.goto(BASE);
-  await ezgi.getByRole("button", { name: "Call Max" }).click();
+  await ezgi.getByRole("button", { name: "Video call Max" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pair}$`));
   // Straight from the tap (lib/joinNow.ts): no Join screen first.
   await ezgi.getByText("This person isn't available right now.").waitFor({ timeout: 10000 });

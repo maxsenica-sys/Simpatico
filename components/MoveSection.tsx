@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/lib/i18n";
-import { applyMove, collect, exportAll, parseMove, type MoveBox } from "@/lib/move";
+import { applyMove, collect, exportAll, hasLocalData, parseMove, type MoveBox } from "@/lib/move";
 import { canShareLink } from "@/lib/native";
 
 /**
- * Me page: move everything to a new Home Screen icon (same phone) or another phone.
- * Old one: "Copy everything". New one: "Paste my data", and everything is in.
+ * Me page: move everything to another phone (or a new Home Screen icon on the same phone).
+ * Old one: "Copy everything". New one: "Paste my data", and everything is in; if this one already
+ * has someone's data, it asks first, as that is replaced.
  */
 /** `arriving`: opened from the home screen's "Bring your data" on a new phone, so pasting comes first. */
 export function MoveSection({ arriving = false }: { arriving?: boolean }) {
@@ -15,6 +16,8 @@ export function MoveSection({ arriving = false }: { arriving?: boolean }) {
   const [bad, setBad] = useState(false);
   const [manual, setManual] = useState(false);
   const [text, setText] = useState("");
+  /** Pasted data waiting for "Replace" because this phone already has data of its own. */
+  const [pending, setPending] = useState<MoveBox | null>(null);
   const ref = useRef<HTMLElement>(null);
   // Gathered ahead (saved conversations are read from storage, which takes a moment), so Copy
   // can write to the clipboard straight from the tap, as Safari requires.
@@ -43,13 +46,18 @@ export function MoveSection({ arriving = false }: { arriving?: boolean }) {
       await navigator.share({ text: exportAll(box ?? undefined) });
     } catch {}
   };
-  // Straight in: no preview step. Then home, where their name, photo and Recent are waiting.
+  // Straight in, unless that would replace data already here: then one question first. Then home,
+  // where their name, photo and Recent are waiting.
+  const bringIn = async (d: MoveBox) => {
+    await applyMove(d);
+    location.assign("/");
+  };
   const check = async (raw: string) => {
     const d = await parseMove(raw);
     setBad(!d);
     if (!d) return;
-    await applyMove(d);
-    location.assign("/");
+    if (hasLocalData() && Object.keys(d.data).length) return setPending(d);
+    await bringIn(d);
   };
   const paste = async () => {
     try {
@@ -93,7 +101,26 @@ export function MoveSection({ arriving = false }: { arriving?: boolean }) {
           </button>
         </div>
       )}
-      {bad && <p className="small move-bad">{t("moveBad")}</p>}
+      {bad && (
+        <p className="small move-bad" role="alert">
+          {t("moveBad")}
+        </p>
+      )}
+      {pending && (
+        <div className="clear-box" role="alertdialog" aria-labelledby="move-ask">
+          <p className="small" id="move-ask">
+            {t("movePasteAsk")}
+          </p>
+          <div className="clear-actions">
+            <button className="btn small primary" onClick={() => void bringIn(pending)}>
+              {t("moveInReplace")}
+            </button>
+            <button className="btn small" autoFocus onClick={() => setPending(null)}>
+              {t("cancel")}
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
   // On the new phone, only pasting is shown; copying is for the old phone.

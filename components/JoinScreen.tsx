@@ -1,10 +1,10 @@
 "use client";
 import { KeepSign } from "./KeepSign";
-import Link from "next/link";
 import { Avatar } from "./Avatar";
+import { BackButton } from "./BackButton";
 import { MediaCheck } from "./MediaCheck";
 import { loadPhoto } from "@/lib/photo";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "@/lib/i18n";
 import type { Gender } from "@/shared/protocol";
 import { LanguageLine } from "./LanguageLine";
@@ -36,6 +36,7 @@ export function JoinScreen({
   refused,
   waiting,
   group,
+  host,
   onJoin,
 }: {
   stream: MediaStream | null;
@@ -45,6 +46,8 @@ export function JoinScreen({
   waiting?: { steps: string; onRetry: () => void; onMicOnly: () => void } | null;
   /** Set for group calls (shows the size limit). */
   group: { max: number } | null;
+  /** Who is waiting in there ("Max is waiting for you"), above the picture. */
+  host?: ReactNode;
   onJoin: (choice: JoinChoice) => void;
 }) {
   const t = useT();
@@ -53,6 +56,8 @@ export function JoinScreen({
   const [photo, setPhoto] = useState<string | null>(null);
   useEffect(() => setPhoto(loadPhoto()), []);
   const [inRoom, setInRoom] = useState(false);
+  // One button to join; audio only, gender and (in a group) "same room" wait behind "More options".
+  const [more, setMore] = useState(false);
   const [missing, setMissing] = useState(false);
   // Languages like Russian, Arabic or Portuguese need it even for "I" and "you". Optional:
   // "x" (prefer not to say, the default) and translations use neutral wording.
@@ -117,14 +122,13 @@ export function JoinScreen({
   return (
     <main className="screen join">
       <header className="join-head">
-        <Link href="/" replace className="round-btn join-back" aria-label={t("backHome")}>
-          <BackIcon />
-        </Link>
+        <BackButton href="/" label={t("backHome")} className="join-back" />
         <Logo small />
         {group && (
           <span className="muted small group-tag">{t("groupCall")}</span>
         )}
       </header>
+      {host}
       <div className="preview">
         {hasVideo ? (
           isNativeStream(stream) ? <NativeVideo stream={stream} className="preview-video" /> : <video ref={video} className="mirror" autoPlay playsInline muted />
@@ -164,8 +168,7 @@ export function JoinScreen({
       </div>
       <section className="join-panel">
         <LanguageLine />
-        {/* Name and gender, side by side: a name is needed before joining; gender is optional, for
-            languages that change words for "I" and "you" (Russian, Arabic, Portuguese, Hindi…). */}
+        {/* A name is needed before joining (captions and the transcript say who is talking). */}
         {!editing && (
           <div className="joining-as">
             <Avatar photo={photo} fallback={initials(name)} />
@@ -180,36 +183,25 @@ export function JoinScreen({
           </div>
         )}
         {editing && (
-          <div className="who-row">
-            <label className={`field name-field ${missing ? "invalid" : ""}`}>
-              <span>{t("yourName")}</span>
-              <input
-                ref={nameRef}
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (e.target.value.trim()) setMissing(false);
-                }}
-                onKeyDown={(e) => e.key === "Enter" && join(!hasVideo)}
-                maxLength={40}
-                autoComplete="given-name"
-                enterKeyHint="go"
-                required
-                aria-invalid={missing}
-                aria-describedby={missing ? "name-error" : undefined}
-              />
-            </label>
-            <label className="field gender-field">
-              <span>{t("genderOptional")}</span>
-              <select className="gender-select" value={gender} onChange={(e) => pickGender(e.target.value as GenderChoice)}>
-                <option value="x">{t("genderNone")}</option>
-                <option value="f">{t("genderFemale")}</option>
-                <option value="m">{t("genderMale")}</option>
-              </select>
-            </label>
-          </div>
+          <label className={`field name-field ${missing ? "invalid" : ""}`}>
+            <span>{t("yourName")}</span>
+            <input
+              ref={nameRef}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (e.target.value.trim()) setMissing(false);
+              }}
+              onKeyDown={(e) => e.key === "Enter" && join(!hasVideo)}
+              maxLength={40}
+              autoComplete="given-name"
+              enterKeyHint="go"
+              required
+              aria-invalid={missing}
+              aria-describedby={missing ? "name-error" : undefined}
+            />
+          </label>
         )}
-        {editing && !missing && <p className="gender-why">{t("genderWhy")}</p>}
         {missing && (
           <span id="name-error" className="field-error" role="alert">
             {t("nameRequired")}
@@ -219,44 +211,49 @@ export function JoinScreen({
           <button className="btn big secondary" onClick={() => join(false)}>
             {t("joinAnyway")}
           </button>
-        ) : hasVideo ? (
-          <>
-            <button
-              className="btn primary big"
-              disabled={!stream}
-              onClick={() => join(false)}
-            >
-              {t("joinVideo")}
-            </button>
-            <button
-              className="link join-audio"
-              disabled={!stream}
-              onClick={() => join(true)}
-            >
-              {t("joinAudio")}
-            </button>
-          </>
         ) : (
-          <button
-            className="btn primary big"
-            disabled={!stream}
-            onClick={() => join(true)}
-          >
-            {t("join")}
+          <button className="btn primary big" disabled={!stream} onClick={() => join(!hasVideo)}>
+            {hasVideo ? t("joinVideo") : t("join")}
           </button>
         )}
-        {/* Sitting together, each on your own phone (one-to-one or group): no echo between them. */}
-        <label className="check join-same">
-          <input
-            type="checkbox"
-            checked={inRoom}
-            onChange={(e) => setInRoom(e.target.checked)}
-          />
-          <span>
-            {t("inRoomLabel")}
-            {inRoom && <small className="muted">{t("inRoomHint")}</small>}
-          </span>
-        </label>
+        <button type="button" className="link join-more" aria-expanded={more} aria-controls="join-more" onClick={() => setMore((m) => !m)}>
+          {t("moreOptions")}
+        </button>
+        {more && (
+          <div className="join-more-body" id="join-more">
+            {hasVideo && !refused && (
+              <button className="btn secondary join-audio" disabled={!stream} onClick={() => join(true)}>
+                {t("joinAudio")}
+              </button>
+            )}
+            {/* Optional, for languages that change words for "I" and "you" (Russian, Arabic,
+                Portuguese, Hindi…): prefer not to say unless chosen. */}
+            <label className="field gender-field">
+              <span>{t("genderOptional")}</span>
+              <select className="gender-select" value={gender} onChange={(e) => pickGender(e.target.value as GenderChoice)}>
+                <option value="x">{t("genderNone")}</option>
+                <option value="f">{t("genderFemale")}</option>
+                <option value="m">{t("genderMale")}</option>
+              </select>
+            </label>
+            <p className="gender-why">{t("genderWhy")}</p>
+            {/* Sitting together, each on your own phone, in a group call: no echo between them.
+                (A call of two has it in the call's More menu.) */}
+            {group && (
+              <label className="check join-same">
+                <input
+                  type="checkbox"
+                  checked={inRoom}
+                  onChange={(e) => setInRoom(e.target.checked)}
+                />
+                <span>
+                  {t("inRoomLabel")}
+                  {inRoom && <small className="muted">{t("inRoomHint")}</small>}
+                </span>
+              </label>
+            )}
+          </div>
+        )}
         <div className="join-foot">
           <KeepSign />
           {/* The reassurance only: the policy itself is on the Me page, Support and Terms. */}
@@ -264,14 +261,6 @@ export function JoinScreen({
         </div>
       </section>
     </main>
-  );
-}
-
-function BackIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M15 5l-7 7 7 7" />
-    </svg>
   );
 }
 

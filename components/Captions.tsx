@@ -76,6 +76,8 @@ export function Captions({
     if (heights.current.size > 60) heights.current = new Map([...heights.current].slice(-20));
 
     const total = tr.scrollHeight;
+    /** Each run of words as laid out (from the top of the text, before it is moved up). */
+    const runs: { top: number; bottom: number }[] = [];
     {
       // Where each line really starts (lines differ slightly in height), so the window always
       // shows whole lines.
@@ -84,7 +86,10 @@ export function Captions({
       for (const k of kids) {
         const r = document.createRange();
         r.selectNodeContents(k);
-        for (const rect of Array.from(r.getClientRects())) tops.add(Math.round(rect.top - trTop));
+        for (const rect of Array.from(r.getClientRects())) {
+          tops.add(Math.round(rect.top - trTop));
+          runs.push({ top: rect.top - trTop, bottom: rect.bottom - trTop });
+        }
       }
       const starts = [...tops].sort((x, y) => x - y);
       const fits = (o: number) => total - o <= w.clientHeight + 1;
@@ -105,6 +110,15 @@ export function Captions({
       }
     }
     tr.style.transform = `translateY(${-offset.current}px)`;
+    // Whole lines only: a line still waiting its turn below the window (they talk faster than it
+    // moves) is hidden until it is all in view, instead of showing cut in half at the bottom edge.
+    {
+      const end = offset.current + w.clientHeight;
+      let cut = 0;
+      for (const r of runs) if (r.top < end - 0.5 && r.bottom > end + 0.5) cut = Math.max(cut, end - r.top);
+      const clip = cut ? `inset(0 0 ${Math.ceil(cut)}px 0)` : "";
+      if (w.style.clipPath !== clip) w.style.clipPath = clip;
+    }
 
     // Freeze any line that has moved fully above the window: a late refinement can't change it.
     kids.forEach((k) => {
@@ -132,7 +146,7 @@ export function Captions({
           ↑ {t("earlier")}
         </button>
       )}
-      <div className="captions" ref={win} aria-live="polite" lang={lang}>
+      <div className={`captions ${shown.length ? "has-words" : ""}`} ref={win} aria-live="polite" lang={lang}>
         <div className="cap-track" ref={track}>
           {shown.map((c, i) => {
             const fading = c.doneAt !== null && now - c.doneAt > (i === shown.length - 1 ? LAST_LINGER_MS : LINGER_MS);

@@ -184,7 +184,7 @@ export function Room({ code }: { code: string }) {
   }, [blocked]);
 
   /** Join this room with what the camera and microphone gave (the Join screen's button, or at once). */
-  const join = ({ audioOnly, name, inRoom, gender, resume }: JoinChoice & { resume?: boolean }) => {
+  const join = ({ audioOnly, name, inRoom, gender, resume, muted }: JoinChoice & { resume?: boolean; muted?: boolean }) => {
     const me = loadProfile();
     if (!isMedia(media)) return;
     const spoken = withDetect(lang);
@@ -204,6 +204,7 @@ export function Room({ code }: { code: string }) {
     if (c instanceof NativeCallController) watched(c);
     callRef.current = c;
     c.start();
+    if (muted) c.setMuted(true);
     setCall(c);
   };
 
@@ -216,7 +217,7 @@ export function Room({ code }: { code: string }) {
     setAtOnce(null);
     if (!name || !media.getAudioTracks().length) return;
     const g = stored("talk.gender");
-    join({ audioOnly: !!atOnce.audioOnly, name, inRoom: !!atOnce.inRoom, gender: g === "m" || g === "f" ? (g as Gender) : undefined, resume: atOnce.how === "resume" });
+    join({ audioOnly: !!atOnce.audioOnly, name, inRoom: !!atOnce.inRoom, gender: g === "m" || g === "f" ? (g as Gender) : undefined, resume: atOnce.how === "resume", muted: atOnce.muted });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [atOnce, media, call, native]);
 
@@ -344,8 +345,9 @@ export function Room({ code }: { code: string }) {
 
   if (call) return <CallScreen key={callKey} call={call} shareUrl={url} onRejoin={callAgain} />;
 
-  // Joining at once: who is being called (or answered) while the camera starts, not a Join screen.
-  if (atOnce && !slow && media === null) return <CallPrep room={code} how={atOnce.how} />;
+  // Joining at once: who is being called (or answered) while the camera starts, not a Join screen
+  // (also the moment between the camera starting and the call, so the Join screen doesn't flash).
+  if (atOnce && !slow) return <CallPrep room={code} how={atOnce.how} />;
 
   return (
     <JoinScreen

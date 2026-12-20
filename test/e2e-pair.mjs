@@ -60,13 +60,14 @@ try {
   await max.getByRole("button", { name: "Call Ezgi" }).click();
   await max.waitForURL(new RegExp(`/r/${pairMax.pair}$`));
   if (await max.getByText(/send this link|copy link/i).count()) throw new Error("an invite was shown");
-  await max.getByRole("button", { name: /join with video/i }).click();
+  // Ringing from the tap: no Join screen in between (lib/joinNow.ts).
+  await max.getByText(/Calling…|Ringing…/).waitFor({ timeout: 10000 });
+  if (await max.getByRole("button", { name: /join with video/i }).count()) throw new Error("a Join screen after Call");
 
   step("Ezgi's phone shows Max calling; one tap and they're connected");
   await ezgi.getByRole("alertdialog", { name: "Max is calling" }).waitFor({ timeout: 20000 });
   await ezgi.getByRole("button", { name: "Accept" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pairMax.pair}$`));
-  await ezgi.getByRole("button", { name: /join with video/i }).click();
   await connected(max);
   await connected(ezgi);
   console.log("  connected in their own room");

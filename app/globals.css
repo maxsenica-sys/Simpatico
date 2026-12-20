@@ -2262,7 +2262,7 @@ button, input, select, textarea { font-family: inherit; }
 .person-name .mic-off-badge { width: 15px; height: 15px; margin-inline-end: 3px; vertical-align: -3px; }
 .person-name .mic-off-badge svg { width: 10px; height: 10px; }
 .peer-muted-line {
-  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + var(--cap-bottom) + 4px); z-index: 4; margin: 0;
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + var(--cap-bottom) + var(--cap-size) * var(--cap-lh) * var(--cap-lines) + 6px); z-index: 4; margin: 0;
   display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); padding: 6px 14px 6px 8px; border-radius: 999px;
   background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 0.92rem; font-weight: 600; pointer-events: none;
 }
@@ -2277,7 +2277,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 .avatar.missed-av { width: 44px; height: 44px; font-size: 1rem; flex: none; color: #0b0d10; }
 .missed-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.missed-text b { font-size: 0.98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.missed-text b { font-size: 0.98rem; line-height: 1.25; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .missed-text small { color: #ff8a80; font-weight: 600; font-size: 0.82rem; }
 .missed-back { flex: none; }
 .missed-close { flex: none; width: 36px; height: 36px; }

@@ -465,6 +465,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         ? stage.videoOk
           ? null
           : "" // group: their avatar and name until their video is actually arriving
+        : stage.linkDown === "reloading" && !group
+        ? t("peerReconnecting", { name: stage.name }) // their page went away (a reload): on their way back
         : stage.bg && !stage.away && !group
         ? t("isOnVoice", { name: stage.name }) // their picture (or initials), and why there is no video
         : stageAudioOnly
@@ -584,9 +586,10 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       });
     if (ccState !== "ok")
       banners.push({ key: "cc", tone: "warn", text: ccState === "paused" ? t("captionsPaused") : t("captionsUnavailable") });
-    // Their connection to the server is down: the video may carry on, their captions can't.
+    // Their connection to the server is down: the video may carry on, their captions can't. (One
+    // to one, "reconnecting" is said under their picture instead.)
     for (const p of s.participants)
-      if (p.linkDown)
+      if (p.linkDown && (group || p.linkDown === "paused" || p.id !== stage?.id))
         banners.push({ key: `link-${p.id}`, tone: "info", text: p.linkDown === "reloading" ? t("peerReconnecting", { name: p.name }) : t("peerCaptionsPaused", { name: p.name }) });
     if (s.noMic) {
       if (!s.problems.includes("mic-blocked")) banners.push({ key: "nomic", tone: "info", text: t("micOffTap") });
@@ -679,7 +682,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
 
       {placeholder !== null && stage && (
         <div className="no-video">
-          {group || stage.photo || stage.bg ? (
+          {group || stage.photo || stage.bg || stage.linkDown ? (
             <Avatar className={`avatar big ${stage.speaking ? "speaking" : ""}`} photo={stage.photo} fallback={initials(stage.name)} />
           ) : (
             <div className="no-video-icon" aria-hidden="true">

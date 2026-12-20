@@ -1,6 +1,8 @@
 // The other person is told the call ended, within 2 seconds, with the chat open or closed: when
-// they press End, when they close the tab, and (after the reconnect timeout) when their network
-// is lost. In a group, one person leaving doesn't end it for the others.
+// they press End; when they close the tab, at once that they're reconnecting and the end after
+// the reload grace (a closed tab and a reload look the same: server/rooms.ts RELOAD_GRACE_MS);
+// and (after the reconnect timeout) when their network is lost. In a group, one person leaving
+// doesn't end it for the others.
 // Usage: BASE=... node test/e2e-ended.mjs (after test/e2e.mjs has written test/speech.wav).
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
@@ -104,8 +106,10 @@ async function pairCase(label, { chat, how }) {
     frozen = true;
     await host.c.setOffline(true);
   }
+  // A closed tab: "Max is reconnecting…" at once, in case it was a reload, then the end.
+  if (how === "close") await guest.p.getByText("Max yeniden bağlanıyor…").first().waitFor({ state: "attached", timeout: 2000 });
   // Lost network: the guest's side waits out the reconnect timeout first (RECONNECT_MS below).
-  const limit = how === "offline" ? RECONNECT_MS + 2000 : 2000;
+  const limit = how === "offline" ? RECONNECT_MS + 2000 : how === "close" ? RELOAD_GRACE_MS + 2000 : 2000;
   const ms = await seesEnded(guest, limit, label);
   await guest.p.screenshot({ path: out(`ended-${label.replace(/\W+/g, "-")}.png`) });
   await host.c.close().catch(() => {});
@@ -116,6 +120,7 @@ async function pairCase(label, { chat, how }) {
 // A lost network is noticed by the server's pings (every 20 s, so up to 40 s), then the seat waits
 // out the dropped-connection grace (server/rooms.ts, SEAT_GRACE_MS, 90 s).
 const RECONNECT_MS = Number(process.env.RECONNECT_MS ?? 40000 + 90000);
+const RELOAD_GRACE_MS = 15000;
 
 try {
   step("Host presses End, guest has the chat open");

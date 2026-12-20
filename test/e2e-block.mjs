@@ -51,7 +51,7 @@ try {
   await ezgi.goto(BASE);
   await ezgi.getByRole("button", { name: "Call Max" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pair}$`));
-  await ezgi.getByRole("button", { name: /join with video/i }).click();
+  // Straight from the tap (lib/joinNow.ts): no Join screen first.
   await ezgi.getByText("This person isn't available right now.").waitFor({ timeout: 10000 });
 
   step("Max unblocks her: she can reach their room again");
@@ -59,8 +59,9 @@ try {
   await max.waitForTimeout(500);
   await ezgi.goto(BASE + `/r/${pair}`);
   await ezgi.getByRole("button", { name: /join with video/i }).click();
-  // In the room and ringing him (a room of two says "Calling Max…" now, once it says "Waiting for them").
-  await ezgi.getByText(/waiting for them|Calling Max/i).waitFor({ timeout: 10000 });
+  // In the room and ringing him: the calling screen with his name (components/Calling.tsx).
+  await ezgi.getByRole("heading", { name: "Max" }).waitFor({ timeout: 10000 });
+  await ezgi.getByText(/^(Calling…|Ringing…)$/).waitFor({ timeout: 10000 });
   console.log("\nBLOCK E2E PASSED");
 } catch (err) {
   console.log("\nBLOCK E2E FAILED:", err.message);

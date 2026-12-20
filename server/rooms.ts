@@ -397,8 +397,10 @@ export function disconnect(room: Room, peer: Peer, ws: WebSocket) {
   if ([...room.peers.values()].every((p) => !p.ws)) room.emptySince = Date.now();
   const closing = !!peer.closingAt && Date.now() - peer.closingAt < 10_000;
   // The others: their captions are paused (the call itself may well still be up), or, the page
-  // having gone, they are reconnecting.
-  if (inCall(room, peer)) broadcast(room, { t: "peer-link", peer: peer.id, up: false, ...(closing ? { closing: true } : {}) }, peer);
+  // having gone, they are reconnecting. (Not for the app's engine handing over to the page's: the
+  // call carries on there in a moment, see handOver.)
+  const handedOver = peer.native && peer.webOnly;
+  if (inCall(room, peer) && !handedOver) broadcast(room, { t: "peer-link", peer: peer.id, up: false, ...(closing ? { closing: true } : {}) }, peer);
   peer.graceTimer = setTimeout(() => removePeer(room, peer, closing ? "closed" : "timeout"), closing ? closedGrace(room, peer) : SEAT_GRACE_MS);
 }
 

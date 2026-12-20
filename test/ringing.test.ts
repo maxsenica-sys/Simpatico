@@ -19,10 +19,10 @@ process.env.APNS_HOST = apns.url;
 const p8 = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" }) as string;
 writeFileSync(join(DIR, "apns.json"), JSON.stringify({ keyId: "ABCDE12345", p8 }));
 const { pushSubscribe, pushVoip, voipRegistration } = await import("../server/push");
-const { checkReach, retellCaller, ringDeliveredRoute, ringStateRoute, startRing, tellCaller } = await import("../server/calling");
+const { callerGone, checkReach, checkTimeout, endRing, missedFor, retellCaller, ringDeliveredRoute, ringStateRoute, startRing, tellCaller } = await import("../server/calling");
 const { voipTestRoute, voipTestState, voipTestTimesForTests } = await import("../server/ringtest");
 const { ensureRoom, seat } = await import("../server/rooms");
-const { UNREACHED_MS, ringIn } = await import("../server/ring");
+const { RING_TIMEOUT_MS, UNREACHED_MS, ringIn } = await import("../server/ring");
 
 type Res = { status: number; body: Record<string, unknown> };
 function fakeRes(): { res: import("node:http").ServerResponse; out: () => Res } {
@@ -59,9 +59,9 @@ const C_APNS = "c1".repeat(32), C_VOIP = "c2".repeat(32);
 const DEVICE = "device-0000000001";
 const CALLEE = "callee-seat-0001", CALLER = "caller-seat-0001";
 const EN = "{name} is waiting for you. Tap to join.";
-const ROOMS = { a1: "rooma00001", a2: "rooma00002", a3: "rooma00003", b1: "roomb00001", b2: "roomb00002", c1: "roomc00001", none: "roomn00001" };
+const ROOMS = { a1: "rooma00001", a2: "rooma00002", a3: "rooma00003", a4: "rooma00004", a5: "rooma00005", a6: "rooma00006", b1: "roomb00001", b2: "roomb00002", c1: "roomc00001", none: "roomn00001" };
 const follow = (...codes: string[]) => Object.fromEntries(codes.map((c) => [c, { seat: CALLEE, own: false }]));
-assert.equal((await post(pushSubscribe, { apns: A_APNS, rooms: follow(ROOMS.a1, ROOMS.a2, ROOMS.a3), text: EN })).status, 200);
+assert.equal((await post(pushSubscribe, { apns: A_APNS, rooms: follow(ROOMS.a1, ROOMS.a2, ROOMS.a3, ROOMS.a4, ROOMS.a5, ROOMS.a6), text: EN })).status, 200);
 assert.equal((await post(pushSubscribe, { apns: B_APNS, rooms: follow(ROOMS.b1, ROOMS.b2), text: EN })).status, 200);
 assert.equal((await post(pushSubscribe, { apns: C_APNS, rooms: follow(ROOMS.c1), text: EN })).status, 200);
 assert.equal((await post(pushVoip, { device: DEVICE, apns: A_APNS, token: A_VOIP, on: true })).body.linked, true);
@@ -197,7 +197,62 @@ const saved = JSON.parse(readFileSync(join(DIR, "push.json"), "utf8")) as { subs
 assert.ok(saved.subs.find((s) => s.endpoint === `voip:${C_VOIP}`)!.at >= before, "its time is brought up to date");
 console.log("✓ a VoIP token called gone is forgotten and the notification rings instead; re-registering keeps it fresh");
 
-// 7. "Test my ringing".
+// 7. Nobody answers in time: once, the caller hears "No answer", the call screen that rang is told
+// to stop, and the phone being called finds a missed call (the caller's own phone doesn't).
+apns.got.length = 0;
+const timed = call(ROOMS.a4);
+await until(() => apns.got.length === 1);
+await tick();
+const token8 = String(apns.got[0].body.token);
+await post(ringDeliveredRoute, { token: token8, voip: A_VOIP, shown: true });
+assert.deepEqual(rings(timed.ws), [{ t: "ring", state: "ringing" }]);
+const overAt = Date.now() + RING_TIMEOUT_MS + 1;
+checkTimeout(ROOMS.a4, token8, Date.now());
+checkTimeout(ROOMS.a4, "some-other-ring-token", overAt);
+assert.equal(rings(timed.ws).length, 1, "not before its time, nor for an older ring");
+assert.equal(missedFor(ROOMS.a4, CALLEE), null);
+checkTimeout(ROOMS.a4, token8, overAt);
+checkTimeout(ROOMS.a4, token8, overAt);
+assert.deepEqual(rings(timed.ws).at(-1), { t: "ring", state: "no-answer" });
+assert.equal(rings(timed.ws).length, 2, "told once");
+await until(() => apns.got.length === 2);
+await tick();
+assert.ok(sentTo(A_VOIP, "voip")(apns.got[1]), "the phone that rang is told to stop");
+assert.deepEqual(apns.got[1].body, { kind: "end", room: ROOMS.a4, reason: "timeout" });
+assert.deepEqual(get((res) => ringStateRoute(ROOMS.a4, CALLER, res)).body.state, "no-answer");
+tellCaller(ROOMS.a4, "busy");
+tellCaller(ROOMS.a4, "ringing");
+assert.equal(rings(timed.ws).length, 2, "a late answer changes nothing");
+const m = missedFor(ROOMS.a4, CALLEE);
+assert.equal(m?.name, "Ezgi");
+assert.equal(m?.id, ringIn(ROOMS.a4, CALLER)!.at, "one id for the ring, the same on every phone");
+assert.equal(missedFor(ROOMS.a4, CALLER), null, "not for the caller");
+// They call back and talk: nothing left to tell.
+endRing(ROOMS.a4, "answered", CALLEE);
+assert.equal(missedFor(ROOMS.a4, CALLEE), null);
+console.log("✓ no answer in time: the caller is told once, the ring stops on the phone, and it's a missed call there");
+
+// Hung up while it rang: a missed call, unless it was only a moment (a call started by mistake)
+// or they had answered "can't talk".
+const hung = call(ROOMS.a5);
+await tick();
+ringIn(ROOMS.a5, CALLER)!.at -= 6_000;
+callerGone(ROOMS.a5, CALLER);
+assert.equal(missedFor(ROOMS.a5, CALLEE)?.name, "Ezgi");
+callerGone(ROOMS.a5, CALLER);
+checkTimeout(ROOMS.a5, ringIn(ROOMS.a5, CALLER)!.token, Date.now() + RING_TIMEOUT_MS + 1);
+assert.ok(!rings(hung.ws).some((r) => r.state === "no-answer"), "over already: no 'No answer' after hanging up");
+call(ROOMS.a6);
+await tick();
+callerGone(ROOMS.a6, CALLER);
+assert.equal(missedFor(ROOMS.a6, CALLEE), null, "a ring of a moment isn't a missed call");
+// Both rang the phone, and both were then told to stop.
+await until(() => apns.got.filter((g) => g.body.kind === "end").length === 3);
+await tick();
+assert.deepEqual(apns.got.filter((g) => g.body.kind === "end").map((g) => g.body.reason), ["timeout", "left", "left"]);
+console.log("✓ hanging up after a while is a missed call for them; a ring of a moment isn't");
+
+// 8. "Test my ringing".
 voipTestTimesForTests(50, 400);
 assert.equal((await post(voipTestRoute, { token: A_VOIP })).status, 400, "the device id is required");
 assert.equal((await post(voipTestRoute, { device: DEVICE, token: "nope" })).status, 400);

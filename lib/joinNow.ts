@@ -73,17 +73,17 @@ export function answerCall(room: string, go: (path: string) => void) {
 }
 
 type Tap = { room: string; how: JoinHow; at: number };
-type Live = { room: string; at: number; audioOnly: boolean; inRoom: boolean };
+type Live = { room: string; at: number; audioOnly: boolean; inRoom: boolean; muted?: boolean };
 
 /**
  * How to join `room` now that its page has opened, if at once: a tap for it, or a call this page
  * was in before it reloaded (with how it stood). Read once: a later visit to the room asks again.
  */
-export function takeJoinNow(room: string): { how: JoinHow; audioOnly?: boolean; inRoom?: boolean } | null {
+export function takeJoinNow(room: string): { how: JoinHow; audioOnly?: boolean; inRoom?: boolean; muted?: boolean } | null {
   const tap = read<Tap>(TAP_KEY);
   write(TAP_KEY, null);
   const live = read<Live>(LIVE_KEY);
-  if (live?.room === room && Date.now() - live.at < LIVE_MS) return { how: "resume", audioOnly: live.audioOnly, inRoom: live.inRoom };
+  if (live?.room === room && Date.now() - live.at < LIVE_MS) return { how: "resume", audioOnly: live.audioOnly, inRoom: live.inRoom, muted: !!live.muted };
   if (tap?.room === room && Date.now() - tap.at < TAP_MS && (tap.how === "call" || tap.how === "answer")) return { how: tap.how };
   return null;
 }
@@ -110,11 +110,12 @@ export function useResumeNote(call: CallLike, s: CallState) {
     }
     const note = () => {
       const st = call.getState();
-      write(LIVE_KEY, { room: call.info.room, at: Date.now(), audioOnly: st.audioOnly, inRoom: st.inRoom } satisfies Live);
+      // Muted stays muted after the reload: a microphone never comes on by itself.
+      write(LIVE_KEY, { room: call.info.room, at: Date.now(), audioOnly: st.audioOnly, inRoom: st.inRoom, muted: st.muted } satisfies Live);
     };
     note();
     const id = setInterval(note, NOTE_EVERY_MS);
     return () => clearInterval(id);
-  }, [call, live, over, s.audioOnly, s.inRoom]);
+  }, [call, live, over, s.audioOnly, s.inRoom, s.muted]);
   useEffect(() => () => forgetLiveCall(), [call]);
 }

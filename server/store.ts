@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { log } from "./log";
 
@@ -10,7 +10,7 @@ import { log } from "./log";
 const DIR = process.env.DATA_DIR ?? (existsSync("/data") ? "/data" : join(process.cwd(), "data"));
 const MAX_BYTES = 5 * 1024 * 1024; // rotate each file at 5 MB (one previous file kept)
 
-export type Kind = "feedback" | "errors" | "calls" | "conn" | "reports" | "abuse" | "sources";
+export type Kind = "feedback" | "errors" | "calls" | "conn" | "reports" | "abuse" | "sources" | "crashes";
 
 function file(kind: Kind) {
   return join(DIR, `${kind}.jsonl`);
@@ -29,6 +29,32 @@ export function append(kind: Kind, record: Record<string, unknown>) {
     appendFileSync(f, JSON.stringify({ ts: new Date().toISOString(), ...record }) + "\n");
   } catch (err) {
     log("store_write_failed", { kind, error: String(err) });
+  }
+}
+
+/**
+ * Keeps only the newest `max` records of a kind, none older than `maxAgeMs` (for files that must
+ * stay small, such as the iPhone app's crash reports). Rewritten whole, then swapped in.
+ */
+export function trim(kind: Kind, max: number, maxAgeMs: number, now = Date.now()) {
+  try {
+    const f = file(kind);
+    if (!existsSync(f)) return;
+    const lines = readFileSync(f, "utf8").split("\n").filter(Boolean);
+    const keep = lines
+      .filter((l) => {
+        try {
+          return now - Date.parse(String(JSON.parse(l).ts)) <= maxAgeMs;
+        } catch {
+          return false;
+        }
+      })
+      .slice(-max);
+    if (keep.length === lines.length) return;
+    writeFileSync(`${f}.tmp`, keep.map((l) => l + "\n").join(""));
+    renameSync(`${f}.tmp`, f);
+  } catch (err) {
+    log("store_trim_failed", { kind, error: String(err) });
   }
 }
 

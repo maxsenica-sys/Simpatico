@@ -1,9 +1,10 @@
 // Crash reports and "Please update" (server/crash.ts): reports are checked field by field and cut
 // to size, quoted text and codes are taken out of web errors, each phone is limited, every report
-// is one `client_crash` line in the log and nothing on disk, and the update settings read from the
-// environment. Run: npx tsx test/crash.test.ts
+// is one `client_crash` line in the log, the app's are also kept on the data volume (the newest
+// 500, 30 days) and grouped on the dashboard, and the update settings read from the environment.
+// Run: npx tsx test/crash.test.ts
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -12,8 +13,11 @@ const DIR = mkdtempSync(join(tmpdir(), "crash-"));
 process.env.DATA_DIR = DIR;
 process.env.DIAG_FILE = "off";
 
-const { cleanNative, cleanWeb, crashLine, crashRoute, RateLimit, appUpdateInfo, scrub } = await import("../server/crash");
-const { clientError } = await import("../server/admin");
+const { cleanNative, cleanWeb, crashLine, crashRoute, RateLimit, appUpdateInfo, scrub, groupCrashes, storeCrash } = await import("../server/crash");
+const { clientError, dashboard } = await import("../server/admin");
+const { trim } = await import("../server/store");
+const CRASHES = join(DIR, "crashes.jsonl");
+const kept = () => (existsSync(CRASHES) ? readFileSync(CRASHES, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 type Handler = (req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) => Promise<unknown>;
 let ipN = 0;
@@ -165,7 +169,14 @@ try {
     const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     for (let i = 0; i < 30; i++) assert.equal((await call(crashRoute, { ...report, id }, `10.8.${i}.1`)).status, 201);
     assert.equal((await call(crashRoute, { ...report, id }, "10.8.200.1")).status, 429);
-    assert.equal(readdirSync(DIR).length, 0, "nothing written to disk for the app's reports");
+    // Every report taken is also kept on the data volume, checked and scrubbed the same way.
+    const onDisk = kept();
+    assert.equal(onDisk.length, 61, "1 + 30 + 30 taken");
+    assert.equal(onDisk[0].kind, "crash");
+    assert.equal(onDisk[0].build, "42");
+    assert.ok(onDisk[0].ts);
+    assert.ok(!readFileSync(CRASHES, "utf8").includes(report.id), "the random ID isn't kept either");
+    assert.ok(!existsSync(join(DIR, "errors.jsonl")), "app reports don't go to the web errors list");
   }
 
   // ---- Web errors through /api/client-error: a line too, and the dashboard as before
@@ -180,6 +191,77 @@ try {
     let last = 0;
     for (let i = 0; i < 31; i++) last = (await call(clientError, { message: `e${i}` }, "10.7.0.2")).status;
     assert.equal(last, 429);
+  }
+
+  // ---- Kept small: the newest 500, none older than 30 days
+  {
+    const day = 86_400_000;
+    const now = Date.now();
+    const lines = Array.from({ length: 520 }, (_, i) => JSON.stringify({ ts: new Date(now - (520 - i) * 1000).toISOString(), kind: "hang", n: i }));
+    lines.unshift(JSON.stringify({ ts: new Date(now - 40 * day).toISOString(), kind: "crash", old: true }));
+    writeFileSync(CRASHES, lines.join("\n") + "\n");
+    trim("crashes", 500, 30 * day, now);
+    const left = kept();
+    assert.equal(left.length, 500);
+    assert.equal(left[0].n, 20, "the oldest go first");
+    assert.equal(left[499].n, 519);
+    assert.ok(!left.some((r) => r.old), "older than 30 days: gone");
+    trim("crashes", 500, 30 * day, now + 31 * day);
+    assert.equal(kept().length, 0, "all of them, a month later");
+    // A new report after that: the file starts again.
+    storeCrash(cleanNative(report)!);
+    assert.equal(kept().length, 1);
+  }
+
+  // ---- Grouped by kind, build and top frame, with a count; on the dashboard
+  {
+    const now = Date.parse("2026-12-20T12:00:00Z");
+    const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
+    const base = { kind: "crash", build: "42", app: "1.0", bins: report.bins, frames: report.frames, exc: { signal: 11 }, reason: "SIGSEGV" };
+    const g = groupCrashes(
+      [
+        { ...base, ts: at(1), os: "iPhone OS 18.1", model: "iPhone15,2" },
+        { ...base, ts: at(5), os: "iPhone OS 17.6", model: "iPhone12,1" },
+        { ...base, ts: at(3), build: "43" },
+        { ...base, ts: at(2), frames: [[1, 99, 1], [0, 5, 2]] },
+        { kind: "webview", build: "42", ts: at(1), fg: true },
+        { ...base, ts: at(24 * 40) },
+      ],
+      now,
+    );
+    assert.equal(g.length, 4, JSON.stringify(g.map((x) => [x.kind, x.build, x.top])));
+    assert.equal(g[0].count, 2);
+    assert.equal(g[0].top, "App +0x1e240");
+    assert.equal(g[0].last, at(1));
+    assert.equal(g[0].first, at(5));
+    assert.deepEqual(g[0].models, ["iPhone15,2", "iPhone12,1"]);
+    assert.equal(g[0].what, "signal 11 · SIGSEGV");
+    const apple = g.find((x) => x.top.startsWith("UIKitCore"))!;
+    assert.equal(apple.inApp, "App +0x5", "the first frame in the app's own code is shown too");
+    assert.equal(g.find((x) => x.kind === "webview")!.top, "?");
+
+    // The dashboard lists the groups kept on disk.
+    for (let i = 0; i < 3; i++) storeCrash(cleanNative({ ...report, kind: "hang", secs: 4 })!);
+    process.env.ADMIN_TOKEN = "test-token";
+    let html = "";
+    let status = 0;
+    const res = {
+      writeHead(s: number) {
+        status = s;
+      },
+      end(b?: string) {
+        html = b ?? "";
+      },
+    } as unknown as import("node:http").ServerResponse;
+    dashboard("test-token", res);
+    assert.equal(status, 200);
+    assert.match(html, /iPhone app crash reports/);
+    assert.match(html, /<td><b>3<\/b><\/td><td>hang<\/td><td>42 /, "three hangs of build 42, one row");
+    assert.match(html, /<td><b>1<\/b><\/td><td>crash<\/td>/);
+    assert.match(html, /App \+0x1e240/);
+    assert.match(html, /client_crash \{/, "the latest report, ready to symbolicate");
+    dashboard("wrong", res);
+    assert.equal(status, 404);
   }
 
   // ---- "Please update" settings

@@ -152,12 +152,15 @@ Me page, which also makes the server forget the VoIP token).
 No outside crash service. iOS tells the app about its own crashes, hangs and heavy CPU or disk
 use (MetricKit), usually at the next start; `ios/App/App/CrashReports.swift` sends a short
 summary (version and build, iOS version, phone model, exception and signal, the stack as code
-addresses) to `POST /api/diag/crash`, which writes it to the server's log as one line. Reports
+addresses) to `POST /api/diag/crash`, which writes it to the server's log as one line and keeps it. Reports
 that can't be sent wait on the phone and go at a later start. When iOS stops the web view's page
 (usually for memory), Capacitor loads it again and the app sends a `webview` report. Errors in the
 web app itself go the same way (`lib/errors.ts`, `kind: "web"`).
 
-- Read them: `flyctl logs -a talk-calls | grep client_crash`
+- Read them: the dashboard (`/admin?token=...`, "iPhone app crash reports") groups the last 30
+  days (the newest 500 are kept on the data volume, `crashes.jsonl`) by kind, build and top frame,
+  with a count and each group's latest report; live, `flyctl logs -a talk-calls | grep client_crash`
+  (the host keeps its log for minutes only). Web errors stay on the dashboard's "Client errors".
 - Function names: the TestFlight workflow keeps each build's dSYMs as an artifact for 90 days
   (Actions > the run > Artifacts > `dSYMs-<version>-build-<build>`). On a Mac:
   `node scripts/symbolicate-crash.mjs <unzipped dSYMs folder> <file with the client_crash line>`

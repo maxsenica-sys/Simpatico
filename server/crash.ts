@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { append, recent, trim } from "./store";
 
 /**
  * Crash reports, kept in our own server's log only (no outside crash service):
@@ -8,9 +9,12 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  *  - the web app's: uncaught errors, unhandled promise rejections and screens that crashed
  *    (lib/errors.ts, through /api/client-error in server/admin.ts).
  * Each one becomes a single line, `client_crash {...}`, so `fly logs | grep client_crash` finds
- * them. Nothing is written to disk here. A report carries the app's version, the phone's model and
- * iOS version and code addresses; never anything said, typed or shown in a conversation, and the
- * fields below are checked one by one so nothing else can ride along.
+ * them. The host keeps its log for minutes only, so the app's reports are also kept on the data
+ * volume (crashes.jsonl: the newest 500, none older than 30 days) and grouped on the dashboard
+ * (/admin, "iPhone app crash reports"); the web app's are on its "Client errors" list as before.
+ * A report carries the app's version, the phone's model and iOS version and code addresses; never
+ * anything said, typed or shown in a conversation, and the fields below are checked one by one so
+ * nothing else can ride along.
  */
 
 /** What iOS reports (MetricKit), and the web view's page process ending. */
@@ -190,7 +194,78 @@ export async function crashRoute(req: IncomingMessage, res: ServerResponse) {
   // Over the limit: the app keeps the report and tries again at a later start.
   if (crashLimited(req, (b as Record<string, unknown>).id)) return send(res, 429, { error: "slow-down" });
   console.log(crashLine(rec));
+  storeCrash(rec);
   send(res, 201, { ok: true });
+}
+
+/** Kept on the data volume: the newest CRASHES_KEPT, none older than CRASHES_DAYS. */
+export const CRASHES_KEPT = 500;
+export const CRASHES_DAYS = 30;
+let stored = 0;
+
+/** One report into crashes.jsonl; the file is cut back to size now and then (and on the first). */
+export function storeCrash(rec: Record<string, unknown>) {
+  const line = JSON.parse(crashLine(rec).slice("client_crash ".length)) as Record<string, unknown>;
+  delete line.ts;
+  append("crashes", line);
+  if (stored++ % 20 === 0) trim("crashes", CRASHES_KEPT, CRASHES_DAYS * 86_400_000);
+}
+
+/** A crash report's first frame, as "binary +0xoffset" ("?" without a stack). */
+function frameName(r: Record<string, unknown>, which: "top" | "app"): string | undefined {
+  const bins = Array.isArray(r.bins) ? (r.bins as [string, string][]) : [];
+  const frames = Array.isArray(r.frames) ? (r.frames as [number, number, number][]) : [];
+  const f = which === "top" ? frames[0] : frames.find(([i]) => bins[i]?.[0] === "App");
+  return f ? `${bins[f[0]]?.[0] ?? "?"} +0x${Number(f[1]).toString(16)}` : undefined;
+}
+
+export type CrashGroup = {
+  kind: string;
+  build: string;
+  app: string;
+  top: string;
+  /** The first frame in the app's own code (the most telling one when the top is Apple's). */
+  inApp?: string;
+  what?: string;
+  count: number;
+  first: string;
+  last: string;
+  systems: string[];
+  models: string[];
+  /** The newest report of the group, whole (for scripts/symbolicate-crash.mjs). */
+  latest: Record<string, unknown>;
+};
+
+/** Reports (newest first) grouped by kind, build and top frame, the most frequent first. */
+export function groupCrashes(records: Record<string, unknown>[], now = Date.now()): CrashGroup[] {
+  const groups = new Map<string, CrashGroup>();
+  for (const r of records) {
+    const ts = String(r.ts ?? "");
+    if (now - Date.parse(ts) > CRASHES_DAYS * 86_400_000) continue;
+    const kind = String(r.kind ?? "?");
+    const build = String(r.build ?? "?");
+    const top = frameName(r, "top") ?? "?";
+    const key = `${kind}|${build}|${top}`;
+    let g = groups.get(key);
+    if (!g) {
+      const exc = r.exc as Record<string, unknown> | undefined;
+      const what = [exc?.name, exc?.signal !== undefined ? `signal ${exc.signal}` : undefined, r.reason, r.secs !== undefined ? `${r.secs} s` : undefined]
+        .filter((x) => x !== undefined && x !== "")
+        .join(" · ");
+      g = { kind, build, app: String(r.app ?? "?"), top, inApp: frameName(r, "app"), what: what || undefined, count: 0, first: ts, last: ts, systems: [], models: [], latest: r };
+      groups.set(key, g);
+    }
+    g.count++;
+    if (ts < g.first) g.first = ts;
+    if (ts > g.last) g.last = ts;
+    for (const [list, v] of [[g.systems, r.os], [g.models, r.model]] as const) if (typeof v === "string" && !list.includes(v) && list.length < 6) list.push(v);
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || (a.last < b.last ? 1 : -1));
+}
+
+/** The groups the dashboard shows. */
+export function crashGroups(): CrashGroup[] {
+  return groupCrashes(recent("crashes", CRASHES_KEPT));
 }
 
 function readBody(req: IncomingMessage, limit: number): Promise<unknown> {

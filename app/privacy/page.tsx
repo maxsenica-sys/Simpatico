@@ -159,8 +159,8 @@ export default function Privacy() {
         </p>
         <h3>Crash reports</h3>
         <p>
-          If the app or a page crashes, freezes or is closed by your phone, a short technical report is sent to our own server and written to the same logs: the
-          app and phone system version, the phone model, the error and where in the app&rsquo;s code it happened. On iPhone this is what iOS itself tells the app
+          If the app or a page crashes, freezes or is closed by your phone, a short technical report is sent to our own server and kept with the same logs, for
+          30 days at most: the app and phone system version, the phone model, the error and where in the app&rsquo;s code it happened. On iPhone this is what iOS itself tells the app
           about its crashes, usually the next time you open it, and the app adds a random ID made only for these reports, so one phone can&rsquo;t send too many.
           Reports contain no words of your conversations, no names and nothing you typed, and they go to no one else.
         </p>

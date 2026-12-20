@@ -14,6 +14,8 @@ export type PeerInfo = {
   lang: ParticipantLang;
   /** Physically in the same room as the other in-room people: their audio isn't played to each other. */
   inRoom: boolean;
+  /** They turned their microphone off (Mic on the call screen, or Mute on the phone's call screen). */
+  muted?: boolean;
 };
 
 /**
@@ -47,12 +49,15 @@ export type SignalData =
 export type ClientMsg =
   /** `device`: the id this phone made up for itself (free minutes are counted per phone, for whoever starts the call). */
   /** `engine`: "native" when the call runs in the iPhone app's own call engine (lib/nativeCall.ts). */
-  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile; presence?: CallPresence; engine?: "native" }
+  /** `muted`: the microphone is off as this connection starts. `resume`: the page came back to a call it was in (a reload): never rings anyone. */
+  | { t: "join"; room: string; peerId: string; device?: string; lang: ParticipantLang; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; gender?: Gender; profile?: SpeakerProfile; presence?: CallPresence; engine?: "native"; muted?: boolean; resume?: boolean }
   /** Ask one peer (or every peer) to send a fresh offer: our connection to them is gone. */
   | { t: "need-offer"; to?: string }
   | { t: "signal"; to: string; data: SignalData }
   | { t: "speech"; on: boolean }
   | { t: "set-in-room"; inRoom: boolean }
+  /** My microphone is off (or on again): the others see a small mic-off sign by my name. */
+  | { t: "set-muted"; muted: boolean }
   | { t: "set-caption-style"; style: CaptionStyle }
   /** Type to talk: shown to the others as a caption, translated into their language. */
   | { t: "typed"; text: string }
@@ -109,28 +114,31 @@ export type CaptionState = "ok" | "paused" | "unavailable";
  *    `sent` says whether a notification went to them instead ("notification") or nothing could be
  *    sent at all ("none");
  *  - "busy" / "soon": they answered without joining;
+ *  - "no-answer": nobody answered within RING_TIMEOUT_MS (server/ring.ts): the ring has stopped on
+ *    every phone, and the caller's call screen says "No answer";
  *  - "seen": what older servers said once a notification had gone out (no longer sent).
  */
-export type RingState = "ringing" | "unreached" | "busy" | "soon" | "seen";
+export type RingState = "ringing" | "unreached" | "busy" | "soon" | "no-answer" | "seen";
 export type RingSent = "notification" | "none";
 /** The ring message as the server sends it (server/calling.ts). */
 export type RingMsg = { t: "ring"; state: RingState; sent?: RingSent };
 
 export type ServerMsg =
   | { t: "pong" }
-  /**
-   * To someone waiting alone: how their call is going. The full message is RingMsg above. It is
-   * listed here as lib/call.ts reads it today: that file keeps whatever `state` arrives (so
-   * "ringing" and "unreached" reach the call screen as they are) but types it with these three
-   * only. When lib/call.ts is next changed: put RingMsg here and type CallState.ring as RingState.
-   */
-  | { t: "ring"; state: "seen" | "busy" | "soon" }
+  /** To someone waiting alone: how their call is going. */
+  | RingMsg
   | { t: "joined"; selfId: string; fresh: boolean; kind: RoomKind; max: number; peers: PeerInfo[]; iceServers: RTCIceServer[]; mediaKey?: string }
   /** A photo or video someone sent into the call's messages (kept only while the call is on). */
   | { t: "media"; id: string; from: string; kind: "image" | "video"; mime: string; size: number }
   | { t: "peer-joined"; peer: PeerInfo; offer: boolean }
   | { t: "peer-left"; peerId: string }
   | { t: "peer-info"; peer: PeerInfo }
+  /**
+   * `peer`'s connection to the server dropped (`up` false) or is back. While it is down their
+   * captions can't reach anyone (their voice goes to the server over it), even if the call itself
+   * is still up. `closing`: their page went away (a reload, most often): they are on their way back.
+   */
+  | { t: "peer-link"; peer: string; up: boolean; closing?: boolean }
   | { t: "signal"; from: string; data: SignalData }
   /** A caption of what `from` said, in this reader's language. */
   /** `tail`: Live reading style only, a faint preview of the words after `text` (may still change). */

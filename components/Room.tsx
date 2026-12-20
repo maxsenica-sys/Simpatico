@@ -21,6 +21,11 @@ import { ShareLink } from "./ShareLink";
 import { UpdateScreen, useAppUpdate } from "./AppUpdate";
 import { GetAppLanding } from "./GetApp";
 import { continueInBrowser, offerOnCallLink } from "@/lib/getApp";
+import { placeCall, takeJoinNow } from "@/lib/joinNow";
+import { loadRecent, samePerson } from "@/lib/recent";
+import type { Gender } from "@/shared/protocol";
+import type { JoinChoice } from "./JoinScreen";
+import { CallPrep } from "./Calling";
 
 type RoomCheck = "checking" | "gone" | { peers: number; kind: RoomKind; max: number };
 
@@ -53,6 +58,11 @@ export function Room({ code }: { code: string }) {
   const [getApp, setGetApp] = useState<string | null | undefined>(undefined);
   /** A new call screen for each engine the call runs in (it can move from the app's to the page's). */
   const [callKey, setCallKey] = useState(0);
+  /**
+   * Joining at once, without the Join screen (lib/joinNow.ts): a Call or Accept tap, or back after
+   * a reload in the middle of a call. undefined: not known yet; null: the Join screen as usual.
+   */
+  const [atOnce, setAtOnce] = useState<ReturnType<typeof takeJoinNow> | undefined>(undefined);
 
   /**
    * The call had no sound in the app's own engine (lib/soundCheck.ts): it carries on here, in the
@@ -92,6 +102,7 @@ export function Room({ code }: { code: string }) {
   useEffect(() => {
     const e = detectEnv();
     setEnv(e);
+    setAtOnce(takeJoinNow(code));
     void offerOnCallLink().then(setGetApp);
     const on = nativeCallsOn();
     if (!on) setNative(false);
@@ -172,6 +183,55 @@ export function Room({ code }: { code: string }) {
     mediaRef.current?.getTracks().forEach((tr) => tr.stop());
   }, [blocked]);
 
+  /** Join this room with what the camera and microphone gave (the Join screen's button, or at once). */
+  const join = ({ audioOnly, name, inRoom, gender, resume }: JoinChoice & { resume?: boolean }) => {
+    const me = loadProfile();
+    if (!isMedia(media)) return;
+    const spoken = withDetect(lang);
+    const Controller = native ? NativeCallController : CallController;
+    const c = new Controller(code, peerIdFor(code), callLang(spoken, me), media, {
+      audioOnly,
+      name,
+      inRoom,
+      gender,
+      profile: speakerProfile(me, [spoken.speaks, ...(spoken.known ?? [])].slice(0, 3)),
+      photo: loadPhoto(),
+      key: myKey(),
+      captionStyle: loadCaptionPrefs().style,
+      voiceFocus: loadCaptionPrefs().focus,
+      resume,
+    });
+    if (c instanceof NativeCallController) watched(c);
+    callRef.current = c;
+    c.start();
+    setCall(c);
+  };
+
+  // A Call or Accept tap, or back after a reload: join as soon as the camera and microphone are
+  // ready, as the Join screen's button would with what this phone knows. Without a name, or
+  // without a microphone (refused), the Join screen takes over.
+  useEffect(() => {
+    if (!atOnce || call || !isMedia(media) || native === null) return;
+    const name = stored("talk.name").trim();
+    setAtOnce(null);
+    if (!name || !media.getAudioTracks().length) return;
+    const g = stored("talk.gender");
+    join({ audioOnly: !!atOnce.audioOnly, name, inRoom: !!atOnce.inRoom, gender: g === "m" || g === "f" ? (g as Gender) : undefined, resume: atOnce.how === "resume" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [atOnce, media, call, native]);
+
+  /**
+   * "Call again" after a call: one to one, our own room with them, ringing at once (lib/pair.ts:
+   * worked out during the call), whatever room this call was in. Otherwise this room again.
+   */
+  const callAgain = () => {
+    const s = callRef.current?.getState();
+    const other = s?.kind === "pair" ? Object.values(s.names).find((n) => !!n) : undefined;
+    const pair = other ? loadRecent().find((p) => samePerson(p.name, other))?.pair : undefined;
+    if (pair) placeCall(pair, (path) => location.replace(path));
+    else location.reload();
+  };
+
   // The call and the camera live as long as this page does.
   useEffect(
     () => () => {
@@ -184,7 +244,7 @@ export function Room({ code }: { code: string }) {
 
   const url = typeof location !== "undefined" ? `${shareOrigin()}/r/${code}` : "";
 
-  if (!env || room === "checking" || native === null || getApp === undefined) return <div className="boot" />;
+  if (!env || room === "checking" || native === null || getApp === undefined || atOnce === undefined) return <div className="boot" />;
   if (blocked && update) return <UpdateScreen store={update.store} />;
 
   if (env.inApp) {
@@ -205,7 +265,7 @@ export function Room({ code }: { code: string }) {
   if (room === "gone")
     return (
       <Notice title={t("roomGone")}>
-        <Link className="btn primary" href="/">
+        <Link className="btn primary" href="/" replace>
           {t("startNew")}
         </Link>
       </Notice>
@@ -244,7 +304,7 @@ export function Room({ code }: { code: string }) {
         <button className="btn primary big" autoFocus onClick={() => setExplain(false)}>
           {t("permContinue")}
         </button>
-        <Link className="btn big secondary" href="/">
+        <Link className="btn big secondary" href="/" replace>
           {t("backHome")}
         </Link>
       </Notice>
@@ -282,7 +342,10 @@ export function Room({ code }: { code: string }) {
       </Notice>
     );
 
-  if (call) return <CallScreen key={callKey} call={call} shareUrl={url} onRejoin={() => location.reload()} />;
+  if (call) return <CallScreen key={callKey} call={call} shareUrl={url} onRejoin={callAgain} />;
+
+  // Joining at once: who is being called (or answered) while the camera starts, not a Join screen.
+  if (atOnce && !slow && media === null) return <CallPrep room={code} how={atOnce.how} />;
 
   return (
     <JoinScreen
@@ -306,32 +369,20 @@ export function Room({ code }: { code: string }) {
           : null
       }
       group={room.kind === "group" ? { max: room.max } : null}
-      onJoin={({ audioOnly, name, inRoom, gender }) => {
-        const me = loadProfile();
-        if (!isMedia(media)) return;
-        const spoken = withDetect(lang);
-        const Controller = native ? NativeCallController : CallController;
-        const c = new Controller(code, peerIdFor(code), callLang(spoken, me), media, {
-          audioOnly,
-          name,
-          inRoom,
-          gender,
-          profile: speakerProfile(me, [spoken.speaks, ...(spoken.known ?? [])].slice(0, 3)),
-          photo: loadPhoto(),
-          key: myKey(),
-          captionStyle: loadCaptionPrefs().style,
-          voiceFocus: loadCaptionPrefs().focus,
-        });
-        if (c instanceof NativeCallController) watched(c);
-        callRef.current = c;
-        c.start();
-        setCall(c);
-      }}
+      onJoin={join}
     />
   );
 }
 
 const MEDIA_OK_KEY = "talk.mediaOk";
+
+function stored(key: string): string {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
 
 /** A camera/microphone stream (or the app's stand-in for one, lib/nativeCall.ts), not a failure. */
 function isMedia(m: unknown): m is MediaStream {

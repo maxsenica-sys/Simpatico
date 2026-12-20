@@ -20,6 +20,8 @@ import { PersonSheet, RecentRow } from "./Recent";
 import { loadRecent, type RecentPerson } from "@/lib/recent";
 import { usePresence } from "@/lib/waiting";
 import { samePerson } from "@/lib/recent";
+import { placeCall } from "@/lib/joinNow";
+import { MissedBanner } from "./MissedBanner";
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
 
@@ -90,7 +92,7 @@ export function Home() {
           in the layout (display: contents) and everything is one column. */}
       <div className="home-main">
         {first && (
-          <button className="waiting-banner" onClick={() => router.push(`/r/${first.room}`)}>
+          <button className="waiting-banner" onClick={() => placeCall(first.room, (path) => router.push(path))}>
             <span className="waiting-av">
               <Avatar photo={first.person?.photo} fallback={initials(first.name)} />
               <span className="live-dot" aria-hidden="true" />
@@ -103,6 +105,8 @@ export function Home() {
           </button>
         )}
 
+        {/* A call that rang here while I wasn't in the app (lib/missed.ts). */}
+        <MissedBanner hide={waiting.map((w) => w.room)} />
         <UnsavedTalk />
         <CodeFromLink />
         {/* Once per phone: call notifications offered here, so nobody has to find the setting. */}
@@ -144,8 +148,9 @@ export function Home() {
               // Straight into a call with them: their waiting room, else our own room. Only people
               // from before this existed (no shared room yet) get the card with an invite.
               const w = waiting.find((x) => x.person && samePerson(x.person.name, p.name));
-              if (w) router.push(`/r/${w.room}`);
-              else if (p.pair) router.push(`/r/${p.pair}`);
+              // Ringing from this tap, as on a phone, once this phone has made a call (lib/joinNow.ts).
+              if (w) placeCall(w.room, (path) => router.push(path));
+              else if (p.pair) placeCall(p.pair, (path) => router.push(path));
               else setPerson({ p, color });
             }}
             onDetails={(p, color) => setPerson({ p, color })}
@@ -213,7 +218,7 @@ export function Home() {
           color={person.color}
           link={myLink}
           onClose={() => setPerson(null)}
-          onCalling={() => router.push(person.p.pair ? `/r/${person.p.pair}` : new URL(myLink).pathname)}
+          onCalling={() => (person.p.pair ? placeCall(person.p.pair, (path) => router.push(path)) : router.push(new URL(myLink).pathname))}
           onRemoved={() => {
             setPerson(null);
             setRecent(loadRecent());

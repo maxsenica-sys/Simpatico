@@ -11,6 +11,7 @@ import { usePresence } from "@/lib/waiting";
 import { Avatar } from "./Avatar";
 import { initials } from "./ProfileScreen";
 import { colorFor } from "./Recent";
+import { placeCall } from "@/lib/joinNow";
 
 /**
  * "Are you free?" while the app is open (anywhere but in a call or an In person talk): a small
@@ -133,7 +134,7 @@ function Answer({ room, reply, person, onDone }: { room: string; reply: AskReply
           className="btn primary askcard-call"
           onClick={() => {
             onDone();
-            router.push(`/r/${room}`);
+            placeCall(room, (path) => router.push(path));
           }}
         >
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

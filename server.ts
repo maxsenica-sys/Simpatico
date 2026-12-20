@@ -15,7 +15,7 @@ import { askEnd, askFor, askReplyRoute, askRoute, type AskReply } from "./server
 import { apnsConfigured, setApnsKey } from "./server/apns";
 import { getRoom } from "./server/rooms";
 import { ringFrom, ringIn } from "./server/ring";
-import { callerGone, callerOf, endRing, mayAnswer, retellCaller, ringDeliveredRoute, ringReplyRoute, ringStateRoute, startRing, tellCaller } from "./server/calling";
+import { callerGone, callerOf, endRing, mayAnswer, missedFor, retellCaller, ringDeliveredRoute, ringReplyRoute, ringStateRoute, startRing, tellCaller } from "./server/calling";
 import { voipTestRoute, voipTestState } from "./server/ringtest";
 import { saveUpload, serveMedia } from "./server/media";
 import { InPersonSession } from "./server/inperson";
@@ -47,7 +47,7 @@ const APP_SITE_ASSOCIATION = JSON.stringify({
 const CONN_EVENTS = new Set(["native_fallback", "ice_connected", "ice_failed", "connect_timeout", "heal", "signal_failed", "offer_failed", "weak_network", "weak_network_dismissed", "weak_network_reask", "connection_drop", "socket_back", "away", "back", "reconnected", "gave_up"]);
 import { log } from "./server/log";
 import { refineConfigured } from "./server/refine";
-import { broadcast, catchUp, claimHost, createRoom, disconnect, handOver, pageClosing, ensureRoom, info, others, relayStatus, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
+import { broadcast, catchUp, claimHost, createRoom, disconnect, handOver, pageClosing, ensureRoom, info, others, relayStatus, removePeer, seat, send, reportLine, setCaptionStyle, typedText, setInRoom, setMuted, speakerAudio, stopSpeaking, type Peer, type Room } from "./server/rooms";
 import { sonioxConfigured } from "./server/soniox";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -107,6 +107,7 @@ const server = createServer((req, res) => {
   if (path === "/admin" && req.method === "GET") return dashboard(typeof url.query.token === "string" ? url.query.token : undefined, res);
   if (path === "/api/push/key" && req.method === "GET") return pushKey(res);
   if (path === "/api/leave" && req.method === "POST") return void leaveBeacon(req, res);
+  if (path === "/api/mute" && req.method === "POST") return void muteRoute(req, res);
   if (path === "/api/block" && req.method === "POST") return void blockRoute(req, res);
   if (path === "/api/report-person" && req.method === "POST") return void reportRoute(req, res);
   if (path === "/api/active" && req.method === "POST") return void markActive(req, res);
@@ -287,7 +288,7 @@ wss.on("connection", (ws, req) => {
       }
       // Starting the call (first in): it uses this phone's free minutes, if it has any left.
       if (!claimHost(room, msg.peerId, validDevice(msg.device) ? msg.device : undefined)) return send(ws, { t: "error", code: "limit" });
-      const result = seat(room, msg.peerId, lang, ws, { name: msg.name, inRoom: msg.inRoom, device: devName, captionStyle: msg.captionStyle, gender: msg.gender, profile: msg.profile, native });
+      const result = seat(room, msg.peerId, lang, ws, { name: msg.name, inRoom: msg.inRoom, device: devName, captionStyle: msg.captionStyle, gender: msg.gender, profile: msg.profile, native, muted: msg.muted });
       if (result === "room-full") return send(ws, { t: "error", code: "room-full" });
       peer = result.peer;
       const rest = others(room, peer);
@@ -319,7 +320,11 @@ wss.on("connection", (ws, req) => {
         // Alone here: this is a call ringing (server/calling.ts follows it for the caller).
         // Someone was already here: the ring is answered.
         const code = room.code;
-        if (present.size === 1) startRing(room, peer, present);
+        // Back after a reload to a call that was going on (the other person has gone meanwhile):
+        // not a new call, so nothing rings.
+        if (present.size === 1) {
+          if (msg.resume !== true) startRing(room, peer, present);
+        }
         else {
           endRing(code, "answered", peer.id);
           notifyWaiting(code, peer.name, peer.id, present);
@@ -352,6 +357,9 @@ wss.on("connection", (ws, req) => {
         break;
       case "set-in-room":
         setInRoom(room, peer, !!msg.inRoom);
+        break;
+      case "set-muted":
+        setMuted(room, peer, msg.muted === true);
         break;
       case "set-caption-style":
         setCaptionStyle(peer, msg.style);
@@ -422,6 +430,22 @@ async function leaveBeacon(req: import("node:http").IncomingMessage, res: import
       removePeer(room, peer, "left");
       callerGone(room.code, peer.id);
     }
+  }
+  res.writeHead(204);
+  res.end();
+}
+
+/**
+ * POST /api/mute {room, peerId, muted}: the same as "set-muted" over the socket, for calls run in
+ * the iPhone app's own engine (whose connection to the server is the app's, and passes on only a
+ * few kinds of message from the page). The seat id is a random secret only that phone knows.
+ */
+async function muteRoute(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse) {
+  const b = (await readBody(req, 1024)) as { room?: unknown; peerId?: unknown; muted?: unknown } | null;
+  if (typeof b?.room === "string" && typeof b.peerId === "string" && /^[\w-]{8,64}$/.test(b.peerId) && typeof b.muted === "boolean") {
+    const room = getRoom(b.room);
+    const peer = room?.peers.get(b.peerId);
+    if (room && peer) setMuted(room, peer, b.muted);
   }
   res.writeHead(204);
   res.end();
@@ -562,6 +586,8 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
   // "Are you free?": a question waiting for me (with the token to answer it), or my own question and its answer.
   const asks: Record<string, { name: string; token: string; at: number }> = {};
   const answers: Record<string, { at: number; reply: AskReply | null }> = {};
+  // A call to this phone nobody answered (server/calling.ts): the phone keeps it as a missed call.
+  const missed: Record<string, { id: number; ago: number; name: string }> = {};
   const now = Date.now();
   for (const item of codes.split(",").slice(0, 50)) {
     const [code, seat] = item.split(":");
@@ -572,10 +598,12 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
     // Someone alone in there is calling: this phone's open app now shows its ring screen
     // (components/IncomingCall.tsx), so it is really ringing: the caller hears "Ringing".
     const ring = room && inRoom.length ? ringIn(code, callerOf(room)) : null;
-    if (ring && mayAnswer(code, ring.from, seat ?? "")) {
+    if (ring && !ring.over && mayAnswer(code, ring.from, seat ?? "")) {
       ringing[code] = ring.at;
       tellCaller(code, "ringing");
     }
+    const m = seat ? missedFor(code, seat, now) : null;
+    if (m) missed[code] = m;
     const a = askFor(code, seat ?? "", now);
     if (a?.answer) answers[code] = a.answer;
     if (a?.ask) asks[code] = a.ask;
@@ -592,7 +620,7 @@ function presence(codes: string, res: import("node:http").ServerResponse) {
       }
     }
   }
-  return json(res, 200, { waiting, active: here, seen, seenAgo, ringing, asks, answers });
+  return json(res, 200, { waiting, active: here, seen, seenAgo, ringing, asks, answers, missed });
 }
 
 /** The owner's code (or later a promo code): this phone has no free-minute limit. */

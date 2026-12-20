@@ -374,11 +374,12 @@ const rungByToken = new Map<string, Rung>();
 const RUNG_MS = 3 * 60_000;
 
 /**
- * The ring in `code` is over: someone answered (`joinerSeat` joined), or the caller left. Each
+ * The ring in `code` is over: someone answered (`joinerSeat` joined), the caller left, or nobody
+ * answered in time ("timeout": the app shows it as a missed call). Each
  * phone it rang full screen is told to stop ringing, except the one that answered. A phone that
  * isn't told keeps ringing until its own time runs out.
  */
-export function notifyRingEnded(code: string, why: "answered" | "left", joinerSeat?: string) {
+export function notifyRingEnded(code: string, why: "answered" | "left" | "timeout", joinerSeat?: string) {
   try {
     for (const [token, r] of rungByToken) if (r.code === code) rungByToken.delete(token);
     const rung = voipRung.get(code);

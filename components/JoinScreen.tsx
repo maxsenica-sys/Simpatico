@@ -117,7 +117,7 @@ export function JoinScreen({
   return (
     <main className="screen join">
       <header className="join-head">
-        <Link href="/" className="round-btn join-back" aria-label={t("backHome")}>
+        <Link href="/" replace className="round-btn join-back" aria-label={t("backHome")}>
           <BackIcon />
         </Link>
         <Logo small />

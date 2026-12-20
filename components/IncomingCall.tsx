@@ -12,6 +12,9 @@ import { useLang } from "./LangRoot";
 import { startRingtone } from "@/lib/ringtone";
 import { usePresence, type Waiting } from "@/lib/waiting";
 import { Avatar } from "./Avatar";
+import { answerCall } from "@/lib/joinNow";
+import { noteRingShown } from "@/lib/missed";
+import { colorFor } from "./Recent";
 
 const SEEN_KEY = "talk.ringsAnswered";
 
@@ -87,6 +90,10 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
   const t = useT();
   const router = useRouter();
   useEffect(() => startRingtone(), []);
+  // Seen ringing here: if it goes unanswered, it isn't news later (lib/missed.ts).
+  useEffect(() => {
+    if (ring.ringAt) noteRingShown(ring.room, ring.ringAt);
+  }, [ring.room, ring.ringAt]);
   const reply = (r: "busy" | "soon") => {
     void fetch("/api/ring/reply", {
       method: "POST",
@@ -99,9 +106,9 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
   return (
     <div className="incoming" role="alertdialog" aria-modal="true" aria-label={t("incomingCall", { name: ring.name })}>
       <div className="incoming-who">
-        <Avatar className="avatar incoming-av" photo={ring.person?.photo} fallback={initials(ring.name)} />
-        <h2>{ring.name}</h2>
-        <p>{t("incomingCall", { name: ring.name })}</p>
+        <Avatar className="avatar incoming-av" photo={ring.person?.photo} fallback={initials(ring.name)} style={{ background: colorFor(ring.name) }} />
+        <h2 dir="auto">{ring.name}</h2>
+        <p>{t("videoCall")}</p>
       </div>
       <div className="incoming-actions">
         <button className="incoming-soon" onClick={() => reply("soon")}>
@@ -120,12 +127,14 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
             className="incoming-btn accept"
             onClick={() => {
               onDone();
-              router.push(`/r/${ring.room}`);
+              // Straight into the call, as on a phone (lib/joinNow.ts): no join screen to tap through.
+              answerCall(ring.room, (path) => router.push(path));
             }}
           >
             <span className="incoming-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" aria-hidden="true">
+                <rect x="2.5" y="6" width="13" height="12" rx="2.5" />
+                <path d="M17 10.2l4.2-2.6c.4-.3.8 0 .8.4v8c0 .5-.4.7-.8.4L17 13.8z" />
               </svg>
             </span>
             {t("incomingAccept")}

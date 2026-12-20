@@ -9,6 +9,7 @@ import { loadRecent, samePerson, type RecentPerson } from "@/lib/recent";
 import { usePresence } from "@/lib/waiting";
 import { LinkSheet } from "./LinkSheet";
 import { PersonSheet, RecentRow } from "./Recent";
+import { placeCall } from "@/lib/joinNow";
 
 /**
  * Contacts: everyone you've had a call with (kept on this phone only), A to Z, with search.
@@ -61,8 +62,8 @@ export function Contacts() {
           showLang
           onPick={(p, color) => {
             const w = waiting.find((x) => x.person && samePerson(x.person.name, p.name));
-            if (w) router.push(`/r/${w.room}`);
-            else if (p.pair) router.push(`/r/${p.pair}`);
+            if (w) placeCall(w.room, (path) => router.push(path));
+            else if (p.pair) placeCall(p.pair, (path) => router.push(path));
             else setPerson({ p, color });
           }}
           onDetails={(p, color) => setPerson({ p, color })}
@@ -74,7 +75,7 @@ export function Contacts() {
           color={person.color}
           link={myLink}
           onClose={() => setPerson(null)}
-          onCalling={() => router.push(person.p.pair ? `/r/${person.p.pair}` : new URL(myLink).pathname)}
+          onCalling={() => (person.p.pair ? placeCall(person.p.pair, (path) => router.push(path)) : router.push(new URL(myLink).pathname))}
           onRemoved={() => {
             setPerson(null);
             setPeople(loadRecent());

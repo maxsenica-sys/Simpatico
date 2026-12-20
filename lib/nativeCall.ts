@@ -427,7 +427,8 @@ export async function activeNativeCall(): Promise<string | null> {
 /** How the call stood when it moved to the page's engine (lib/soundCheck.ts), so it carries on the same. */
 export type Fallback = { audioOnly: boolean; camOn: boolean; muted: boolean; inRoom: boolean; why: Verdict["why"] };
 
-export type NativeCallOptions = { audioOnly?: boolean; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; voiceFocus?: boolean; gender?: Gender; profile?: SpeakerProfile; photo?: string | null; key?: string };
+/** `resume`: back to a call this page was in before a reload (lib/joinNow.ts), as in lib/call.ts. */
+export type NativeCallOptions = { audioOnly?: boolean; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; voiceFocus?: boolean; gender?: Gender; profile?: SpeakerProfile; photo?: string | null; key?: string; resume?: boolean };
 
 export class NativeCallController {
   state: CallState;
@@ -544,6 +545,7 @@ export class NativeCallController {
       inRoom: this.state.inRoom,
       presence: callPresence(this.opts.name),
       engine: "native",
+      resume: this.opts.resume || undefined,
     };
     try {
       const r = await p.start({
@@ -645,6 +647,8 @@ export class NativeCallController {
   // ------------------------------------------------------------ what the app reports
 
   private onLocal(l: LocalState) {
+    // Muted or unmuted (here, or with Mute on the phone's call screen): the others see a mic-off sign by my name.
+    if (this.state.muted !== l.muted && this.selfId) this.tellMuted(l.muted);
     this.local = l;
     this.set({
       muted: l.muted,
@@ -814,12 +818,13 @@ export class NativeCallController {
       captionStatus: "ok",
       photo: this.participant(info.id)?.photo ?? null,
       key: this.participant(info.id)?.key ?? null,
+      linkDown: null,
     };
   }
 
   private upsertParticipant(info: PeerInfo) {
     const existing = this.participant(info.id);
-    if (existing) this.patchParticipant(info.id, { name: info.name, lang: info.lang, inRoom: info.inRoom });
+    if (existing) this.patchParticipant(info.id, { name: info.name, lang: info.lang, inRoom: info.inRoom, muted: !!info.muted });
     else this.set({ participants: [...this.state.participants, this.newParticipant(info)], peerLeft: null, ring: null });
     this.set({ names: { ...this.state.names, [info.id]: info.name }, peak: Math.max(this.state.peak, this.state.participants.length) });
     if (!this.state.activeId) this.set({ activeId: info.id });
@@ -860,6 +865,19 @@ export class NativeCallController {
         this.selfId = msg.selfId;
         this.mediaKey = msg.mediaKey ?? "";
         this.set({ kind: msg.kind, max: msg.max });
+        if (!replaying) {
+          // The app's engine joins without saying whether the microphone is off: say it now.
+          if (this.state.muted) this.tellMuted(true);
+          // Back after a reload, but the call is over: the other person has gone meanwhile.
+          if (this.opts.resume) {
+            this.opts.resume = false;
+            if (!msg.peers.length && msg.kind === "pair") {
+              this.leave();
+              this.set({ endedBy: "" });
+              break;
+            }
+          }
+        }
         const present = new Set(msg.peers.map((p) => p.id));
         for (const p of this.state.participants) if (!present.has(p.id)) this.removeParticipant(p.id, replaying);
         for (const info of msg.peers) this.upsertParticipant(info);
@@ -875,6 +893,9 @@ export class NativeCallController {
         break;
       case "peer-info":
         this.upsertParticipant(msg.peer);
+        break;
+      case "peer-link":
+        if (!replaying) this.patchParticipant(msg.peer, { linkDown: msg.up ? null : msg.closing ? "reloading" : "paused" });
         break;
       case "ring":
         if (!this.state.participants.length) this.set({ ring: msg.state });
@@ -1112,6 +1133,15 @@ export class NativeCallController {
 
   private send(msg: Record<string, unknown>) {
     void this.p.send({ room: this.room, msg: JSON.stringify(msg) }).catch(() => {});
+  }
+
+  /**
+   * My microphone is off (or on again), for the mic-off sign the others see by my name. Over HTTP
+   * with this phone's seat (server.ts /api/mute): the app passes on only a few kinds of message
+   * from the page, and this works with every build of it.
+   */
+  private tellMuted(muted: boolean) {
+    void fetch("/api/mute", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ room: this.room, peerId: this.peerId, muted }), keepalive: true }).catch(() => {});
   }
 }
 

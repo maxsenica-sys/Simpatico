@@ -19,18 +19,20 @@ export type PipThem = {
 export type PipSelf = { stream: MediaStream; mirror: string };
 export type PipProps = { them: PipThem | null; self: PipSelf | null };
 
-/** Which side it sits on, and how far down (0 = just under the chat's header, 1 = just above the text box). */
-type Place = { side: "l" | "r"; y: number };
-type Band = { left: number; right: number; top: number; bottom: number };
+/** Which side it sits on, and whether at the top (0, just under the chat's header) or the bottom (1, just above the text box). */
+type Place = { side: "l" | "r"; y: 0 | 1 };
+/** The room it has inside its layer, and the layer's own height (to work out the room it takes at the bottom). */
+type Band = { left: number; right: number; top: number; bottom: number; h: number };
 const PLACE_KEY = "talk.chatPipPlace";
 /** Less room than this between the header and the text box: nothing sensible fits, so it hides. */
 const MIN_ROOM = 56;
 
 /**
  * The call's video while the chat is open: the other person and you, side by side in one small
- * tile that floats over the messages, so you keep seeing who you are talking to while you read
- * and type. Drag it to either side, at any height between the chat's header and the text box (it
- * can never sit on the text box or the Send button); tap it to make it bigger, tap again for small.
+ * tile, so you keep seeing who you are talking to while you read and type. It rests in a corner,
+ * at the top (just under the chat's header) or at the bottom (just above the text box), and the
+ * messages make room for it: they scroll in the space beside it, never under it. Drag it to
+ * another corner (it settles in the nearer one); tap it to make it bigger, tap again for small.
  *
  * It only shows pictures that already exist: the same streams the call screen plays, attached to
  * two more <video> elements. Nothing about the call itself changes.
@@ -52,7 +54,8 @@ export function ChatPip({ them, self, onClear }: PipProps & { onClear?: (c: { to
     let next: Place = { side: document.documentElement.dir === "rtl" ? "l" : "r", y: 0 };
     try {
       const saved = JSON.parse(localStorage.getItem(PLACE_KEY) ?? "null") as Place | null;
-      if (saved && (saved.side === "l" || saved.side === "r") && typeof saved.y === "number") next = { side: saved.side, y: Math.min(1, Math.max(0, saved.y)) };
+      // (Saved before it settled in corners: any height. The nearer end now.)
+      if (saved && (saved.side === "l" || saved.side === "r") && typeof saved.y === "number") next = { side: saved.side, y: saved.y < 0.5 ? 0 : 1 };
     } catch {}
     setPlace(next);
   }, []);
@@ -76,8 +79,8 @@ export function ChatPip({ them, self, onClear }: PipProps & { onClear?: (c: { to
       const seenBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
       const top = Math.max(r.top + pad(cs.paddingTop), seenTop + 8) - r.top;
       const bottom = Math.min(r.bottom - pad(cs.paddingBottom), seenBottom - 8) - r.top;
-      const next = { left: pad(cs.paddingLeft), right: r.width - pad(cs.paddingRight), top, bottom: Math.max(top, bottom) };
-      setBand((b) => (b && b.left === next.left && b.right === next.right && b.top === next.top && b.bottom === next.bottom ? b : next));
+      const next = { left: pad(cs.paddingLeft), right: r.width - pad(cs.paddingRight), top, bottom: Math.max(top, bottom), h: r.height };
+      setBand((b) => (b && b.left === next.left && b.right === next.right && b.top === next.top && b.bottom === next.bottom && b.h === next.h ? b : next));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -114,10 +117,9 @@ export function ChatPip({ them, self, onClear }: PipProps & { onClear?: (c: { to
   const x = offset ? clampX(restX + offset.x) : restX;
   const y = offset ? clampY(restY + offset.y) : restY;
 
-  // Resting against the top or the bottom: the messages leave that much room, so with only a few
-  // lines none of them starts out hidden behind it.
-  const docked = !ready || !place ? null : place.y <= 0.02 ? "top" : place.y >= 0.98 ? "bottom" : null;
-  const clearBy = docked ? size.h + 8 : 0;
+  // The messages leave it the whole band it rests in (top or bottom), so no line is ever behind it.
+  const docked = !ready || !place || !band ? null : place.y === 0 ? "top" : "bottom";
+  const clearBy = !docked || !band ? 0 : Math.ceil(docked === "top" ? band.top + size.h + 6 : band.h - band.bottom + size.h + 6);
   useEffect(() => {
     onClear?.({ top: docked === "top" ? clearBy : 0, bottom: docked === "bottom" ? clearBy : 0 });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,19 +152,19 @@ export function ChatPip({ them, self, onClear }: PipProps & { onClear?: (c: { to
     setOffset(null);
     if (!d.moved) return setBig((b) => !b); // a tap: the other size
     if (!band) return;
-    // Dropped: against the nearer side, at the height it was left.
+    // Dropped: in the nearer corner.
     const dropX = clampX(restX + (e.clientX - d.x));
     const dropY = clampY(restY + (e.clientY - d.y));
-    settle({ side: dropX + size.w / 2 < (band.left + band.right) / 2 ? "l" : "r", y: free > 0 ? Math.min(1, Math.max(0, (dropY - band.top) / free)) : 0 });
+    settle({ side: dropX + size.w / 2 < (band.left + band.right) / 2 ? "l" : "r", y: free > 0 && dropY - band.top > free / 2 ? 1 : 0 });
   };
-  // Keyboards: Enter or Space for the other size, the arrow keys to move it.
+  // Keyboards: Enter or Space for the other size, the arrow keys to move it to another corner.
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     if (!place) return;
     if (e.key === "Enter" || e.key === " ") setBig((b) => !b);
     else if (e.key === "ArrowLeft") settle({ ...place, side: "l" });
     else if (e.key === "ArrowRight") settle({ ...place, side: "r" });
-    else if (e.key === "ArrowUp") settle({ ...place, y: Math.max(0, place.y - 0.25) });
-    else if (e.key === "ArrowDown") settle({ ...place, y: Math.min(1, place.y + 0.25) });
+    else if (e.key === "ArrowUp") settle({ ...place, y: 0 });
+    else if (e.key === "ArrowDown") settle({ ...place, y: 1 });
     else return;
     e.preventDefault();
   };

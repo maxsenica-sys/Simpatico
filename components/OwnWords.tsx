@@ -66,6 +66,8 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
     <div className={`own-words ${open ? "open" : "rest"} ${touched || !atBottom ? "reading" : ""}`} dir="auto" onPointerDown={touch}>
       <div className="own-head">
         <span className="who">{t("you")}</span>
+        {/* The first few seconds: what this box is. Beside the label, on one line, so it never pushes the box down over their face. */}
+        {hint && open && <span className="own-hint">{t("captionsCheck")}</span>}
       </div>
       <div
         className={`own-box ${open && bar && box.current && box.current.scrollTop > 2 ? "faded" : ""}`}
@@ -99,7 +101,6 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
           ↓ {t("ownLatest")}
         </button>
       )}
-      {hint && open && <div className="own-hint">{t("captionsCheck")}</div>}
     </div>
   );
 }

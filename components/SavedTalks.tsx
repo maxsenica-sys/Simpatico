@@ -417,7 +417,7 @@ export function SavedTalks() {
  * bottom. A recovery copy says when it deletes itself, with the button that keeps it. Deleting
  * takes two taps: Delete, then Delete for good.
  */
-function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClose: () => void; onKept: () => void; onDelete: () => void }) {
+export function TalkSheet({ talk, onClose, onKept, onDelete }: { talk: SavedTalk; onClose: () => void; onKept: () => void; onDelete: () => void }) {
   const t = useT();
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);

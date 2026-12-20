@@ -2,19 +2,19 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { NativeVideo, isNativeStream } from "./NativeVideo";
 
-/** small: corner preview · big: larger preview · split: the screen shared 50/50 with the other person. */
-export type SelfMode = "small" | "big" | "split";
+/** small: corner preview · big: larger preview. (A 50/50 split screen was here: hidden and hard to leave.) */
+export type SelfMode = "small" | "big";
 /** Which side it sits on, and how far down (0 = as high as it goes, 1 = just above the captions). */
 type Place = { side: "l" | "r"; y: number };
 
-const NEXT: Record<SelfMode, SelfMode> = { small: "big", big: "split", split: "small" };
+const NEXT: Record<SelfMode, SelfMode> = { small: "big", big: "small" };
 const PLACE_KEY = "talk.selfPlace";
 const OLD_CORNER_KEY = "talk.selfCorner";
 
 /**
  * Your own camera. Drag it anywhere along either side (it tucks against the nearer edge, at the
- * height you leave it, between the top bar and the captions); tap it to make it bigger, tap again to split the screen
- * with the other person, and once more to go back to the small preview. The round arrows on it
+ * height you leave it, between the top bar and the captions); tap it to make it bigger, tap again
+ * for the small preview. The round arrows on it
  * switch between the front and back cameras (turning the camera off is the Camera button up top).
  */
 export function SelfView({
@@ -78,7 +78,7 @@ export function SelfView({
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d || d.id !== e.pointerId || mode === "split") return;
+    if (!d || d.id !== e.pointerId) return;
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 8) return;

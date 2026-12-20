@@ -18,8 +18,12 @@ import { JoinScreen } from "./JoinScreen";
 import { useLang } from "./LangRoot";
 import { Notice } from "./Notice";
 import { ShareLink } from "./ShareLink";
+import { HostWaiting } from "./HostWaiting";
 
-type RoomCheck = "checking" | "gone" | { peers: number; kind: RoomKind; max: number };
+/** `host`: the first name of whoever is waiting in there (not known for a room nobody is in). */
+type RoomInfo = { peers: number; kind: RoomKind; max: number; host?: string };
+/** "ended": the link was real and its call is over; "gone": no such link. */
+type RoomCheck = "checking" | "gone" | "ended" | RoomInfo;
 
 /** How long the camera/mic request may go unanswered before showing how to allow it. */
 const CAMERA_WAIT_MS = 8_000;
@@ -63,8 +67,12 @@ export function Room({ code }: { code: string }) {
         setNative(true);
       });
     }
-    fetch(`/api/rooms/${code}`)
-      .then(async (r) => (r.ok ? setRoom((await r.json()) as { peers: number; kind: RoomKind; max: number }) : setRoom("gone")))
+    fetch(`/api/rooms/${code}?seat=${encodeURIComponent(peerIdFor(code))}`)
+      .then(async (r) => {
+        if (r.ok) return setRoom((await r.json()) as RoomInfo);
+        const { error } = (await r.json().catch(() => ({}))) as { error?: string };
+        setRoom(error === "ended" ? "ended" : "gone");
+      })
       .catch(() => setRoom("gone"));
   }, [code]);
 
@@ -148,18 +156,34 @@ export function Room({ code }: { code: string }) {
     );
   }
   if (!env.canCall) return <Notice tone="warn" title={t("unsupported")} />;
-  if (room === "gone")
+  // A link that doesn't work: most likely opened by the person it was sent to, so no "start a
+  // call" here, just what happened and who can help (the sender), and a way to close it.
+  if (room === "gone" || room === "ended")
     return (
-      <Notice title={t("roomGone")}>
-        <Link className="btn primary" href="/">
-          {t("startNew")}
-        </Link>
+      <Notice logo title={t(room === "ended" ? "linkEndedTitle" : "linkBadTitle")} body={<p>{t("linkAskNew")}</p>}>
+        {env.nativeApp ? (
+          <Link className="btn primary big" href="/">
+            {t("ok")}
+          </Link>
+        ) : (
+          <>
+            <button className="btn primary big" onClick={leaveLink}>
+              {t("ok")}
+            </button>
+            <Link className="btn big secondary" href="/">
+              {t("openApp")}
+            </Link>
+          </>
+        )}
       </Notice>
     );
+
+  const host = room.host ? <HostWaiting name={room.host} room={code} big /> : null;
 
   if (explain)
     return (
       <Notice
+        lead={host}
         title={t("permTitle")}
         body={
           <p>
@@ -177,9 +201,10 @@ export function Room({ code }: { code: string }) {
         <button className="btn primary big" autoFocus onClick={() => setExplain(false)}>
           {t("permContinue")}
         </button>
-        <Link className="btn big secondary" href="/">
-          {t("backHome")}
-        </Link>
+        {/* Not "Back to home": someone who came from a link has never seen it. */}
+        <button className="link perm-later" onClick={leaveLink}>
+          {t("notNow")}
+        </button>
       </Notice>
     );
 
@@ -239,6 +264,7 @@ export function Room({ code }: { code: string }) {
           : null
       }
       group={room.kind === "group" ? { max: room.max } : null}
+      host={room.host ? <HostWaiting name={room.host} room={code} /> : null}
       onJoin={({ audioOnly, name, inRoom, gender }) => {
         const me = loadProfile();
         if (!isMedia(media)) return;
@@ -264,6 +290,16 @@ export function Room({ code }: { code: string }) {
 }
 
 const MEDIA_OK_KEY = "talk.mediaOk";
+
+/**
+ * Leave a link's page: back where it was opened from, or (a tab of its own, opened from a
+ * message) closed; where a page can't close itself, the home screen.
+ */
+function leaveLink() {
+  if (history.length > 1) return history.back();
+  window.close();
+  setTimeout(() => location.assign("/"), 300);
+}
 
 /** A camera/microphone stream (or the app's stand-in for one, lib/nativeCall.ts), not a failure. */
 function isMedia(m: unknown): m is MediaStream {

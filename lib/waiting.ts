@@ -202,3 +202,37 @@ export function callPresence(name: string | undefined): { name: string; rooms: {
     .slice(0, 50);
   return rooms.length ? { name: n, rooms } : undefined;
 }
+
+/**
+ * Rings already answered or put aside on this phone (this session): "Can't talk", "Call you back
+ * soon" or Accept on the incoming call (components/IncomingCall.tsx). The caller stays in the room
+ * for a few seconds after a no; the home screen doesn't show them as waiting meanwhile.
+ */
+const RINGS_KEY = "talk.ringsAnswered";
+const RING_ANSWERED = "simpatico:ring-answered";
+export function ringsAnswered(): string[] {
+  try {
+    return JSON.parse(sessionStorage.getItem(RINGS_KEY) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+export function markRingAnswered(key: string) {
+  try {
+    sessionStorage.setItem(RINGS_KEY, JSON.stringify([...ringsAnswered(), key].slice(-30)));
+  } catch {}
+  window.dispatchEvent(new Event(RING_ANSWERED));
+}
+export const ringKey = (w: Waiting) => `${w.room}:${w.ringAt}`;
+
+/** Who is waiting, less anyone whose ring was just answered here (kept up to date as rings are answered). */
+export function useStillWaiting(waiting: Waiting[]): Waiting[] {
+  const [done, setDone] = useState<string[]>([]);
+  useEffect(() => {
+    const load = () => setDone(ringsAnswered());
+    load();
+    window.addEventListener(RING_ANSWERED, load);
+    return () => window.removeEventListener(RING_ANSWERED, load);
+  }, []);
+  return waiting.filter((w) => !w.ringAt || !done.includes(ringKey(w)));
+}

@@ -386,7 +386,7 @@ export function CodeFromLink() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return msg ? (
-    <p className="code-added" role="status">
+    <p className={`code-added ${msg === t("codeNotValid") ? "bad" : ""}`} role="status">
       {msg}
     </p>
   ) : null;

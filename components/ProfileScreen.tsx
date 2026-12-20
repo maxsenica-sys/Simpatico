@@ -8,7 +8,7 @@ import { Avatar } from "./Avatar";
 import { TabBar } from "./TabBar";
 import { loadBlocked, type Blocked } from "@/lib/blocks";
 import { loadPhoto } from "@/lib/photo";
-import { forgetPush, notifyEnabled, pushPermission, refreshPushPermission, setNotify as setNotifyPush } from "@/lib/push";
+import { forgetPush, notifyEnabled, openAppSettings, pushPermission, refreshPushPermission, setNotify as setNotifyPush } from "@/lib/push";
 import { detectEnv } from "@/lib/env";
 import { loadCaptionPrefs, saveCaptionPrefs, type CaptionPrefs } from "@/lib/captionPrefs";
 import { useT } from "@/lib/i18n";
@@ -66,6 +66,10 @@ export function ProfileScreen() {
   const [showingActive, setShowingActive] = useState(true);
   const [perm, setPerm] = useState<ReturnType<typeof pushPermission>>("default");
   const [iosBrowser, setIosBrowser] = useState(false);
+  /** Where notifications are allowed again once blocked: the app, an iPhone web app, Android, a computer. */
+  const [where, setWhere] = useState<"app" | "ios" | "android" | "desktop">("desktop");
+  /** "How to allow" was tapped: the steps show under the line. */
+  const [howTo, setHowTo] = useState(false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [auto, setAuto] = useState(false);
   const [talks, setTalks] = useState<number | null>(null);
@@ -94,6 +98,7 @@ export function ProfileScreen() {
     void refreshPushPermission().then(setPerm);
     const env = detectEnv();
     setIosBrowser(env.ios && !env.standalone && !env.nativeApp);
+    setWhere(env.nativeApp ? "app" : env.ios ? "ios" : env.android ? "android" : "desktop");
     recount();
     if (location.hash === "#move") {
       setPage("data");
@@ -162,17 +167,30 @@ export function ProfileScreen() {
   };
   const turnOnNotify = () => void setNotifyPush(true, t("waitingPush", { name: "{name}" })).then(() => setPerm(pushPermission()));
 
+  // Blocked in the phone's (or browser's) settings: the app opens its own page in Settings; a
+  // browser can't, so "How to allow" shows the steps. (An app from before it could open Settings
+  // shows the steps too.)
+  const allowSteps = t(where === "android" ? "notifyAllowAndroid" : where === "desktop" ? "notifyAllowDesktop" : "notifyAllowIos");
+  const openSettings = () =>
+    void openAppSettings().then((opened) => {
+      if (!opened) setHowTo(true);
+    });
+
   // What stands in the way of notifications, if anything, in a few words under the switch.
-  const notifyIssue: { text: string; turnOn?: boolean } | null =
+  const notifyIssue: { text: string; action?: { label: string; onClick: () => void } } | null =
     perm === "unsupported"
       ? { text: iosBrowser ? t("notifyShortHome") : t("notifyUnsupported") }
-      : !notify
-        ? null
-        : perm === "denied"
-          ? { text: t("notifyShortBlocked") }
+      : perm === "denied"
+        ? where === "app"
+          ? { text: t("notifyBlockedSettings"), action: { label: t("openSettings"), onClick: openSettings } }
+          : { text: t(where === "ios" ? "notifyBlockedSettings" : "notifyBlockedBrowser"), action: howTo ? undefined : { label: t("howToAllow"), onClick: () => setHowTo(true) } }
+        : !notify
+          ? null
           : perm === "default"
-            ? { text: t("notifyNotYet"), turnOn: true }
+            ? { text: t("notifyNotYet"), action: { label: t("notifyTurnOn"), onClick: turnOnNotify } }
             : null;
+  // Blocked: the switch shows off and can't be moved here (only Settings can change it).
+  const notifyBlocked = perm === "denied";
 
   const pageTitle: Record<Page, string> = {
     about: t("openProfile"),
@@ -341,11 +359,12 @@ export function ProfileScreen() {
               {notifyIssue && (
                 <p className="me-sub" id="me-notify-issue">
                   <span>{notifyIssue.text}</span>
-                  {notifyIssue.turnOn && (
-                    <button type="button" className="me-link" onClick={turnOnNotify}>
-                      {t("notifyTurnOn")}
+                  {notifyIssue.action && (
+                    <button type="button" className="me-link" onClick={notifyIssue.action.onClick}>
+                      {notifyIssue.action.label}
                     </button>
                   )}
+                  {notifyBlocked && howTo && <span className="me-steps">{allowSteps}</span>}
                 </p>
               )}
               <span className="visually-hidden" id="me-notify-hint">
@@ -356,7 +375,8 @@ export function ProfileScreen() {
                 type="checkbox"
                 role="switch"
                 className="switch"
-                checked={notify}
+                checked={notify && !notifyBlocked}
+                disabled={notifyBlocked}
                 aria-describedby={notifyIssue ? "me-notify-issue me-notify-hint" : "me-notify-hint"}
                 onChange={(e) => {
                   const on = e.target.checked;

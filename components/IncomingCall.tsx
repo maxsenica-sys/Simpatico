@@ -10,24 +10,8 @@ import { installPhoneCalls, ringsOnPhone, usePhoneRings } from "@/lib/phoneCalls
 import { nativeIdentity, setUpNativeCalls } from "@/lib/nativeCall";
 import { useLang } from "./LangRoot";
 import { startRingtone } from "@/lib/ringtone";
-import { usePresence, type Waiting } from "@/lib/waiting";
+import { markRingAnswered as markAnswered, ringsAnswered as answered, usePresence, type Waiting } from "@/lib/waiting";
 import { Avatar } from "./Avatar";
-
-const SEEN_KEY = "talk.ringsAnswered";
-
-/** Rings already answered or put aside (this session), so the same ring isn't shown twice. */
-function answered(): string[] {
-  try {
-    return JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? "[]") as string[];
-  } catch {
-    return [];
-  }
-}
-function markAnswered(key: string) {
-  try {
-    sessionStorage.setItem(SEEN_KEY, JSON.stringify([...answered(), key].slice(-30)));
-  } catch {}
-}
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toLocaleUpperCase() ?? "").join("");
@@ -36,8 +20,8 @@ function initials(name: string) {
 /**
  * Someone is calling while the app is open (anywhere but in a call or an In person talk): their
  * name and picture over the whole screen, like a phone call. Accept joins them; "Can't talk" and
- * "Call you back soon" tell them so without joining. Put aside, the home screen still shows
- * they're waiting.
+ * "Call you back soon" tell them so without joining. Once answered here, the home screen doesn't
+ * show them as waiting either (lib/waiting.ts useStillWaiting) while they are on their way out.
  */
 export function IncomingCall() {
   const path = usePathname() ?? "/";
@@ -124,8 +108,10 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
             }}
           >
             <span className="incoming-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M5 12.5l4.5 4.5L19 7.5" />
+              {/* The video camera, as on every call button. */}
+              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2.5" y="6" width="13" height="12" rx="3" />
+                <path d="M15.5 10.5 21 7.5v9l-5.5-3" />
               </svg>
             </span>
             {t("incomingAccept")}

@@ -147,6 +147,29 @@ safe; a reverted app on a phone whose token the new server still has would be se
 can't show, which is why the switch goes off first (or turn notifications off and on again on the
 Me page, which also makes the server forget the VoIP token).
 
+## Crash reports (iPhone)
+
+No outside crash service. iOS tells the app about its own crashes, hangs and heavy CPU or disk
+use (MetricKit), usually at the next start; `ios/App/App/CrashReports.swift` sends a short
+summary (version and build, iOS version, phone model, exception and signal, the stack as code
+addresses) to `POST /api/diag/crash`, which writes it to the server's log as one line. Reports
+that can't be sent wait on the phone and go at a later start. When iOS stops the web view's page
+(usually for memory), Capacitor loads it again and the app sends a `webview` report. Errors in the
+web app itself go the same way (`lib/errors.ts`, `kind: "web"`).
+
+- Read them: `flyctl logs -a talk-calls | grep client_crash`
+- Function names: the TestFlight workflow keeps each build's dSYMs as an artifact for 90 days
+  (Actions > the run > Artifacts > `dSYMs-<version>-build-<build>`). On a Mac:
+  `node scripts/symbolicate-crash.mjs <unzipped dSYMs folder> <file with the client_crash line>`
+
+## Retiring an old build ("Please update")
+
+`MIN_APP_BUILD`: app builds below it show a full screen "Update Simpatico" that can't be closed.
+`SOFT_APP_BUILD`: builds below it show a small banner, at most once a day. Both are build numbers
+(the "(42)" TestFlight shows), set as Fly secrets; unset means nothing is shown. The button opens
+the App Store page once `APP_STORE_ID` is set, otherwise the TestFlight app. Shown only in the app,
+on the home screen and before joining a call, never during one (`components/AppUpdate.tsx`).
+
 ## Store review notes
 
 - Apple rejects apps that are only a website in a frame (guideline 4.2). This one adds the

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import { BRAND } from "../shared/brand";
 import { append, device, recent } from "./store";
+import { cleanWeb, crashLimited, crashLine } from "./crash";
 
 /** Read a small JSON body (rejects anything over `limit` bytes). */
 export function readJson(req: IncomingMessage, limit = 8 * 1024): Promise<Record<string, unknown> | null> {
@@ -60,12 +61,18 @@ export async function source(req: IncomingMessage, res: ServerResponse) {
   send(res, 201, { ok: true });
 }
 
-/** POST /api/client-error — uncaught errors from testers' browsers. */
+/**
+ * POST /api/client-error — uncaught errors from browsers and the app's web view (lib/errors.ts):
+ * shown on the dashboard, and one `client_crash` line in the log like the app's own crash reports
+ * (server/crash.ts). Limited per phone, so a page stuck in a loop can't fill either.
+ */
 export async function clientError(req: IncomingMessage, res: ServerResponse) {
   const b = await readJson(req);
-  const message = str(b?.message, 500);
-  if (!message) return send(res, 400, { error: "bad-request" });
-  append("errors", { message, stack: str(b?.stack, 2000), path: str(b?.path, 120), tapped: str(b?.tapped, 100), device: device(req.headers["user-agent"]) });
+  const rec = cleanWeb(b, device(req.headers["user-agent"]));
+  if (!rec) return send(res, 400, { error: "bad-request" });
+  if (crashLimited(req)) return send(res, 429, { error: "slow-down" });
+  console.log(crashLine(rec));
+  append("errors", { message: rec.message, stack: rec.stack, path: rec.path, tapped: rec.tapped, device: rec.device });
   send(res, 201, { ok: true });
 }
 

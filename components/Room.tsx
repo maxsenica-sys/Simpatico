@@ -18,6 +18,7 @@ import { JoinScreen } from "./JoinScreen";
 import { useLang } from "./LangRoot";
 import { Notice } from "./Notice";
 import { ShareLink } from "./ShareLink";
+import { UpdateScreen, useAppUpdate } from "./AppUpdate";
 
 type RoomCheck = "checking" | "gone" | { peers: number; kind: RoomKind; max: number };
 
@@ -43,6 +44,9 @@ export function Room({ code }: { code: string }) {
   /** Asking again (Try again, or microphone only): a new request replaces the unanswered one. */
   const [ask, setAsk] = useState({ n: 0, micOnly: false });
   const callRef = useRef<CallLike | null>(null);
+  /** An iPhone app build too old to call with (components/AppUpdate.tsx): asked before joining, never in a call. */
+  const update = useAppUpdate();
+  const blocked = update?.level === "hard" && !call;
 
   useEffect(() => {
     const e = detectEnv();
@@ -75,7 +79,7 @@ export function Room({ code }: { code: string }) {
 
   // Ask for camera + mic as soon as we know the room is real, so the preview is live on arrival.
   useEffect(() => {
-    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call) return;
+    if (!env || env.inApp || !env.canCall || typeof room !== "object" || media || explain !== false || native === null || call || blocked) return;
     if (native) {
       // The camera before the call, drawn by the app; the microphone is asked for when the call starts.
       let cancelled = false;
@@ -117,7 +121,14 @@ export function Room({ code }: { code: string }) {
       cancelled = true;
       clearTimeout(waitTimer);
     };
-  }, [env, room, media, explain, ask, native, call]);
+  }, [env, room, media, explain, ask, native, call, blocked]);
+
+  // Told to update after the camera had started: let it go (the update screen takes its place).
+  useEffect(() => {
+    if (!blocked) return;
+    stopNativePreview();
+    mediaRef.current?.getTracks().forEach((tr) => tr.stop());
+  }, [blocked]);
 
   // The call and the camera live as long as this page does.
   useEffect(
@@ -132,6 +143,7 @@ export function Room({ code }: { code: string }) {
   const url = typeof location !== "undefined" ? `${shareOrigin()}/r/${code}` : "";
 
   if (!env || room === "checking" || native === null) return <div className="boot" />;
+  if (blocked && update) return <UpdateScreen store={update.store} />;
 
   if (env.inApp) {
     const browser = env.android ? "Chrome" : "Safari";

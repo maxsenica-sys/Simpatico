@@ -10,6 +10,7 @@ type Plugins = {
   App?: {
     addListener(event: "appUrlOpen", cb: (e: { url: string }) => void): Promise<unknown>;
     addListener(event: "resume", cb: () => void): Promise<{ remove(): Promise<void> | void }>;
+    getInfo?(): Promise<{ version?: string; build?: string }>;
   };
   Share?: { share(o: { url?: string; title?: string; text?: string }): Promise<unknown> };
   VoiceFocus?: { showMicModes(): Promise<{ shown: boolean }>; status(): Promise<{ mode: string; available: boolean }> };
@@ -63,6 +64,22 @@ export function nativeCalls(): NativeCalls | null {
 function plugins(): Plugins | null {
   const cap = (globalThis as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: Plugins } }).Capacitor;
   return cap?.isNativePlatform?.() ? (cap.Plugins ?? null) : null;
+}
+
+/**
+ * App shells: the app's own build number (CFBundleVersion, e.g. 42), or null when it can't be told
+ * (a browser, a bridge that doesn't answer within 3 s, or something that isn't a number).
+ */
+export async function appBuild(): Promise<number | null> {
+  const app = plugins()?.App;
+  if (!app?.getInfo) return null;
+  try {
+    const info = await Promise.race([app.getInfo(), new Promise<null>((r) => setTimeout(() => r(null), 3000))]);
+    const build = String(info?.build ?? "").trim();
+    return /^\d{1,9}$/.test(build) ? Number(build) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Share a link with the phone's own share sheet (app shell or browser). */

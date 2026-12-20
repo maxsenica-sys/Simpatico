@@ -26,6 +26,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // "Phone app calls" (PhoneCalls.swift): an experiment, off unless the owner turned it on.
         // On, it must be ready before launch ends: a VoIP push for a call may be what started the app.
         PhoneCalls.shared.start()
+        // Crash reports (CrashReports.swift): iOS hands over what went wrong last time, usually now.
+        CrashReports.shared.start()
         return true
     }
 
@@ -76,6 +78,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 /// The app's main screen: Capacitor's web view (loading the Simpatico web app) plus our plugins.
 class MainViewController: CAPBridgeViewController {
     private var backgroundObserver: NSObjectProtocol?
+    /// Hears when iOS stops the web view's page (CrashReports.swift); the web view holds it weakly.
+    private var processWatch: WebProcessWatch?
 
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(VoiceFocusPlugin())
@@ -86,6 +90,14 @@ class MainViewController: CAPBridgeViewController {
         // Capacitor would otherwise answer notifications itself (and do nothing with them). It is
         // told not to in capacitor.config.ts (ios.handleApplicationNotifications); this makes sure.
         UNUserNotificationCenter.current().delegate = UIApplication.shared.delegate as? UNUserNotificationCenterDelegate
+        // iOS can stop the web view's page (usually for memory). Capacitor loads it again; this
+        // also sends a crash report saying so. Put in front of Capacitor's own delegate, which
+        // still answers everything else.
+        if let web = bridge?.webView, let capacitor = web.navigationDelegate {
+            let watch = WebProcessWatch(capacitor)
+            processWatch = watch
+            web.navigationDelegate = watch
+        }
         // A call carries on as voice only when you leave the app (the "audio" background mode in
         // Info.plist allows it). iOS pauses the camera itself; make sure the microphone is not
         // paused with it: keep the audio session active and un-mute the web view's microphone if

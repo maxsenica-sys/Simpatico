@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Home } from "@/components/Home";
+import { HomeUpdate } from "@/components/AppUpdate";
 import { LangRoot } from "@/components/LangRoot";
 import { StartSplash } from "@/components/StartSplash";
 
@@ -11,7 +12,9 @@ export default function Page() {
     <>
       <StartSplash />
       <LangRoot>
-        <Home />
+        <HomeUpdate>
+          <Home />
+        </HomeUpdate>
       </LangRoot>
     </>
   );

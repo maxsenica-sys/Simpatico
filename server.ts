@@ -6,6 +6,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { sanitizeLang } from "./shared/lang";
 import type { ClientMsg } from "./shared/protocol";
 import { clientError, dashboard, feedback, source } from "./server/admin";
+import { appUpdateRoute, crashRoute } from "./server/crash";
 import { getIceServers } from "./server/ice";
 import { startPhrasebookSchedule } from "./server/phrasebook";
 import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
@@ -89,6 +90,8 @@ const server = createServer((req, res) => {
     res.writeHead(308, { Location: to, "Cache-Control": "public, max-age=86400" });
     return void res.end();
   }
+  // "Please update" for old iPhone app builds (server/crash.ts): the same answer from every server.
+  if (path === "/api/app/update" && req.method === "GET") return appUpdateRoute(res);
   if (!isMain && (path.startsWith("/api/") || path === "/admin")) {
     req.resume();
     res.writeHead(307, toMain);
@@ -96,6 +99,7 @@ const server = createServer((req, res) => {
   }
   if (path === "/api/feedback" && req.method === "POST") return void feedback(req, res);
   if (path === "/api/client-error" && req.method === "POST") return void clientError(req, res);
+  if (path === "/api/diag/crash" && req.method === "POST") return void crashRoute(req, res);
   if (path === "/api/source" && req.method === "POST") return void source(req, res);
   if (path === "/admin" && req.method === "GET") return dashboard(typeof url.query.token === "string" ? url.query.token : undefined, res);
   if (path === "/api/push/key" && req.method === "GET") return pushKey(res);

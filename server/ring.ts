@@ -10,7 +10,8 @@ import type { RingMsg, RingSent } from "../shared/protocol";
  *    notifications taken), so that after a few seconds without a ring the caller can be told
  *    plainly that their phone didn't ring ("unreached");
  *  - a quick answer from the other person without joining ("can't talk" / "call you back soon");
- *  - a one-time token so that answer (and a phone's delivery receipt) can come straight from a push.
+ *  - a one-time token so that answer (and a phone's delivery receipt) can come straight from a push;
+ *  - whether it has rung for RING_TIMEOUT_MS without an answer ("no answer", like a phone: it stops).
  * Nothing is written to disk, and a ring is forgotten when the caller leaves or someone joins.
  */
 export type RingReply = "busy" | "soon";
@@ -28,9 +29,15 @@ export type Ring = {
   /** The caller has been told "ringing"; or "unreached", and what was sent instead. */
   ringing: boolean;
   unreached: RingSent | null;
+  /** Nobody answered in RING_TIMEOUT_MS: it rings nowhere any more, and the caller has been told. */
+  over: boolean;
+  /** The caller's name, for a missed call on a call card (server/calling.ts). Memory only. */
+  name?: string;
 };
 
 const RING_MS = 3 * 60_000;
+/** A call rings this long, like a phone's, then stops on every phone: "No answer" for the caller, a missed call for them. */
+export const RING_TIMEOUT_MS = 40_000;
 /** How long after the ring went out, with nothing confirmed, the caller is told their phone didn't ring. */
 export const UNREACHED_MS = 8_000;
 const rings = new Map<string, Ring>();
@@ -45,7 +52,7 @@ function drop(code: string) {
 /** `seat` has just sat down alone in room `code`. */
 export function ringStart(code: string, seat: string, now = Date.now()): Ring {
   drop(code);
-  const ring: Ring = { from: seat, at: now, reply: null, token: randomBytes(18).toString("base64url"), pending: 0, voip: 0, notified: 0, ringing: false, unreached: null };
+  const ring: Ring = { from: seat, at: now, reply: null, token: randomBytes(18).toString("base64url"), pending: 0, voip: 0, notified: 0, ringing: false, unreached: null, over: false };
   rings.set(code, ring);
   byToken.set(ring.token, code);
   if (rings.size > 20_000) for (const [c, r] of rings) if (now - r.at > RING_MS) drop(c);
@@ -55,6 +62,11 @@ export function ringStart(code: string, seat: string, now = Date.now()): Ring {
 /** Someone joined, or the caller left: nothing is ringing in this room any more. */
 export function ringEnd(code: string) {
   drop(code);
+}
+
+/** The ring in this room as it stands, whether or not the caller is still there. */
+export function ringOf(code: string): Ring | null {
+  return rings.get(code) ?? null;
 }
 
 /** Who is calling in this room (their seat), whether or not they are still there. */
@@ -95,7 +107,7 @@ export function ringNotShown(ring: Ring) {
  * never after a quick answer. It may come after "unreached" (they opened the app later).
  */
 export function ringConfirmed(ring: Ring): boolean {
-  if (ring.ringing || ring.reply) return false;
+  if (ring.ringing || ring.reply || ring.over) return false;
   ring.ringing = true;
   return true;
 }
@@ -107,7 +119,7 @@ export function ringConfirmed(ring: Ring): boolean {
  * to send receipts, or a receipt on its way). Null: not (or not yet).
  */
 export function ringUnreached(ring: Ring, now = Date.now()): RingSent | null {
-  if (ring.ringing || ring.reply || ring.unreached || now - ring.at < UNREACHED_MS || ring.pending > 0 || ring.voip > 0) return null;
+  if (ring.ringing || ring.reply || ring.over || ring.unreached || now - ring.at < UNREACHED_MS || ring.pending > 0 || ring.voip > 0) return null;
   ring.unreached = ring.notified > 0 ? "notification" : "none";
   return ring.unreached;
 }
@@ -115,9 +127,20 @@ export function ringUnreached(ring: Ring, now = Date.now()): RingSent | null {
 /** Where this ring stands for the caller now (to tell them again after their connection came back). */
 export function ringNow(ring: Ring): RingMsg | null {
   if (ring.reply) return { t: "ring", state: ring.reply };
+  if (ring.over) return { t: "ring", state: "no-answer" };
   if (ring.ringing) return { t: "ring", state: "ringing" };
   if (ring.unreached) return { t: "ring", state: "unreached", sent: ring.unreached };
   return null;
+}
+
+/**
+ * Has this ring gone RING_TIMEOUT_MS without an answer? Then it is over (true, once): it stops
+ * ringing everywhere and the caller is told "No answer". Not after a quick answer ("can't talk").
+ */
+export function ringTimedOut(ring: Ring, now = Date.now()): boolean {
+  if (ring.over || ring.reply || now - ring.at < RING_TIMEOUT_MS) return false;
+  ring.over = true;
+  return true;
 }
 
 export function roomOfToken(token: string): string | null {

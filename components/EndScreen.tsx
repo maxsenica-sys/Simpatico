@@ -101,7 +101,7 @@ export function EndScreen({
                 {noStore ? t("talkSaveFile") : t("viewConversation")}
               </button>
             )}
-            <Link className="tile primary end-done" href="/">
+            <Link className="tile primary end-done" href="/" replace>
               {t("done")}
             </Link>
           </nav>

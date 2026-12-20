@@ -56,8 +56,9 @@ try {
   const call = async () => {
     await max.getByRole("button", { name: "Video call Ezgi" }).click();
     await max.waitForURL(new RegExp(`/r/${pair}$`));
-    await max.getByRole("button", { name: /join with video/i }).click();
-    await max.getByText(/Calling Ezgi…|Ringing…/).waitFor({ timeout: 10000 });
+    // Ringing from the tap, the calling screen with Ezgi's name (lib/joinNow.ts, components/Calling.tsx).
+    await max.getByText(/Calling…|Ringing…/).waitFor({ timeout: 10000 });
+    await max.getByRole("heading", { name: "Ezgi" }).waitFor({ timeout: 3000 });
     if (await max.getByText(/Invite someone|Send invite|Copy link/).count()) throw new Error("an invite box is shown while calling a contact");
   };
   const incoming = () => ezgi.getByRole("alertdialog", { name: "Max is calling" });
@@ -95,7 +96,6 @@ try {
   await incoming().waitFor({ timeout: 20000 });
   await ezgi.getByRole("button", { name: "Accept" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pair}$`));
-  await ezgi.getByRole("button", { name: /join with video/i }).click();
   await connected(max);
   await connected(ezgi);
 

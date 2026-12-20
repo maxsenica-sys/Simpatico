@@ -12,6 +12,9 @@ import { useLang } from "./LangRoot";
 import { startRingtone } from "@/lib/ringtone";
 import { markRingAnswered as markAnswered, ringsAnswered as answered, usePresence, type Waiting } from "@/lib/waiting";
 import { Avatar } from "./Avatar";
+import { answerCall } from "@/lib/joinNow";
+import { noteRingShown } from "@/lib/missed";
+import { colorFor } from "./Recent";
 
 function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toLocaleUpperCase() ?? "").join("");
@@ -71,6 +74,10 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
   const t = useT();
   const router = useRouter();
   useEffect(() => startRingtone(), []);
+  // Seen ringing here: if it goes unanswered, it isn't news later (lib/missed.ts).
+  useEffect(() => {
+    if (ring.ringAt) noteRingShown(ring.room, ring.ringAt);
+  }, [ring.room, ring.ringAt]);
   const reply = (r: "busy" | "soon") => {
     void fetch("/api/ring/reply", {
       method: "POST",
@@ -83,9 +90,9 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
   return (
     <div className="incoming" role="alertdialog" aria-modal="true" aria-label={t("incomingCall", { name: ring.name })}>
       <div className="incoming-who">
-        <Avatar className="avatar incoming-av" photo={ring.person?.photo} fallback={initials(ring.name)} />
-        <h2>{ring.name}</h2>
-        <p>{t("incomingCall", { name: ring.name })}</p>
+        <Avatar className="avatar incoming-av" photo={ring.person?.photo} fallback={initials(ring.name)} style={{ background: colorFor(ring.name) }} />
+        <h2 dir="auto">{ring.name}</h2>
+        <p>{t("videoCall")}</p>
       </div>
       <div className="incoming-actions">
         <button className="incoming-soon" onClick={() => reply("soon")}>
@@ -104,7 +111,8 @@ function Card({ ring, onDone }: { ring: Waiting; onDone: () => void }) {
             className="incoming-btn accept"
             onClick={() => {
               onDone();
-              router.push(`/r/${ring.room}`);
+              // Straight into the call, as on a phone (lib/joinNow.ts): no join screen to tap through.
+              answerCall(ring.room, (path) => router.push(path));
             }}
           >
             <span className="incoming-ico" aria-hidden="true">

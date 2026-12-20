@@ -21,6 +21,8 @@ import { PersonSheet, RecentRow } from "./Recent";
 import { loadRecent, type RecentPerson } from "@/lib/recent";
 import { usePresence, useStillWaiting } from "@/lib/waiting";
 import { samePerson } from "@/lib/recent";
+import { placeCall } from "@/lib/joinNow";
+import { MissedBanner } from "./MissedBanner";
 
 type InstallEvent = Event & { prompt: () => Promise<void> };
 
@@ -101,7 +103,7 @@ export function Home() {
           in the layout (display: contents) and everything is one column. */}
       <div className="home-main">
         {first && (
-          <button className="waiting-banner" onClick={() => router.push(`/r/${first.room}`)}>
+          <button className="waiting-banner" onClick={() => placeCall(first.room, (path) => router.push(path))}>
             <span className="waiting-av">
               <Avatar photo={first.person?.photo} fallback={initials(first.name)} />
               <span className="live-dot" aria-hidden="true" />
@@ -114,6 +116,8 @@ export function Home() {
           </button>
         )}
 
+        {/* A call that rang here while I wasn't in the app (lib/missed.ts). */}
+        <MissedBanner hide={waiting.map((w) => w.room)} />
         {/* First time here: what this is, in the app's own words. */}
         {firstTime && !first && <h1 className="slogan home-slogan">{t("slogan")}</h1>}
 
@@ -176,7 +180,7 @@ export function Home() {
             onCall={(p, color) => {
               // Only people from before private rooms existed (none shared yet) get their sheet, with an invite.
               const room = callRoom(p);
-              if (room) router.push(`/r/${room}`);
+              if (room) placeCall(room, (path) => router.push(path));
               else setPerson({ p, color });
             }}
             headRight={
@@ -241,7 +245,8 @@ export function Home() {
           onClose={() => setPerson(null)}
           onCalling={() => {
             const room = callRoom(person.p);
-            router.push(room ? `/r/${room}` : new URL(myLink).pathname);
+            if (room) placeCall(room, (path) => router.push(path));
+            else router.push(new URL(myLink).pathname);
           }}
           onRemoved={() => {
             setPerson(null);

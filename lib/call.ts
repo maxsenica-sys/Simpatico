@@ -6,7 +6,7 @@ import type { ParticipantLang } from "@/shared/lang";
 import { validPhoto } from "./photo";
 import { validKey } from "./pair";
 import { noteSpoken } from "./prefs";
-import type { CaptionStage, CaptionState, CaptionStyle, Gender, SpeakerProfile, ClientMsg, PeerInfo, PeerStatus, RoomKind, ServerMsg, SignalData } from "@/shared/protocol";
+import type { CaptionStage, CaptionState, CaptionStyle, Gender, SpeakerProfile, ClientMsg, PeerInfo, PeerStatus, RingState, RoomKind, ServerMsg, SignalData } from "@/shared/protocol";
 import { TYPED_MAX } from "@/shared/protocol";
 import { MicCapture } from "./audio";
 import { WeakPrompt } from "./weakPrompt";
@@ -70,6 +70,12 @@ export type Participant = PeerInfo & {
   photo: string | null;
   /** Their phone's private key (for our shared "call again" room); never sent to the server. */
   key: string | null;
+  /**
+   * Their connection to the server is down: "paused" (their captions can't reach anyone, though
+   * the call may still be up), or "reloading" (their page went away, most often a reload: they
+   * are on their way back). Null while it's up.
+   */
+  linkDown: "paused" | "reloading" | null;
 };
 
 export type CallState = {
@@ -80,8 +86,11 @@ export type CallState = {
   peerLeft: string | null;
   /** One-to-one: the call ended because the other person left (their name), not because I hung up. */
   endedBy: string | null;
-  /** While I wait alone: their phone is ringing ("seen"), or they answered without joining. */
-  ring: "seen" | "busy" | "soon" | null;
+  /**
+   * While I wait alone: how the call is going (shared/protocol.ts RingState): really ringing on
+   * their side, nothing rang, their quick answer, or no answer in time.
+   */
+  ring: RingState | null;
   /** I joined without a microphone (permission refused): tapping Mic asks again. */
   noMic: boolean;
   reconnecting: boolean;
@@ -238,7 +247,8 @@ export class CallController {
     private lang: ParticipantLang,
     /** Our local stream. Its tracks change as the camera turns on/off or is recovered. */
     readonly local: MediaStream,
-    private opts: { audioOnly?: boolean; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; voiceFocus?: boolean; gender?: Gender; profile?: SpeakerProfile; photo?: string | null; key?: string } = {},
+    /** `resume`: back to a call this page was in before a reload (lib/joinNow.ts): if nobody is there any more, it has ended. */
+    private opts: { audioOnly?: boolean; name?: string; inRoom?: boolean; captionStyle?: CaptionStyle; voiceFocus?: boolean; gender?: Gender; profile?: SpeakerProfile; photo?: string | null; key?: string; resume?: boolean } = {},
   ) {
     const hasVideo = local.getVideoTracks().some((t) => t.readyState === "live");
     const audioOnly = !!opts.audioOnly;
@@ -341,7 +351,10 @@ export class CallController {
     if (!muted && this.state.noMic) return void this.enableMic();
     for (const t of this.local.getAudioTracks()) t.enabled = !muted;
     if (this.mic) this.mic.enabled = !muted;
+    const was = this.state.muted;
     this.set({ muted });
+    // The others see a small mic-off sign by my name (a new connection says it as it joins).
+    if (was !== muted) this.send({ t: "set-muted", muted });
   }
 
   /**
@@ -362,6 +375,7 @@ export class CallController {
       this.startMic(track);
       this.watchLocalTracks();
       this.set({ noMic: false, muted: false });
+      this.send({ t: "set-muted", muted: false });
       this.setProblem("mic-blocked", false);
       this.sendAllStatus();
       this.log("mic_enabled_late");
@@ -866,6 +880,8 @@ export class CallController {
           profile: this.opts.profile,
           inRoom: this.state.inRoom,
           presence: callPresence(this.opts.name),
+          muted: this.state.muted,
+          resume: this.opts.resume || undefined,
         } satisfies ClientMsg),
       );
     };
@@ -979,12 +995,13 @@ export class CallController {
       captionStatus: "ok",
       photo: this.participant(info.id)?.photo ?? null,
       key: this.participant(info.id)?.key ?? null,
+      linkDown: null,
     };
   }
 
   private upsertParticipant(info: PeerInfo) {
     const existing = this.participant(info.id);
-    if (existing) this.patchParticipant(info.id, { name: info.name, lang: info.lang, inRoom: info.inRoom });
+    if (existing) this.patchParticipant(info.id, { name: info.name, lang: info.lang, inRoom: info.inRoom, muted: !!info.muted });
     else this.set({ participants: [...this.state.participants, this.newParticipant(info)], peerLeft: null, ring: null });
     this.set({ names: { ...this.state.names, [info.id]: info.name }, peak: Math.max(this.state.peak, this.state.participants.length) });
     if (!this.state.activeId) this.set({ activeId: info.id });
@@ -1050,6 +1067,15 @@ export class CallController {
           this.restarted = null;
         }
         this.set({ reconnecting: false, kind: msg.kind, max: msg.max });
+        // Back after a reload, but the call is over: the other person has gone meanwhile.
+        if (this.opts.resume) {
+          this.opts.resume = false;
+          if (!msg.peers.length && msg.kind === "pair") {
+            this.leave();
+            this.set({ endedBy: "" });
+            break;
+          }
+        }
         const present = new Set(msg.peers.map((p) => p.id));
         for (const p of this.state.participants) if (!present.has(p.id)) this.removeParticipant(p.id);
         for (const info of msg.peers) {
@@ -1081,6 +1107,9 @@ export class CallController {
         break;
       case "peer-info":
         this.upsertParticipant(msg.peer);
+        break;
+      case "peer-link":
+        this.patchParticipant(msg.peer, { linkDown: msg.up ? null : msg.closing ? "reloading" : "paused" });
         break;
       case "signal":
         this.onSignal(msg.from, msg.data);

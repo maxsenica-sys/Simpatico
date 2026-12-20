@@ -175,11 +175,10 @@ try {
   await row().getByText("Yes, call me").waitFor({ timeout: 5000 });
   await yes.getByRole("button", { name: "Call Ezgi" }).click();
   await max.waitForURL(new RegExp(`/r/${pair}$`));
-  await max.getByRole("button", { name: /join with video/i }).click();
+  // Ringing from the tap, and Accept joins at once (lib/joinNow.ts): no Join screens.
   await ezgi.getByRole("alertdialog", { name: "Max is calling" }).waitFor({ timeout: 20000 });
   await ezgi.getByRole("button", { name: "Accept" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pair}$`));
-  await ezgi.getByRole("button", { name: /join with video/i }).click();
   await connected(max);
   await connected(ezgi);
 

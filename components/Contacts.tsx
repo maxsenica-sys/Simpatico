@@ -9,6 +9,7 @@ import { usePresence, useStillWaiting } from "@/lib/waiting";
 import { BackButton } from "./BackButton";
 import { LinkSheet } from "./LinkSheet";
 import { PersonSheet, RecentRow } from "./Recent";
+import { placeCall } from "@/lib/joinNow";
 import { TabBar } from "./TabBar";
 
 /**
@@ -69,7 +70,7 @@ export function Contacts() {
             onOpen={(p, color) => setPerson({ p, color })}
             onCall={(p, color) => {
               const room = callRoom(p);
-              if (room) router.push(`/r/${room}`);
+              if (room) placeCall(room, (path) => router.push(path));
               else setPerson({ p, color });
             }}
           />
@@ -88,7 +89,8 @@ export function Contacts() {
           onClose={() => setPerson(null)}
           onCalling={() => {
             const room = callRoom(person.p);
-            router.push(room ? `/r/${room}` : new URL(myLink).pathname);
+            if (room) placeCall(room, (path) => router.push(path));
+            else router.push(new URL(myLink).pathname);
           }}
           onRemoved={() => {
             setPerson(null);

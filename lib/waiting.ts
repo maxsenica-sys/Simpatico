@@ -5,6 +5,7 @@ import { myCallCode } from "./profile";
 import { loadRecent, samePerson, type RecentPerson } from "./recent";
 import { isBlockedName } from "./blocks";
 import { noteMyAsks, PRESENCE_NOW, type AskIn, type MyAsk } from "./ask";
+import { noteMissedCalls } from "./missed";
 
 /** `ringAt`: they are alone in the room, calling (when the ring began, to tell one ring from the next). */
 export type Waiting = { name: string; room: string; person: RecentPerson | null; ringAt?: number };
@@ -44,6 +45,8 @@ type Answer = {
   ringing?: Record<string, number>;
   asks?: Record<string, { name: string; token: string; at: number }>;
   answers?: Record<string, MyAsk>;
+  /** Calls to this phone nobody answered (lib/missed.ts keeps them from here on). */
+  missed?: Record<string, { id: number; ago: number; name: string }>;
 };
 
 /**
@@ -137,6 +140,7 @@ export function usePresence(recent: RecentPerson[], me: string, opts: { announce
             asks.push({ room, name: person?.name ?? a.name, token: a.token, at: a.at, person });
           }
           noteMyAsks(res.answers ?? {});
+          noteMissedCalls(Object.fromEntries(Object.entries(res.missed ?? {}).filter(([, m]) => !isBlockedName(m.name))));
           if (live) setState({ waiting: waiting.filter((w) => !isBlockedName(w.name)), active: active.filter((p) => !isBlockedName(p.name)), seen, asks: asks.filter((a) => !isBlockedName(a.name)) });
         } catch {}
       }

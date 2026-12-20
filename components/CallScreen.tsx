@@ -32,6 +32,10 @@ import { usePhoneCall } from "@/lib/phoneCalls";
 import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
 import { OwnWords } from "./OwnWords";
+import { forgetLiveCall, useResumeNote } from "@/lib/joinNow";
+import { Calling, NoAnswer } from "./Calling";
+import { MicOffBadge, PeerMutedLine, SameRoomPrompt } from "./CallNotes";
+import { colorFor } from "./Recent";
 import { EndScreen } from "./EndScreen";
 import { CaptionsSheet } from "./CaptionsSheet";
 import { useDismiss, useLongPress } from "@/lib/useDismiss";
@@ -49,6 +53,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   // Phone app calls (lib/phoneCalls.ts): the phone's own call system knows this call while it
   // lasts. Does nothing outside the iPhone app, or where the person turned it off.
   usePhoneCall(call);
+  // A reload in the middle of the call comes straight back into it (lib/joinNow.ts).
+  useResumeNote(call, s);
   // Someone joined (first connection) or left: chime, buzz, and say so in the tab title when
   // the page is in the background, so a phone left on the table tells you the call started.
   const announced = useRef(new Set<string>());
@@ -128,9 +134,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
     const timer = setTimeout(() => setWaitedLong(true), 15_000);
     return () => clearTimeout(timer);
   }, [s.phase]);
-  // lib/call.ts keeps whatever ring state the server sends, but types only the older three
-  // (shared/protocol.ts, RingState): "ringing" and "unreached" arrive here as they are.
-  const ring = s.ring as RingState | null;
+  const ring: RingState | null = s.ring;
   // Their phone didn't ring: whether a notification went to them instead (the socket message says
   // so, but lib/call.ts keeps only the state, so it is asked once). "unknown": couldn't ask.
   const [unreached, setUnreached] = useState<RingSent | "unknown" | null>(null);
@@ -392,11 +396,25 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       try {
         call.cancel();
       } catch {}
-      window.location.assign("/");
+      forgetLiveCall();
+      // Replaced, so Back doesn't open the abandoned call again.
+      window.location.replace("/");
     }, DECLINED_MS);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [declinedNow]);
+  // Nobody answered in time (server/calling.ts stopped the ring on their phones too): this side
+  // stops as well, and the whole screen says so with what to do instead (components/Calling.tsx).
+  // Someone calling by link alone (no name to call) keeps waiting, as before.
+  const noAnswer = !group && !!callee && s.startedAt === null && ring === "no-answer" && !s.participants.length;
+  useEffect(() => {
+    if (!noAnswer) return;
+    try {
+      call.cancel();
+    } catch {}
+    forgetLiveCall();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noAnswer]);
 
   if (s.phase === "ended") return <EndScreen call={call} s={s} talkId={talkRef.current().id} onStore={() => stash(false)} onSave={save} onRejoin={onRejoin} storeFailed={storeFailed} />;
   if (s.phase === "limit")
@@ -404,7 +422,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   if (s.phase === "unavailable")
     return (
       <Notice title={t("personUnavailable")}>
-        <Link className="btn primary" href="/">
+        <Link className="btn primary" href="/" replace>
           {t("backHome")}
         </Link>
       </Notice>
@@ -412,7 +430,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   if (s.phase === "gone" || s.phase === "full" || s.phase === "replaced")
     return (
       <Notice title={s.phase === "gone" ? t("roomGone") : s.phase === "full" ? (group ? t("groupFull") : t("roomFull")) : t("replaced")}>
-        <Link className="btn primary" href="/">
+        <Link className="btn primary" href="/" replace>
           {t("startNew")}
         </Link>
       </Notice>
@@ -421,12 +439,14 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   const connected = s.phase === "connected";
   // Nobody has answered yet (e.g. a call started by accident): ending just goes back home.
   const neverConnected = s.startedAt === null;
-  // Always gets you home: even if something in the call has gone wrong, the page is replaced.
+  // Always gets you home: even if something in the call has gone wrong, the page is replaced (and
+  // left out of the way back, so Back doesn't open the abandoned call again).
   const goHome = () => {
     try {
       call.cancel();
     } catch {}
-    window.location.assign("/");
+    forgetLiveCall();
+    window.location.replace("/");
   };
   const end = () => {
     if (neverConnected) return goHome();
@@ -436,6 +456,9 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       goHome();
     }
   };
+  // Their page went away mid-call (most often a reload): their seat is kept for a moment
+  // (server/rooms.ts RELOAD_GRACE_MS) while they come back.
+  const returning = s.participants.find((p) => p.linkDown === "reloading");
   const status =
     s.phase === "waiting"
       ? s.peerLeft
@@ -448,7 +471,9 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       : s.phase === "joining" || s.phase === "connecting"
         ? s.reconnecting
           ? t("reconnecting")
-          : t("connecting")
+          : returning
+            ? t("peerReconnecting", { name: returning.name })
+            : t("connecting")
         : null;
 
   // Calling a person by name (not waiting with a link to send), and whether they answered "not now".
@@ -456,6 +481,9 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   const answeredAway = s.ring === "busy" || s.ring === "soon";
   // They declined ("can't talk right now") or will call back: like a phone, say so, then back home.
   const declined = calling && answeredAway && neverConnected;
+  // Calling someone by name, until they answer: the calling screen, like a phone (components/Calling.tsx).
+  const callingLook =
+    !group && !!callee && neverConnected && !declined && !noAnswer && (s.phase === "joining" || s.phase === "connecting" || (s.phase === "waiting" && !s.peerLeft));
 
   // What to show instead of the stage video, if anything.
   const settled = connectedAt !== null && now - connectedAt > NO_VIDEO_GRACE_MS;
@@ -467,6 +495,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         ? stage.videoOk
           ? null
           : "" // group: their avatar and name until their video is actually arriving
+        : stage.linkDown === "reloading" && !group
+        ? t("peerReconnecting", { name: stage.name }) // their page went away (a reload): on their way back
         : stage.bg && !stage.away && !group
         ? t("isOnVoice", { name: stage.name }) // their picture (or initials), and why there is no video
         : stageAudioOnly
@@ -485,7 +515,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
               : t("videoNotArriving")
             : null;
 
-  const ccState = worst([s.captionStatus, s.myCaptionStatus]);
+  // My connection to the server is coming back while the call itself carries on: no captions meanwhile.
+  const ccState = connected && s.reconnecting ? "paused" : worst([s.captionStatus, s.myCaptionStatus]);
   const showOwn = connected && s.ownLine && now - s.ownLine.at < OWN_LINE_MS;
   // Your own recent sentences, for the scrollable "You" panel.
   const ownLines = s.transcript.filter((l) => l.who === "me" && l.text.trim()).slice(-80);
@@ -589,6 +620,11 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       });
     if (ccState !== "ok")
       banners.push({ key: "cc", tone: "warn", text: ccState === "paused" ? t("captionsPaused") : t("captionsUnavailable") });
+    // Their connection to the server is down: the video may carry on, their captions can't. (One
+    // to one, "reconnecting" is said under their picture instead.)
+    for (const p of s.participants)
+      if (p.linkDown && (group || p.linkDown === "paused" || p.id !== stage?.id))
+        banners.push({ key: `link-${p.id}`, tone: "info", text: p.linkDown === "reloading" ? t("peerReconnecting", { name: p.name }) : t("peerCaptionsPaused", { name: p.name }) });
     if (s.noMic) {
       if (!s.problems.includes("mic-blocked")) banners.push({ key: "nomic", tone: "info", text: t("micOffTap") });
     } else if (s.muted) banners.push({ key: "muted", tone: "info", text: t("muted") });
@@ -624,7 +660,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
 
   return (
     <main
-      className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""}`}
+      className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${callingLook ? "calling-on" : ""}`}
       // The size picked (the stylesheet keeps it smaller on a phone on its side).
       style={{ ["--cap-pick" as string]: CAPTION_SIZES[prefs.size] }}
       // A tap on the picture brings back the people strip (groups).
@@ -634,7 +670,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           own answer is the message: no "Call ended" over a "will call you back soon". */}
       {declined && callee && typeof document !== "undefined" && createPortal(
         <div className="declined-screen" role="alertdialog" aria-modal="true" aria-label={t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}>
-          <Avatar className="avatar declined-av" photo={calleePhoto} fallback={initials(callee)} />
+          <Avatar className="avatar declined-av" photo={calleePhoto} fallback={initials(callee)} style={{ background: colorFor(callee) }} />
           <h2>{callee}</h2>
           <p>{t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}</p>
           <button className="btn secondary declined-home" onClick={goHome}>
@@ -642,6 +678,21 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           </button>
         </div>,
         document.body,
+      )}
+      {noAnswer && callee && <NoAnswer room={call.info.room} name={callee} photo={calleePhoto} shareUrl={shareUrl} />}
+      {callingLook && callee && (
+        <Calling
+          room={call.info.room}
+          s={s}
+          name={callee}
+          photo={calleePhoto}
+          unreached={unreached}
+          waitedLong={waitedLong}
+          shareUrl={shareUrl}
+          onMute={() => call.setMuted(!s.muted)}
+          onCamera={() => call.setCamera(!s.camOn)}
+          onEnd={goHome}
+        />
       )}
       {call.native ? (
         <NativeVideo
@@ -668,7 +719,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
 
       {placeholder !== null && stage && (
         <div className="no-video">
-          {group || stage.photo || stage.bg ? (
+          {group || stage.photo || stage.bg || stage.linkDown ? (
             <Avatar className={`avatar big ${stage.speaking ? "speaking" : ""}`} photo={stage.photo} fallback={initials(stage.name)} />
           ) : (
             <div className="no-video-icon" aria-hidden="true">
@@ -678,19 +729,19 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           {/* Just their name: reporting or blocking them is under More, out of reach of a stray tap. */}
           {stage.name && (
             <p className="stage-name" dir="auto">
-              {stage.name}
+              {stage.name} {stage.muted && <MicOffBadge name={stage.name} />}
             </p>
           )}
           {placeholder && <p>{placeholder}</p>}
         </div>
       )}
       {connected && stage?.name && placeholder === null && (
-        <span className={`stage-label ${now - labelSince > 5000 ? "quiet" : ""}`} dir="auto">
-          {stage.name}
+        <span className={`stage-label ${now - labelSince > 5000 && !stage.muted ? "quiet" : ""}`} dir="auto">
+          {stage.name} {stage.muted && <MicOffBadge name={stage.name} />}
         </span>
       )}
 
-      {status && !declined && (
+      {status && !declined && !callingLook && !noAnswer && (
         <div className="call-status">
           {!(calling && answeredAway) && <div className="spinner" aria-hidden="true" />}
           <p>{status}</p>
@@ -771,7 +822,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
             {s.inRoom && (
               <button className="cc-pill room-on" onClick={() => setMore(true)} aria-label={t("sameRoomQuiet")} title={t("sameRoomQuiet")}>
                 <span className="dot" />
-                {t("sameRoomPill")}
+                {!group && stage && !stage.inRoom ? t("sameRoomWaiting", { name: stage.name }) : t("sameRoomPill")}
               </button>
             )}
             </div>
@@ -921,6 +972,8 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
           </div>
         )}
 
+        {connected && !group && <SameRoomPrompt call={call} them={stage} mine={s.inRoom} />}
+
         {(banners.length > 0 || (connected && ownLines.length > 0)) && (
           <div className="banners" onClick={(e) => e.stopPropagation()}>
             {banners.map((b) => (
@@ -941,7 +994,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         )}
       </div>
 
-      {s.camOn && s.selfVideo && (
+      {s.camOn && s.selfVideo && !callingLook && (
         <SelfView
           stream={s.selfVideo}
           mirror={facingMirror(s)}
@@ -954,6 +1007,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
         />
       )}
 
+      {connected && !group && stage?.muted && stage.name && <PeerMutedLine name={stage.name} />}
       {prefs.long === "room" ? (
         <CaptionBox captions={s.captions} names={names} lang={call.info.lang.reads} speaking={connected && anySpeaking} whole />
       ) : (
@@ -1056,6 +1110,7 @@ function PersonTile({ p, active, pinned, showVideo, label, onTap, onLong }: { p:
         <Avatar photo={p.photo} fallback={initials(p.name)} />
       )}
       <span className="person-name" dir="auto">
+        {p.muted && <MicOffBadge name={p.name} />}
         {p.name}
       </span>
       <span className="person-lang">{langInfo(p.lang.speaks).native}</span>

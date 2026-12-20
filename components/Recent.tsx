@@ -8,6 +8,7 @@ import { loadProfile } from "@/lib/profile";
 import { notifyEnabled, pushPermission, refreshPushPermission, setNotify } from "@/lib/push";
 import { forgetRecent, loadRecent, samePerson, type RecentPerson } from "@/lib/recent";
 import { activeLabel, type Waiting } from "@/lib/waiting";
+import { missedFrom, useMissed } from "@/lib/missed";
 import { baseLang } from "@/shared/lang";
 import { Avatar } from "./Avatar";
 import { ReportSheet } from "./ReportSheet";
@@ -42,6 +43,12 @@ export function when(at: number) {
   if (days <= 1) return cap(new Intl.RelativeTimeFormat(lang, { numeric: "auto" }).format(-days, "day"));
   if (days < 7) return cap(new Intl.DateTimeFormat(lang, { weekday: "short" }).format(at));
   return new Intl.DateTimeFormat(lang, { day: "numeric", month: "short" }).format(at);
+}
+
+/** When a missed call rang: the time today ("14:02"), else the day. */
+export function missedWhen(at: number) {
+  const today = new Date().toDateString() === new Date(at).toDateString();
+  return today ? new Intl.DateTimeFormat(uiLang(), { hour: "numeric", minute: "2-digit" }).format(at) : when(at);
 }
 
 function duration(seconds: number) {
@@ -102,6 +109,8 @@ export function RecentRow({
   const t = useT();
   // "Are you free?" questions I've sent, and their answers (lib/ask.ts).
   const asked = useMyAsks();
+  // Calls from them nobody answered here, since we last talked (lib/missed.ts).
+  const missed = useMissed();
   return (
     <section className="recent" aria-label={title ?? t("recentTitle")}>
       <div className="recent-head">
@@ -117,10 +126,11 @@ export function RecentRow({
           const seenLabel = p.pair ? activeLabel(seen[p.pair]) : null;
           // After "Waiting now": their answer (a yes is the moment to call), else a quiet "Asked"
           // (the green dot still says they're active now).
-          const sub = isWaiting ? t("waitingNow") : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : seenLabel ? (seenLabel.key === "activeAgo" ? t("activeAgo", { n: String(seenLabel.n) }) : t(seenLabel.key)) : when(p.at);
+          const miss = isWaiting ? null : missedFrom(p, missed);
+          const sub = isWaiting ? t("waitingNow") : miss ? t("missedCall", { time: missedWhen(miss.at) }) : ask?.reply ? t(REPLY_KEY[ask.reply]) : ask ? t("askAsked") : isActive ? t("activeNow") : seenLabel ? (seenLabel.key === "activeAgo" ? t("activeAgo", { n: String(seenLabel.n) }) : t(seenLabel.key)) : when(p.at);
           const askClass = isWaiting || !ask ? "" : ask.reply ? `ask-${ask.reply}` : "asked";
           return (
-            <div key={p.name} className={`rp ${isWaiting ? "waiting" : ""} ${isActive ? "active" : ""} ${askClass}`}>
+            <div key={p.name} className={`rp ${isWaiting ? "waiting" : ""} ${isActive ? "active" : ""} ${askClass} ${miss ? "missed" : ""}`}>
               <button type="button" className="rp-open" onClick={() => onOpen(p, color)}>
                 <span className="rp-ring">
                   <Avatar className="rp-av" photo={p.photo} fallback={initials(p.name)} style={{ background: color }} />

@@ -107,5 +107,59 @@ console.log("✓ release: quiet echoes ignored, real new speaker admitted");
   console.log("✓ the app's own engine is told how its sound is doing, and hands its seat to the page");
 }
 
+// A reload in the middle of a call: the seat waits RELOAD_GRACE_MS (not the moment a closed page
+// gets) and the other person is told "reconnecting", then "back". Alone in the room (a ring
+// nobody answered), a closed page still leaves at once. Mute is told to the others as it changes.
+{
+  const { disconnect, info, pageClosing, setMuted, CLOSED_GRACE_MS, RELOAD_GRACE_MS } = await import("../server/rooms");
+  assert.ok(RELOAD_GRACE_MS > CLOSED_GRACE_MS && RELOAD_GRACE_MS <= 20_000);
+  const duo = createRoom("pair")!;
+  const wa = fakeWs();
+  const wb = fakeWs();
+  const a = seat(duo, "max-000005", lang("en-AU"), wa, { name: "Max" });
+  const b = seat(duo, "ezgi-00005", lang("tr-TR"), wb, { name: "Ezgi", muted: true });
+  assert.ok(a !== "room-full" && b !== "room-full");
+  const [X, Y] = [a, b].map((r) => (r as Exclude<typeof r, "room-full">).peer);
+  assert.equal(Y.muted, true, "joined muted");
+  assert.equal(info(Y).muted, true, "and the others are told so as she joins (server.ts peer-joined)");
+
+  setMuted(duo, Y, false);
+  assert.deepEqual(wa.sent.at(-1), { t: "peer-info", peer: { id: Y.id, name: "Ezgi", lang: lang("tr-TR"), inRoom: false } }, "unmuted: no mic-off sign");
+  const n = wa.sent.length;
+  setMuted(duo, Y, false);
+  assert.equal(wa.sent.length, n, "nothing to tell when nothing changed");
+  setMuted(duo, Y, true);
+  assert.equal(wa.sent.at(-1).peer.muted, true);
+  console.log("✓ muting is told to the others (and on joining), once per change");
+
+  // Ezgi's page reloads: the closing beacon, then the socket goes.
+  pageClosing(duo, Y);
+  disconnect(duo, Y, wb);
+  assert.deepEqual(wa.sent.at(-1), { t: "peer-link", peer: Y.id, up: false, closing: true }, "Max sees 'Ezgi is reconnecting'");
+  await new Promise((r) => setTimeout(r, CLOSED_GRACE_MS + 300));
+  assert.ok(duo.peers.has(Y.id), "her seat is kept longer than a closed page's");
+  assert.ok(!wa.sent.some((m: { t: string }) => m.t === "peer-left"), "and nobody is told she left");
+  const back = fakeWs();
+  seat(duo, Y.id, lang("tr-TR"), back, { name: "Ezgi", muted: true });
+  assert.deepEqual(wa.sent.at(-1), { t: "peer-link", peer: Y.id, up: true }, "back: on the same seat");
+  // Only the connection to the server dropped (no beacon): captions paused, the seat waits as ever.
+  disconnect(duo, X, wa);
+  assert.deepEqual(back.sent.at(-1), { t: "peer-link", peer: X.id, up: false }, "Ezgi sees 'Max's captions are paused'");
+  seat(duo, X.id, lang("en-AU"), fakeWs(), { name: "Max" });
+  assert.deepEqual(back.sent.at(-1), { t: "peer-link", peer: X.id, up: true });
+
+  // Alone (calling, nobody answered yet): a closed page leaves after the usual moment.
+  const solo = createRoom("pair")!;
+  const ws = fakeWs();
+  const s1 = seat(solo, "max-000006", lang("en-AU"), ws, { name: "Max" });
+  assert.ok(s1 !== "room-full");
+  pageClosing(solo, s1.peer);
+  disconnect(solo, s1.peer, ws);
+  await new Promise((r) => setTimeout(r, CLOSED_GRACE_MS + 300));
+  assert.ok(!solo.peers.has(s1.peer.id), "a closed page with nobody else there leaves at once");
+  for (const p of duo.peers.values()) if (p.graceTimer) clearTimeout(p.graceTimer);
+  console.log("✓ a reload mid-call keeps the seat and says 'reconnecting', then 'back'; a dropped socket says captions are paused");
+}
+
 console.log("\nROOM TESTS PASSED");
 process.exit(0);

@@ -26,6 +26,12 @@ export const SEAT_GRACE_MS = 90 * 1000;
  * this long, not SEAT_GRACE_MS, before the others are told the person left.
  */
 export const CLOSED_GRACE_MS = 1500;
+/**
+ * The same, in the middle of a call with someone (a reload: iOS Safari reloads a page it had to
+ * put away for memory). The others see "{name} is reconnecting…" (peer-link) meanwhile, and the
+ * page comes back to the call by itself, on the same seat (lib/joinNow.ts).
+ */
+export const RELOAD_GRACE_MS = 15_000;
 /** Settled caption lines kept in memory per room, for "Not right?" reports. */
 const RECENT_LINES = 200;
 /**
@@ -51,6 +57,8 @@ export type Peer = {
   name: string;
   lang: ParticipantLang;
   inRoom: boolean;
+  /** Their microphone is off (told to the others as a mic-off sign by their name). */
+  muted: boolean;
   ws: WebSocket | null;
   graceTimer: NodeJS.Timeout | null;
   /** When the page said it was closing (see CLOSED_GRACE_MS); cleared when the person is back. */
@@ -144,7 +152,7 @@ export function send(ws: WebSocket | null | undefined, msg: ServerMsg) {
 export function info(p: Peer): PeerInfo {
   // The others need to know what this person speaks and reads, not the languages they were heard in before.
   const { speaks, reads, ui } = p.lang;
-  return { id: p.id, name: p.name, lang: { speaks, reads, ui }, inRoom: p.inRoom };
+  return { id: p.id, name: p.name, lang: { speaks, reads, ui }, inRoom: p.inRoom, ...(p.muted ? { muted: true } : {}) };
 }
 
 /** Soniox's language hints for someone who turned on detection: theirs first, then the call's, then learned ones. */
@@ -242,7 +250,7 @@ export function seat(
   peerId: string,
   lang: ParticipantLang,
   ws: WebSocket,
-  opts: { name?: string; inRoom?: boolean; device?: string; captionStyle?: unknown; gender?: unknown; profile?: unknown; native?: boolean } = {},
+  opts: { name?: string; inRoom?: boolean; device?: string; captionStyle?: unknown; gender?: unknown; profile?: unknown; native?: boolean; muted?: unknown } = {},
 ): { peer: Peer; fresh: boolean } | "room-full" {
   let peer = room.peers.get(peerId);
   let fresh = false;
@@ -255,11 +263,12 @@ export function seat(
     }
     const used = new Set([...room.peers.values()].map((p) => p.label));
     const label = [...LABELS].find((l) => !used.has(l)) ?? `P${room.peers.size + 1}`;
-    peer = { id: peerId, label, name: "", lang, inRoom: false, ws: null, graceTimer: null, pipelines: new Map(), primaryKey: null, speaking: false, captionStyle: "instant", profile: {}, mediaKey: newMediaKey(), missed: [] };
+    peer = { id: peerId, label, name: "", lang, inRoom: false, muted: false, ws: null, graceTimer: null, pipelines: new Map(), primaryKey: null, speaking: false, captionStyle: "instant", profile: {}, mediaKey: newMediaKey(), missed: [] };
     room.peers.set(peerId, peer);
     fresh = true;
   }
   if (peer.ws && peer.ws !== ws) peer.ws.close(4000, "replaced");
+  const wasDown = !fresh && !peer.ws;
   if (peer.graceTimer) clearTimeout(peer.graceTimer);
   peer.graceTimer = null;
   peer.closingAt = null;
@@ -271,6 +280,8 @@ export function seat(
   peer.gender = opts.gender === "m" || opts.gender === "f" ? opts.gender : undefined;
   peer.profile = cleanProfile(opts.profile);
   peer.native = !!opts.native;
+  // Not said (the iPhone app's own engine reconnecting by itself): as it was.
+  if (typeof opts.muted === "boolean") peer.muted = opts.muted;
   room.emptySince = null;
   const connected = [...room.peers.values()].filter((p) => p.ws).length;
   room.stats.people.add(peerId);
@@ -280,6 +291,7 @@ export function seat(
   if (connected >= 2) room.stats.startedAt ??= Date.now();
   updatePipelines(room);
   if (!fresh) broadcast(room, { t: "peer-info", peer: info(peer) }, peer);
+  if (wasDown) broadcast(room, { t: "peer-link", peer: peer.id, up: true }, peer);
   return { peer, fresh };
 }
 
@@ -331,6 +343,13 @@ export function setInRoom(room: Room, peer: Peer, inRoom: boolean) {
   broadcast(room, { t: "peer-info", peer: info(peer) }, peer);
 }
 
+/** Their microphone went off or on: the others are told (a mic-off sign by their name). */
+export function setMuted(room: Room, peer: Peer, muted: boolean) {
+  if (peer.muted === muted) return;
+  peer.muted = muted;
+  broadcast(room, { t: "peer-info", peer: info(peer) }, peer);
+}
+
 /**
  * A call run in the iPhone app's own engine (NativeCall.swift) keeps the connection messages to
  * itself, so its page can't see whether sound arrives. When the 2 s "status" passes between two
@@ -359,6 +378,16 @@ export function handOver(peer: Peer, ws: WebSocket) {
   ws.close(4000, "replaced");
 }
 
+/** Someone else in the room is connected: a call (or a group) is going on, not a ring. */
+function inCall(room: Room, peer: Peer): boolean {
+  return others(room, peer).some((o) => o.ws);
+}
+
+/** How long a closed page's seat waits: a moment, or RELOAD_GRACE_MS in the middle of a call. */
+function closedGrace(room: Room, peer: Peer): number {
+  return inCall(room, peer) ? RELOAD_GRACE_MS : CLOSED_GRACE_MS;
+}
+
 /** Socket dropped: stop billing immediately, keep the seat briefly. */
 export function disconnect(room: Room, peer: Peer, ws: WebSocket) {
   if (peer.ws !== ws) return; // already replaced by a newer socket
@@ -367,16 +396,25 @@ export function disconnect(room: Room, peer: Peer, ws: WebSocket) {
   updatePipelines(room);
   if ([...room.peers.values()].every((p) => !p.ws)) room.emptySince = Date.now();
   const closing = !!peer.closingAt && Date.now() - peer.closingAt < 10_000;
-  peer.graceTimer = setTimeout(() => removePeer(room, peer, closing ? "closed" : "timeout"), closing ? CLOSED_GRACE_MS : SEAT_GRACE_MS);
+  // The others: their captions are paused (the call itself may well still be up), or, the page
+  // having gone, they are reconnecting. (Not for the app's engine handing over to the page's: the
+  // call carries on there in a moment, see handOver.)
+  const handedOver = peer.native && peer.webOnly;
+  if (inCall(room, peer) && !handedOver) broadcast(room, { t: "peer-link", peer: peer.id, up: false, ...(closing ? { closing: true } : {}) }, peer);
+  peer.graceTimer = setTimeout(() => removePeer(room, peer, closing ? "closed" : "timeout"), closing ? closedGrace(room, peer) : SEAT_GRACE_MS);
 }
 
-/** The page is closing (POST /api/leave with `closing`): the seat waits CLOSED_GRACE_MS once the socket is gone. */
+/**
+ * The page is closing (POST /api/leave with `closing`): the seat waits CLOSED_GRACE_MS once the
+ * socket is gone, or RELOAD_GRACE_MS when it was in a call with someone (most often a reload).
+ */
 export function pageClosing(room: Room, peer: Peer) {
   peer.closingAt = Date.now();
   // The socket may have closed before this arrived: shorten the wait already running.
   if (!peer.ws) {
     if (peer.graceTimer) clearTimeout(peer.graceTimer);
-    peer.graceTimer = setTimeout(() => removePeer(room, peer, "closed"), CLOSED_GRACE_MS);
+    if (inCall(room, peer)) broadcast(room, { t: "peer-link", peer: peer.id, up: false, closing: true }, peer);
+    peer.graceTimer = setTimeout(() => removePeer(room, peer, "closed"), closedGrace(room, peer));
   }
 }
 

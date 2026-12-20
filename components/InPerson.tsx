@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { MicCapture } from "@/lib/audio";
@@ -25,6 +24,7 @@ import { FreeLine, LimitNotice } from "./FreeMinutes";
 import { deviceId, keepLocked } from "@/lib/usage";
 import { KeepLocked } from "./KeepLocked";
 import { LanguageLine } from "./LanguageLine";
+import { BackButton } from "./BackButton";
 import { useLang } from "./LangRoot";
 import { Logo } from "./Logo";
 import { AudioOutbox } from "@/lib/outbox";
@@ -155,9 +155,7 @@ export function InPerson() {
     return (
       <main className="screen ip-setup">
         <header className="join-head">
-          <Link href="/" className="round-btn join-back" aria-label={t("backHome")}>
-            ‹
-          </Link>
+          <BackButton href="/" label={t("backHome")} className="join-back" />
           <Logo small />
         </header>
         <h1>{t("ipHeading")}</h1>

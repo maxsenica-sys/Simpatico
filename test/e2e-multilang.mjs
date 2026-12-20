@@ -41,11 +41,13 @@ try {
   await max.waitForURL(/\/r\/[a-z0-9]{6}$/);
   const url = max.url();
   await max.locator(".field input").fill("Max");
+  await max.locator(".join-more").click();
   await max.locator(".gender-select").selectOption("m");
   await max.getByRole("button", { name: "Join with video" }).click();
   await max.getByText("Waiting for them to join").waitFor();
   await ayse.goto(url);
   await ayse.locator(".field input").fill("Ayşe");
+  await ayse.locator(".join-more").click();
   await ayse.locator(".gender-select").selectOption("f");
   await ayse.getByRole("button", { name: "Görüntülü katıl" }).click();
 

@@ -41,7 +41,7 @@ try {
 
   step("Ezgi is gone from Max's Recent and listed under Blocked people");
   await max.goto(BASE);
-  if (await max.getByRole("button", { name: "Call Ezgi" }).count()) throw new Error("still in Recent");
+  if (await max.getByRole("button", { name: "Video call Ezgi" }).count()) throw new Error("still in Recent");
   await max.goto(BASE + "/profile");
   await max.locator('[data-open="blocked"]').click();
   await max.getByRole("heading", { name: "Blocked people" }).waitFor();
@@ -49,7 +49,7 @@ try {
 
   step("Ezgi taps Max later: told he isn't available");
   await ezgi.goto(BASE);
-  await ezgi.getByRole("button", { name: "Call Max" }).click();
+  await ezgi.getByRole("button", { name: "Video call Max" }).click();
   await ezgi.waitForURL(new RegExp(`/r/${pair}$`));
   await ezgi.getByRole("button", { name: /join with video/i }).click();
   await ezgi.getByText("This person isn't available right now.").waitFor({ timeout: 10000 });

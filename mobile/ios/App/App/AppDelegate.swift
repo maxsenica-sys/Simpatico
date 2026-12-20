@@ -425,6 +425,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 ///   status()     { permission: "granted" | "denied" | "default", token } without asking
 ///   setLabels()  the words on a call's answers (and on "Are you free?"'s), in the person's language
 ///   notify()     a notification from the app itself, now (seen only while the app isn't in front)
+///   openSettings()  opens Simpatico's page in the Settings app (to allow notifications there)
 ///   "open"       event { url, at }: a notification was tapped; the web app goes to that page
 @objc(SimpaticoNotifyPlugin)
 public class SimpaticoNotifyPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -435,6 +436,7 @@ public class SimpaticoNotifyPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "status", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "setLabels", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "notify", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openSettings", returnType: CAPPluginReturnPromise),
     ]
 
     private static weak var current: SimpaticoNotifyPlugin?
@@ -493,6 +495,18 @@ public class SimpaticoNotifyPlugin: CAPPlugin, CAPBridgedPlugin {
             DispatchQueue.main.async {
                 call.resolve(["permission": permission, "token": SimpaticoNotifyPlugin.orNull(DeviceToken.shared.value)])
             }
+        }
+    }
+
+    /// Simpatico's own page in the Settings app, where notifications that were turned down can be
+    /// allowed (the Me page's "Open Settings").
+    @objc func openSettings(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let url = URL(string: UIApplication.openSettingsURLString) else {
+                call.resolve(["opened": false])
+                return
+            }
+            UIApplication.shared.open(url) { opened in call.resolve(["opened": opened]) }
         }
     }
 

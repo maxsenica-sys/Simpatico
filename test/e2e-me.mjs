@@ -298,7 +298,7 @@ try {
   for (const [notif, text, turnOn] of [
     ["granted", null, false],
     ["default", "Not allowed yet", true],
-    ["denied", "Blocked in your phone's settings", false],
+    ["denied", "Blocked by browser", false],
     ["unsupported", "This browser can't show notifications.", false],
   ]) {
     p = await phone({ notif });
@@ -316,6 +316,11 @@ try {
       await p.setViewportSize({ width: 375, height: 667 });
       await fits(p, "the list with notifications blocked at 375x667");
       await p.screenshot({ path: OUT + "me-notify-blocked-375x667.png" });
+      // Blocked: the switch shows off and can't be moved; "How to allow" gives this browser's steps.
+      const sw = p.getByRole("switch", { name: "Notifications" });
+      if ((await sw.isChecked()) || !(await sw.isDisabled())) fail("denied: the switch should show off and be disabled");
+      await p.getByRole("button", { name: "How to allow" }).click();
+      await p.locator(".me-steps").waitFor();
     }
     await p.context().close();
   }

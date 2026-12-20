@@ -595,10 +595,10 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
       className={`call ${group ? "group" : ""} ${prefs.box ? "cap-box" : ""} ${split ? "split" : ""}`}
       style={{ ["--cap-size" as string]: CAPTION_SIZES[prefs.size] }}
     >
-      {/* They declined, or will call back: the whole screen says so, like a phone, then home. */}
+      {/* They declined, or will call back: the whole screen says so, like a phone, then home. Their
+          own answer is the message: no "Call ended" over a "will call you back soon". */}
       {declined && callee && typeof document !== "undefined" && createPortal(
         <div className="declined-screen" role="alertdialog" aria-modal="true" aria-label={t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}>
-          <span className="declined-tag">{t("callEnded")}</span>
           <Avatar className="avatar declined-av" photo={calleePhoto} fallback={initials(callee)} />
           <h2>{callee}</h2>
           <p>{t(s.ring === "busy" ? "ringBusy" : "ringSoon", { name: callee })}</p>

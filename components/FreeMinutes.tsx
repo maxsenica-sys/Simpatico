@@ -474,7 +474,7 @@ export function CodeFromLink() {
       document.body,
     );
   return msg ? (
-    <p className="code-added" role="status">
+    <p className={`code-added ${msg === t("codeNotValid") ? "bad" : ""}`} role="status">
       {msg}
     </p>
   ) : null;

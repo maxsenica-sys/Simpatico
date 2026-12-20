@@ -14,7 +14,7 @@ import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
 import { limited, noteSeat, notifyWaiting, pushKey, pushSubscribe, pushUnsubscribe, pushVoip, readBody } from "./server/push";
 import { askEnd, askFor, askReplyRoute, askRoute, type AskReply } from "./server/ask";
 import { apnsConfigured, setApnsKey } from "./server/apns";
-import { getRoom } from "./server/rooms";
+import { getRoom, wasRoom } from "./server/rooms";
 import { ringFrom, ringIn } from "./server/ring";
 import { callerGone, callerOf, endRing, mayAnswer, retellCaller, ringDeliveredRoute, ringReplyRoute, ringStateRoute, startRing, tellCaller } from "./server/calling";
 import { voipTestRoute, voipTestState } from "./server/ringtest";
@@ -160,7 +160,15 @@ const server = createServer((req, res) => {
   const m = path.match(/^\/api\/rooms\/([a-z0-9]{6}|[a-z0-9]{10})$/i);
   if (m && req.method === "GET") {
     const room = ensureRoom(m[1]);
-    return json(res, room ? 200 : 404, room ? { code: room.code, peers: room.peers.size, kind: room.kind, max: room.max } : { error: "not-found" });
+    // Gone: "ended" if this link was real (its call is over), else "not-found" (mistyped or made up).
+    if (!room) return json(res, 404, { error: wasRoom(m[1]) ? "ended" : "not-found" });
+    // Whoever opens a link sees who is waiting in there: the first name they will see on joining
+    // anyway (the home screen's "Waiting now" already tells it to anyone holding the code). Not to
+    // a seat that person has blocked, and never more than the first name.
+    const seat = typeof url.query.seat === "string" ? url.query.seat : "";
+    const there = [...room.peers.values()].find((p) => p.ws && p.id !== seat);
+    const host = there && !isBlocked(room.code, seat) ? there.name.split(/\s+/)[0] : undefined;
+    return json(res, 200, { code: room.code, peers: room.peers.size, kind: room.kind, max: room.max, host });
   }
   // iPhone and iPad browsers, once the app is on the App Store: Safari's "Get the app" banner.
   addAppBanner(req, res, path);

@@ -22,6 +22,7 @@ import type { InPersonClientMsg } from "./shared/protocol";
 import { append, dataFile, device } from "./server/store";
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { wwwRedirect } from "./shared/site";
+import { addAppBanner, getAppRoute } from "./server/getapp";
 
 /** The iPhone app (Team ID + bundle ID) opens these paths when one is tapped outside the app. */
 const APP_SITE_ASSOCIATION = JSON.stringify({
@@ -89,6 +90,8 @@ const server = createServer((req, res) => {
     res.writeHead(308, { Location: to, "Cache-Control": "public, max-age=86400" });
     return void res.end();
   }
+  // The app's App Store id (server/getapp.ts): answered by any server, nearby.
+  if (path === "/api/get-app" && req.method === "GET") return getAppRoute(res);
   if (!isMain && (path.startsWith("/api/") || path === "/admin")) {
     req.resume();
     res.writeHead(307, toMain);
@@ -152,6 +155,8 @@ const server = createServer((req, res) => {
     const room = ensureRoom(m[1]);
     return json(res, room ? 200 : 404, room ? { code: room.code, peers: room.peers.size, kind: room.kind, max: room.max } : { error: "not-found" });
   }
+  // iPhone and iPad browsers, once the app is on the App Store: Safari's "Get the app" banner.
+  addAppBanner(req, res, path);
   handle(req, res, url);
 });
 

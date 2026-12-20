@@ -535,5 +535,13 @@
   "scanNoCamera": "Kamera tidak bisa dipakai. Izinkan di Pengaturan, lalu coba lagi.",
   "sameRoomPill": "Satu ruangan",
   "sameRoomQuiet": "Satu ruangan: kalian saling mendengar langsung, jadi ponsel tidak memutar suara satu sama lain.",
-  "autoLangShort": "Deteksi otomatis"
+  "autoLangShort": "Deteksi otomatis",
+  "getAppCallTitle": "Gabung lewat aplikasi Simpatico",
+  "getAppWhy": "Panggilan berdering di layar kunci, dan link panggilan langsung terbuka di aplikasi.",
+  "getAppAgain": "Setelah aplikasinya terpasang, buka link ini lagi untuk bergabung ke panggilan di aplikasi.",
+  "getAppCodeTitle": "Tambahkan kode ini di aplikasi",
+  "getAppCodeBody": "Unduh aplikasi Simpatico, lalu buka link ini lagi untuk menambahkan kodenya di sana.",
+  "getAppButton": "Unduh aplikasi",
+  "getAppContinue": "Lanjutkan di browser",
+  "getAppEndTitle": "Unduh aplikasi Simpatico"
 }

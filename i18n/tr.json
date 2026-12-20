@@ -535,5 +535,13 @@
   "scanNoCamera": "Kamera kullanılamıyor. Ayarlar'dan izin ver, sonra tekrar dene.",
   "sameRoomPill": "Aynı odada",
   "sameRoomQuiet": "Aynı odada: birbirinizi doğrudan duyuyorsunuz, bu yüzden telefonlar birbirinin sesini çalmaz.",
-  "autoLangShort": "Otomatik algılama"
+  "autoLangShort": "Otomatik algılama",
+  "getAppCallTitle": "Simpatico uygulamasıyla katıl",
+  "getAppWhy": "Aramalar kilit ekranında çalar, arama bağlantıları doğrudan uygulamada açılır.",
+  "getAppAgain": "Uygulamayı yükledikten sonra, aramaya uygulamada katılmak için bu bağlantıyı yeniden aç.",
+  "getAppCodeTitle": "Bu kodu uygulamada ekle",
+  "getAppCodeBody": "Simpatico uygulamasını indir, sonra kodu orada eklemek için bu bağlantıyı yeniden aç.",
+  "getAppButton": "Uygulamayı indir",
+  "getAppContinue": "Tarayıcıda devam et",
+  "getAppEndTitle": "Simpatico uygulamasını indir"
 }

@@ -561,5 +561,13 @@
   "scanNoCamera": "Can't use the camera. Allow it in Settings, then try again.",
   "sameRoomPill": "Same room",
   "sameRoomQuiet": "Same room: you hear each other directly, so your phones don't play each other's sound.",
-  "autoLangShort": "Auto-detect"
+  "autoLangShort": "Auto-detect",
+  "getAppCallTitle": "Join in the Simpatico app",
+  "getAppWhy": "Calls ring on your lock screen, and call links open straight in the app.",
+  "getAppAgain": "After you install it, open this link again to join the call in the app.",
+  "getAppCodeTitle": "Add this code in the app",
+  "getAppCodeBody": "Get the Simpatico app, then open this link again to add the code there.",
+  "getAppButton": "Get the app",
+  "getAppContinue": "Continue in the browser",
+  "getAppEndTitle": "Get the Simpatico app"
 }

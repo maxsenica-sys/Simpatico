@@ -535,5 +535,13 @@
   "scanNoCamera": "无法使用相机。请在设置中允许，然后重试。",
   "sameRoomPill": "同一房间",
   "sameRoomQuiet": "同一房间：你们能直接听到对方，所以手机不会播放对方的声音。",
-  "autoLangShort": "自动识别"
+  "autoLangShort": "自动识别",
+  "getAppCallTitle": "在 Simpatico 应用中加入",
+  "getAppWhy": "来电会在锁屏上响铃，通话链接会直接在应用中打开。",
+  "getAppAgain": "安装后，再次打开此链接即可在应用中加入通话。",
+  "getAppCodeTitle": "在应用中添加此代码",
+  "getAppCodeBody": "下载 Simpatico 应用，然后再次打开此链接，即可在应用中添加代码。",
+  "getAppButton": "下载应用",
+  "getAppContinue": "继续使用浏览器",
+  "getAppEndTitle": "下载 Simpatico 应用"
 }

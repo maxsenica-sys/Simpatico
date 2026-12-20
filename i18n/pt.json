@@ -535,5 +535,13 @@
   "scanNoCamera": "Não foi possível usar a câmera. Permita nos Ajustes e tente de novo.",
   "sameRoomPill": "Mesma sala",
   "sameRoomQuiet": "Mesma sala: vocês se ouvem diretamente, então os celulares não tocam o som um do outro.",
-  "autoLangShort": "Detecção automática"
+  "autoLangShort": "Detecção automática",
+  "getAppCallTitle": "Entre pelo app Simpatico",
+  "getAppWhy": "As chamadas tocam na tela de bloqueio, e os links de chamada abrem direto no app.",
+  "getAppAgain": "Depois de instalar, abra este link de novo para entrar na chamada pelo app.",
+  "getAppCodeTitle": "Adicione este código no app",
+  "getAppCodeBody": "Baixe o app Simpatico e abra este link de novo para adicionar o código lá.",
+  "getAppButton": "Baixar o app",
+  "getAppContinue": "Continuar no navegador",
+  "getAppEndTitle": "Baixe o app Simpatico"
 }

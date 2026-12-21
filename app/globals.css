@@ -1932,10 +1932,11 @@ button, input, select, textarea { font-family: inherit; }
   .join .gender-why { display: none; }
   /* An SE (1st gen) in Safari: a little less air, and the reassurance under the keep line makes
      way (it is on the Me page, Privacy and Support). */
-  .join { gap: 8px; padding-top: calc(8px + var(--safe-t)); padding-bottom: calc(12px + var(--safe-b)); }
+  .join { gap: 8px; padding-top: calc(8px + var(--safe-t)); padding-bottom: calc(8px + var(--safe-b)); }
   .join .join-panel { gap: 8px; }
-  .join .langline { column-gap: 6px; }
+  .join .langline { column-gap: 6px; margin-bottom: 4px; }
   .join .join-foot .consent { display: none; }
+  .join .join-foot { padding-bottom: 2px; }
 }
 /* The back button on the join screen stays 44px to the finger where it looks smaller. */
 .join .join-back::after { content: ""; position: absolute; inset: -3px; }
@@ -1990,8 +1991,7 @@ button, input, select, textarea { font-family: inherit; }
 @media (orientation: portrait) and (max-width: 599px) and (max-height: 600px) {
   .ip-setup { row-gap: 8px; padding-bottom: calc(var(--safe-b) + 12px); }
   .ip-choice { padding-block: 9px; min-height: 44px; justify-content: center; }
-  .ip-choice small, .ip-choice .ip-recent-label { display: none; }
-  .ip-choice .ip-chips { margin-top: 6px; }
+  .ip-choice small { display: none; }
   .ip-setup .langline { font-size: 0.9rem; }
 }
 @media (orientation: portrait) and (max-width: 599px) and (max-height: 520px) {
@@ -2013,8 +2013,7 @@ button, input, select, textarea { font-family: inherit; }
   .ip-setup > h1 { margin: -52px 0 0; padding-inline-start: 56px; min-height: 44px; display: flex; align-items: center; font-size: 1.45rem; line-height: 1.2; }
   .ip-setup > p { font-size: 0.92rem; line-height: 1.38; }
   .ip-choice { padding-block: 9px; min-height: 44px; justify-content: center; }
-  .ip-choice small, .ip-choice .ip-recent-label { display: none; }
-  .ip-choice .ip-chips { margin-top: 6px; }
+  .ip-choice small { display: none; }
   .ip-setup .keep-sign { flex-direction: row; justify-content: flex-start; gap: 10px; margin: 0; }
   .ip-setup .keep-line { text-align: start; }
   .ip-setup .free-line { text-align: start; }
@@ -2023,8 +2022,10 @@ button, input, select, textarea { font-family: inherit; }
 @media (orientation: landscape) and (max-height: 340px) {
   .ip-setup > p.muted { display: none; }
 }
-/* Your call card (the sheet from the home screen): on a short screen a smaller code, so Copy link and
-   Scan a code are on screen too; on a phone on its side, the code on the left, the rest beside it. */
+/* Your call card (the sheet from the home screen): My code and Scan clear of the close button on a
+   narrow phone; on a short screen a smaller code, so Copy link is on screen too; on a phone on its
+   side, the code on the left, the rest beside it. */
+.link-sheet .card-tabs { width: min(300px, calc(100% - 64px)); }
 @media (orientation: portrait) and (max-height: 560px) {
   .link-sheet { gap: 8px; }
   .link-sheet .bsheet-qr { width: min(220px, 60vw, 28dvh); padding: 8px; border-radius: 16px; margin-block: 2px 0; }
@@ -2040,11 +2041,145 @@ button, input, select, textarea { font-family: inherit; }
   .link-sheet .bsheet-handle { display: none; }
   .link-sheet > * { grid-column: 2; }
   .link-sheet > .bsheet-close { grid-column: auto; }
-  .link-sheet h2 { margin: 0; padding-inline: 44px; }
+  .link-sheet h2 { margin: 0; }
   .link-sheet > p.muted { margin: 0; justify-self: center; }
-  .link-sheet .bsheet-qr { grid-column: 1; grid-row: 1 / span 3; align-self: center; width: min(200px, calc(92dvh - 40px)); padding: 8px; border-radius: 16px; margin: 0; }
+  .link-sheet > .card-tabs { justify-self: center; }
+  .link-sheet .bsheet-qr { grid-column: 1; grid-row: 1 / span 4; align-self: center; width: min(200px, calc(92dvh - 40px)); padding: 8px; border-radius: 16px; margin: 0; }
   .link-sheet .bsheet-actions { flex-flow: row wrap; justify-content: center; gap: 8px; margin-top: 4px; }
   .link-sheet .bsheet-actions .btn { flex: 1 1 40%; min-width: 0; }
+}
+/* The captions sheet in a call on a phone on its side: size on the left, how words appear on the
+   right, the background switch under both, so it all shows without scrolling the sheet. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .bsheet.caps-sheet {
+    max-width: 760px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; gap: 6px 24px;
+    padding: 12px max(20px, env(safe-area-inset-right, 0px)) calc(14px + var(--safe-b)) max(20px, env(safe-area-inset-left, 0px));
+  }
+  .caps-sheet > .bsheet-handle { display: none; }
+  .caps-sheet > h2 { grid-column: 1 / -1; justify-self: center; margin: 0; line-height: 44px; }
+  .caps-sheet > .caps-head { grid-row: 2; margin: 0; }
+  .caps-sheet > .caps-seg { grid-row: 3; align-self: start; }
+  .caps-sheet > .caps-head:nth-of-type(1), .caps-sheet > .caps-seg.sizes { grid-column: 1; }
+  .caps-sheet > .caps-seg.sizes { grid-row: 3 / span 2; }
+  .caps-sheet > .caps-head:nth-of-type(2), .caps-sheet > .caps-seg:not(.sizes), .caps-sheet > .caps-hint { grid-column: 2; }
+  .caps-sheet > .caps-hint { grid-row: 4; margin: 0; }
+  .caps-sheet > .caps-switch { grid-column: 1 / -1; grid-row: 5; margin: 0; }
+  .caps-sheet > .caps-keys { grid-column: 1 / -1; margin: 0; }
+}
+/* More in a call on an SE (1st gen) on its side: the line under each choice makes way, so the last
+   one (Report or block) is on the screen too. */
+@media (orientation: landscape) and (max-height: 340px) {
+  .more-menu { margin-top: 2px; padding-block: 4px; }
+  .more-menu button small { display: none; }
+  .more-menu button { min-height: 44px; padding-block: 8px; }
+}
+/* Update and Not now on the "A new version is ready" banner: 44px to the finger. */
+.update-banner .btn.small { min-height: 44px; }
+/* A missed call at home: Call back and the close button 44px to the finger; on a phone, the words
+   on their own beside the picture (the whole name shown) and Call back under them. */
+.missed-banner .missed-back { min-height: 44px; }
+.missed-banner .missed-close { position: relative; }
+.missed-banner .missed-close::after { content: ""; position: absolute; inset: -4px; }
+@media (max-width: 480px) {
+  .home2 .missed-banner { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 12px; }
+  .home2 .missed-banner > .missed-av { grid-row: 1 / span 2; }
+  .home2 .missed-banner > .missed-text { grid-column: 2; grid-row: 1; }
+  .home2 .missed-banner > .missed-close { grid-column: 3; grid-row: 1; }
+  .home2 .missed-banner > .missed-back { grid-column: 2 / -1; grid-row: 2; justify-self: start; }
+}
+/* With that banner on the shortest screens (an SE (1st gen), Safari with its bars): Group call and
+   In person one line high, so they stay above the bar. */
+@media (orientation: portrait) and (max-height: 600px) {
+  .home2.with-tabs.has-recent:has(.missed-banner) .htile-row .htile { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; }
+  .home2.with-tabs.has-recent:has(.missed-banner) .htile-row .htile-icon { width: 40px; height: 40px; border-radius: 12px; }
+  .home2.with-tabs.has-recent:has(.missed-banner) .htile-row .htile-text small { display: none; }
+}
+/* In a call: Turn on and No (they say you're in the same room) 44px to the finger. "They muted
+   their microphone" a little lower, so it stays clear of your picture in the corner above it. */
+.same-room-ask .banner-actions .btn.small { min-height: 44px; }
+.call .peer-muted-line { padding-block: 3px; }
+/* The "Scroll for earlier" hint stays on the screen where the captions sit low (a phone on its side). */
+.call .cap-scroll-hint { bottom: max(4px, calc(var(--safe-b) + var(--cap-bottom) - 36px)); }
+/* On a phone on its side: the green Same room pill takes the place of "Captions on" while that one
+   is faded out, so it stays clear of the buttons beside it; the question about it on one row with
+   its buttons, so your words under it stay clear of the name; the muted line clear of the
+   captions. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .call .pills-l:has(> .room-on) > .cc-pill.quiet:not(.room-on) { display: none; }
+  .call .banner.same-room-ask { display: flex; align-items: center; gap: 8px 14px; }
+  .call .same-room-ask > p { flex: 1; min-width: 0; margin: 0; }
+  .call .same-room-ask .banner-actions { flex: none; flex-wrap: nowrap; margin-top: 0; }
+  .call .peer-muted-line { bottom: calc(var(--safe-b) + var(--cap-bottom) + var(--cap-size) * var(--cap-lh) * var(--cap-lines) + 10px); }
+}
+/* Narrow (an SE on its side): with both pills showing, the second goes under the first. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 700px) { .call .pills .pills-l { flex-wrap: wrap; } }
+/* While that question is up on a phone on its side or a short upright one, your own words make
+   way for a moment, so the question doesn't push them onto the name or your picture. */
+@media (orientation: landscape) and (max-height: 500px), (orientation: portrait) and (max-height: 700px) {
+  .call:has(.same-room-ask) .own-words { display: none; }
+}
+/* Calling someone on the shortest upright screen (an SE (1st gen) in Safari): their picture and the
+   space above it smaller, so Mic, Camera and End are on the screen under the offers. */
+@media (orientation: portrait) and (max-height: 600px) {
+  :is(main, div).calling { gap: 10px; padding-top: calc(max(var(--safe-t), 10px) + 4vh); }
+  .calling .avatar.calling-av { width: min(26vw, 96px); height: min(26vw, 96px); font-size: 2.2rem; }
+  .calling .calling-who { gap: 6px; }
+  .calling .calling-who h1 { margin-top: 4px; }
+  .calling .calling-actions { gap: 2vh; }
+}
+/* Home on a short screen (an SE, Safari with its bars, a phone on its side): the call buttons first,
+   the one-time questions (notifications, where you found us) under them, above Recent. On a phone on
+   its side, the first time, the slogan makes way and "Start a video call" is one line high. */
+@media (max-height: 700px) and (max-width: 640px), (orientation: landscape) and (max-height: 500px) {
+  .home2 > .home-main > .notify-ask, .home2 > .home-main > .home-source, .home2 > .home-main > .home-source-thanks { order: 1; }
+  .home2 > .home-side > *, .home2 > .home-foot { order: 2; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .home2:not(.has-recent) .home-slogan { display: none; }
+  .home2 .home-start { gap: 14px; padding-block: 10px; }
+  .home2 .home-start .htile-icon { width: 44px; height: 44px; border-radius: 14px; }
+  .home2 .home-start .htile-text small { display: none; }
+  /* With people in Recent: Group call and In person one line high, so Recent starts on the screen. */
+  .home2.with-tabs.has-recent .htile-row .htile { flex-direction: row; align-items: center; gap: 12px; padding: 10px 14px; }
+  .home2.with-tabs.has-recent .htile-row .htile-icon { width: 40px; height: 40px; border-radius: 12px; }
+  .home2.with-tabs.has-recent .htile-row .htile-text small { display: none; }
+}
+/* The shortest phones on their side (an SE, a mini), the first time: the tiles a little lower, and
+   on an SE (1st gen) the free minutes line makes way (Me shows them too), so nothing scrolls. */
+@media (orientation: landscape) and (max-height: 380px) {
+  .home2:not(.has-recent) .home-start { padding-block: 6px; }
+  .home2:not(.has-recent) .htile-row .htile { padding-block: 6px; }
+}
+@media (orientation: landscape) and (max-height: 340px) { .home2:not(.has-recent) .home-free { display: none; } }
+/* An SE (1st gen) in Safari: the line under "Start a video call" makes way (it can take two lines). */
+@media (orientation: portrait) and (max-height: 520px) { .home2 .home-start .htile-text small { display: none; } }
+/* The first time on a phone with a notch (a mini, a 14) in a longer language (Turkish): How it works
+   a little tighter, so the page ends above the bar. */
+@media (orientation: portrait) and (max-width: 599px) and (min-height: 701px) and (max-height: 860px) {
+  .home2:not(.has-recent) .how-step { padding-block: 6px; }
+}
+/* One message on a card (the camera explainer, Get the app, Please update) on a phone on its side:
+   the words on the left, the buttons beside them, and who is waiting on one line. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .screen.center:has(> .notice) { padding-block: calc(10px + var(--safe-t)) calc(10px + var(--safe-b)); }
+  .card.notice { max-width: 760px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr); column-gap: 28px; align-items: center; padding: 18px 24px; }
+  .card.notice > * { grid-column: 1; }
+  .card.notice > .actions { grid-column: 2; grid-row: 1 / span 4; margin-top: 0; }
+  .card.notice h1 { margin-block: 0 8px; }
+  .notice .host-waiting.big { flex-direction: row; justify-content: flex-start; gap: 12px; margin: 0 0 12px; font-size: 1.1rem; text-align: start; }
+  .notice .host-waiting.big .avatar { width: 48px; height: 48px; font-size: 1.1rem; }
+  .notice .host-waiting.big .live-dot { width: 14px; height: 14px; border-width: 2px; }
+}
+/* The same on the shortest upright screen (an SE (1st gen) in Safari): a little less air. */
+@media (orientation: portrait) and (max-height: 520px) {
+  .screen.center:has(> .notice) { padding-block: calc(8px + var(--safe-t)) calc(8px + var(--safe-b)); }
+  .card.notice { padding: 16px 18px; }
+  .card.notice .notice-icon { margin-bottom: 2px; }
+  .card.notice .notice-icon svg { width: 44px; height: 44px; }
+  .card.notice h1 { margin-block: 0 8px; }
+  .notice .actions { gap: 10px; margin-top: 14px; }
+  .notice .host-waiting.big { margin-bottom: 10px; }
+  .notice .host-waiting.big .avatar { width: 64px; height: 64px; font-size: 1.4rem; }
 }
 /* Scanning a code on a phone on its side: the frame in the space above the hint, not under it. */
 @media (orientation: landscape) and (max-height: 500px) {
@@ -2055,14 +2190,16 @@ button, input, select, textarea { font-family: inherit; }
 /* Join on a phone on its side: "You speak … · change" on one line, the gender hint makes way, and on
    an SE (1st gen) the reassurance under the keep line too, so the right side needs no scrolling. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .join .langline { font-size: 0.9rem; column-gap: 6px; row-gap: 12px; }
-  .join .join-panel { padding-inline: 6px; }
+  .join .langline { font-size: 0.9rem; column-gap: 6px; row-gap: 8px; }
+  /* Room above "change" for its whole 44px (the panel scrolls, so it would cut it off). */
+  .join .join-panel { padding: 8px 6px 2px; }
   .join .join-panel > * { flex-shrink: 0; }
   .join .gender-why { display: none; }
 }
 @media (orientation: landscape) and (max-height: 340px) {
   .join { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); column-gap: 16px; padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px)); }
   .join .join-panel { gap: 8px; }
+  .join .langline { margin-bottom: 4px; }
   .join .media-check { left: 6px; right: 6px; gap: 4px; }
   .join .mc-pill { padding-inline: 9px; gap: 5px; }
   /* Longer words (Turkish) take two rows rather than run past the picture's edge. */
@@ -2107,6 +2244,18 @@ button, input, select, textarea { font-family: inherit; }
   .me-idrow { min-height: clamp(58px, 15.4vw, 66px); }
   .me-row:has(.me-lbl small) { padding-block: 7px; }
   .me-row.me-idrow { padding-block: 6px; }
+  /* What "Show when I'm active" means makes way (screen readers still read it with the switch). */
+  #me-active-hint { display: none; }
+  /* A longer list (Incoming calls and Blocked people both there): rows at 44px, a little less air. */
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(5)) { --me-row: 44px; --me-gap: 6px; padding-top: calc(4px + var(--safe-t)); }
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(5)) .me-idrow { min-height: 54px; padding-block: 4px; }
+}
+/* The same in Safari on a big phone (430x740 between its bars), where four rows there are already
+   a longer list (Safari has no Incoming calls row). */
+@media (orientation: portrait) and (max-width: 599px) and (min-height: 701px) and (max-height: 760px) {
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(4)) { --me-row: 46px; --me-gap: 4px; padding-top: calc(4px + var(--safe-t)); }
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(4)) .me-idrow { min-height: 54px; padding-block: 4px; }
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(4)) .me-legal { margin-top: -6px; margin-bottom: -12px; }
 }
 
 /* Calls on a short phone held upright (SE, 8, 8 Plus): three caption lines, a little lower. */
@@ -2153,6 +2302,9 @@ button, input, select, textarea { font-family: inherit; }
   .call:has(.self.small.s-l) .own-words { width: calc(100% - 96px); align-self: flex-end; }
   .call.group:has(.own-words.open) .stage-label { opacity: 0; pointer-events: none; }
   .call-status { gap: 6px; padding-bottom: calc(var(--safe-b) + 10px); }
+  /* Waiting in a group: the card a little tighter, so Cancel call is on the screen under it. */
+  .call-status .share { padding: 10px; gap: 4px; }
+  .call-status .qr-code { width: min(200px, 60vw, 18dvh); }
 }
 /* A group on a narrow phone: the pills and the running time share one row. */
 @media (orientation: portrait) and (max-width: 359px) { .call.group .pills { grid-template-columns: auto auto minmax(0, 1fr); } }
@@ -2170,10 +2322,8 @@ button, input, select, textarea { font-family: inherit; }
   .call .people { pointer-events: none; }
   .call .people > * { pointer-events: auto; }
 }
-/* Narrow (an SE on its side): the count makes way for the buttons (the people are all in the
-   strip), and your words keep to one line above the captions. */
+/* Narrow (an SE on its side): your words keep to one line above the captions. */
 @media (orientation: landscape) and (max-height: 500px) and (max-width: 640px) {
-  .call.group .cc-pill.count { display: none; }
   .call.group .own-words.reading .own-box, .call.group .own-words.open .own-box { max-height: calc(0.95rem * 1.35 * 1.2); }
 }
 /* A phone on its side: two caption lines near the bottom, the buttons in one row at the top
@@ -2349,10 +2499,23 @@ button, input, select, textarea { font-family: inherit; }
   .join .preview { max-height: 30dvh; }
   .join .join-panel { gap: 12px; }
   /* Me: the rows a little closer, as on a phone, so the list fits. */
-  .profile.me-tab { --me-row: 50px; --me-gap: 12px; }
+  .profile.me-tab { --me-row: 48px; --me-gap: 10px; }
   .me-idrow, .me-row.me-idrow { min-height: 68px; }
   .avatar.me-idav { width: 50px; height: 50px; }
+  #me-active-hint { display: none; }
+  /* Home the first time: How it works keeps its three headlines; the tiles a little lower. */
+  .home2:not(.has-recent) { gap: 16px; }
+  .home2:not(.has-recent) .how-step small { display: none; }
+  .home2:not(.has-recent) .how { padding-block: 2px; }
+  .home2:not(.has-recent) .how-step { padding-block: 10px; }
+  .home2.with-tabs .htile-row .htile { gap: 12px; padding: 16px 20px; }
+  .home2.with-tabs .htile-row .htile-icon { width: 46px; height: 46px; border-radius: 14px; }
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(5)) { --me-row: 46px; --me-gap: 8px; }
+  .me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(5)) .me-idrow { min-height: 58px; padding-block: 4px; }
 }
+/* The longer Me list anywhere: less air under Privacy, Terms and Support (still clear of the bar),
+   and none of the group above over them. */
+.me-tab:has(.me-top > div.me-group:nth-of-type(3) > .me-row:nth-child(5)) .me-legal { margin-top: -6px; margin-bottom: -12px; }
 
 /* Wide: a tablet on its side, or a desktop. */
 @media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
@@ -2587,8 +2750,8 @@ button, input, select, textarea { font-family: inherit; }
 [dir="rtl"] .back-chev { transform: scaleX(-1); }
 
 /* The call card's two sides: "My code" and "Scan", the same switch on the sheet and over the camera. */
-.card-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: min(100%, 300px); padding: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); }
-.card-tabs button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
+.card-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: min(100%, 300px); padding: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--line); }
+.card-tabs button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
 .card-tabs button.on { background: var(--text); color: #0b0d10; }
 .card-tabs button svg { width: 18px; height: 18px; }
 .bsheet .card-tabs { margin: 2px 0 4px; }

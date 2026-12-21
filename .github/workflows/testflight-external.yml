@@ -1,0 +1,33 @@
+# Gives a TestFlight build to every external group (Family and any others) and sends it to Beta App
+# Review. Same App Store Connect key as the iPhone build. Prints no emails or phone numbers.
+name: TestFlight to external testers
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Build number (empty: the newest processed build)"
+        type: string
+        default: ""
+      notes:
+        description: "What to Test"
+        type: string
+        default: ""
+
+jobs:
+  external:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Add the build to external groups and send it to review
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          KEY_P8: ${{ secrets.APPSTORE_KEY_P8 }}
+          BUILD: ${{ inputs.build }}
+          NOTES: ${{ inputs.notes }}
+        run: node scripts/testflight-external.mjs

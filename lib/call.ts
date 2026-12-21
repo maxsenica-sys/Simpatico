@@ -979,6 +979,11 @@ export class CallController {
     this.send({ t: "log", event, detail });
   }
 
+  /** A line in the server's log from the call screen (facts only, never words). */
+  note(event: string, detail: Record<string, unknown> = {}) {
+    this.log(event, detail);
+  }
+
   private newParticipant(info: PeerInfo): Participant {
     return {
       ...info,
@@ -1841,4 +1846,5 @@ export type CallLike = Pick<
   | "setInRoom"
   | "setCaptionStyle"
   | "chime"
+  | "note"
 > & { readonly native?: boolean };

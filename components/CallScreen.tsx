@@ -102,6 +102,7 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
   const met = useRef(new Map<string, string>());
   const photos = useRef(new Map<string, string | null>());
   const timed = useRef(false);
+  const talkedRef = useRef(false);
   const latest = useRef(s);
   latest.current = s;
   // Notifications already allowed: once really in a call card's room, follow that card too.
@@ -448,8 +449,15 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
     forgetLiveCall();
     window.location.replace("/");
   };
+  // Whether this call ever got through, by every sign there is: once it has, End always shows the
+  // end screen (Call again, the conversation, Done), never straight home.
+  if (s.startedAt !== null || connected || s.participants.some((p) => p.connected) || s.transcript.some((l) => l.final && l.text)) talkedRef.current = true;
   const end = () => {
-    if (neverConnected) return goHome();
+    const talked = talkedRef.current;
+    try {
+      call.note("hangup", { engine: call.native ? "native" : "web", started: s.startedAt !== null, talked, phase: s.phase, people: s.participants.length, to: talked ? "end" : "home" });
+    } catch {}
+    if (!talked) return goHome();
     try {
       call.leave();
     } catch {

@@ -1135,6 +1135,11 @@ export class NativeCallController {
     void this.p.send({ room: this.room, msg: JSON.stringify(msg) }).catch(() => {});
   }
 
+  /** A line in the server's log from the call screen (facts only, never words). */
+  note(event: string, detail: Record<string, unknown> = {}) {
+    this.send({ t: "log", event, detail });
+  }
+
   /**
    * My microphone is off (or on again), for the mic-off sign the others see by my name. Over HTTP
    * with this phone's seat (server.ts /api/mute): the app passes on only a few kinds of message

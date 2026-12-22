@@ -1,7 +1,7 @@
 import { baseLang, sameLanguage } from "../shared/lang";
 import type { CaptionStage, CaptionState, SpeakerProfile } from "../shared/protocol";
 import { log } from "./log";
-import { phraseTranslate, refine, refineConfigured, type ContextLine, type People } from "./refine";
+import { VERB_FINAL, phraseHasMeaning, phraseTranslate, refine, refineConfigured, type ContextLine, type People } from "./refine";
 import { SonioxStream, sonioxConfigured, type SonioxToken } from "./soniox";
 import { sentenceLang, sureEnough, type LangToken } from "./spokenlang";
 import { sonioxContext } from "./vocab";
@@ -70,7 +70,7 @@ const PREVIEW_SEND_MS = 90;
 /** No new preview while a phrase is being translated, unless it has taken longer than this. */
 const PREVIEW_BUSY_MS = tuned("PREVIEW_BUSY_MS", 1500);
 const PREVIEW_TIMEOUT_MS = 2500;
-const VERB_FINAL = new Set(["tr", "hi", "ur", "bn", "ja", "ko", "fa", "ta", "te", "mr", "kn", "ml", "gu", "pa", "az", "kk", "uz", "mn", "my", "ne", "si"]);
+
 /** Short joining words a phrase shouldn't end on (the main Latin-script app languages). */
 const JOINING = /^(and|or|but|so|when|if|that|which|who|where|while|because|the|a|an|of|to|in|on|at|for|with|from|by|as|than|then|ve|ama|ile|için|gibi|de|da|ki|и|а|но|что|когда|в|на|с|y|o|pero|que|cuando|el|la|los|las|de|en|con|para|e|ou|mas|quando|o|os|as|do|da|em|com|et|ou|mais|quand|le|les|du|des|dans|avec|pour|dan|atau|tapi|yang|di|ke|dari|untuk)$/i;
 /**
@@ -886,8 +886,10 @@ export class SpeakerPipeline {
       if (u.steadyDone) return;
       // An empty reply is Claude answering, not Claude down: it doesn't count towards the backup.
       this.claudeResult(text !== null);
-      // An empty reply for a real phrase (3+ words) is a miss, not "nothing to say": retry it.
-      if (text === "" && phrase.split(/\s+/).length >= 3) text = null;
+      // An empty reply for a real phrase (3+ words, or any word that means something, like the
+      // "assignment" that ends "out with my assignment") is a miss, not "nothing to say": its words
+      // go out again with the next phrase, and a closing one is rescued by the whole sentence.
+      if (text === "" && (phrase.split(/\s+/).length >= 3 || phraseHasMeaning(phrase, this.sourceTag(u)))) text = null;
       if (text === null) {
         // Words are never skipped: they go out again with the next phrase. A closing phrase that
         // fails asks for the whole sentence's translation to stand in (see steadyRescue).

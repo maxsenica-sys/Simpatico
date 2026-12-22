@@ -5,7 +5,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 
 import { realign, SpeakerPipeline } from "../server/pipeline";
 import { dropRepeat, isTrivialEdit } from "../server/text";
-import { guessedGender, leftovers, looksUntranslated, namesTag, relevantPeople, subtitleOnly } from "../server/refine";
+import { guessedGender, leftovers, looksUntranslated, namesTag, phraseHasMeaning, relevantPeople, subtitleOnly } from "../server/refine";
 import { sonioxContext } from "../server/vocab";
 import { reply } from "./sse";
 
@@ -109,7 +109,7 @@ console.log("✓ same-language pair transcribes without translating");
 const { createServer } = await import("node:http");
 let interimCalls = 0;
 /** "rewrite": whole-utterance rewrites fail; "all": every request fails (Claude down); "closing": closing phrases come back empty. */
-let llmFail: "" | "rewrite" | "all" | "closing" = "";
+let llmFail: "" | "rewrite" | "all" | "closing" | "short" = "";
 const phraseCalls: { text: string; final: boolean }[] = [];
 /** When each Live preview was asked for; settled phrases answer after `phraseDelay` ms. */
 const previewCalls: number[] = [];
@@ -128,7 +128,8 @@ const llm = createServer((req, res) => {
       return;
     }
     if (phrase) phraseCalls.push({ text: phrase[2], final: phrase[1] === "true" });
-    const empty = llmFail === "closing" && phrase?.[1] === "true";
+    // "short": a closing phrase of one or two words comes back as "nothing new" (it used to be lost).
+    const empty = (llmFail === "closing" && phrase?.[1] === "true") || (llmFail === "short" && phrase?.[1] === "true" && phrase[2].trim().split(/\s+/).length <= 2);
     const text = empty ? "[nothing]" : phrase ? `[${phrase[2].trim()}]` : interim ? "ARA-CEVIRI" : "TAM-CEVIRI";
     const preview = /<new_phrase[^>]*preview="true"/.test(String(j.messages[0].content));
     if (preview) previewCalls.push(Date.now());
@@ -210,12 +211,28 @@ llmFail = "";
 ps.stop();
 console.log("✓ steady captions: a closing phrase that keeps failing is replaced by the whole-sentence translation");
 
+// 6b3. The point at the very end: "...out with my" then "assignment". The translator answering
+//      "nothing new" for that last word no longer loses it: the whole sentence stands in.
+steady.length = 0;
+llmFail = "short";
+ps.setLanguages("en-AU", "tr-TR");
+ps.audio(audio);
+await until(() => configs === 7);
+push(sockets[6], [tok("tonight I'm going to be out with my", true), tok(" ass", false)]);
+await until(() => steady.some((m) => m.stage === "steady" && m.text.startsWith("[tonight I'm going to be out")), 4000);
+push(sockets[6], [tok(" assignment", true), tok("<end>", true)]);
+await until(() => steady.some((m) => m.stage === "final"), 8000);
+assert.equal(steady.find((m) => m.stage === "final").text, "TAM-CEVIRI", "the last word is never dropped");
+llmFail = "";
+ps.stop();
+console.log("✓ steady captions: a short last word that matters is never dropped");
+
 // 6c. Steady, short utterance: nothing shown while speaking, then the whole-utterance rewrite once.
 steady.length = 0;
 ps.setLanguages("en-AU", "tr-TR");
 ps.audio(audio);
-await until(() => configs === 7);
-const ws6 = sockets[6];
+await until(() => configs === 8);
+const ws6 = sockets[7];
 push(ws6, [tok("see you", true)]);
 await sleep(1200);
 push(ws6, [tok(" soon", true), tok("<end>", true)]);
@@ -232,8 +249,8 @@ steady.length = 0;
 llmFail = "rewrite";
 ps.setLanguages("en-AU", "tr-TR");
 ps.audio(audio);
-await until(() => configs === 8);
-push(sockets[7], [tok("see you soon", true), tok("<end>", true)]);
+await until(() => configs === 9);
+push(sockets[8], [tok("see you soon", true), tok("<end>", true)]);
 await until(() => steady.some((m) => m.style === "steady" && m.stage === "final"), 6000);
 assert.equal(steady.filter((m) => m.style === "steady").at(-1).text, "[see you soon]");
 llmFail = "";
@@ -245,11 +262,11 @@ steady.length = 0;
 llmFail = "all";
 ps.setLanguages("en-AU", "tr-TR");
 ps.audio(audio);
-await until(() => configs === 9);
-push(sockets[8], [tok("one two three four five six seven eight nine ten eleven twelve", true)]);
+await until(() => configs === 10);
+push(sockets[9], [tok("one two three four five six seven eight nine ten eleven twelve", true)]);
 ps.audio(audio); // the next words reopen the stream (now translating)
-await until(() => configs === 10 || (ps.audio(audio), false), 15000);
-assert.ok(configList[9].translation, "Soniox translates while Claude is down");
+await until(() => configs === 11 || (ps.audio(audio), false), 15000);
+assert.ok(configList[10].translation, "Soniox translates while Claude is down");
 llmFail = "";
 ps.stop();
 console.log("✓ Claude down: Soniox translation comes back on as the backup");
@@ -391,6 +408,11 @@ console.log("✓ a guessed he/she from a language without one is checked");
 // The translator explaining itself, or saying there's nothing to add, never reaches the screen.
 assert.equal(subtitleOnly('The subtitle so far already ends with "walked the rest of the way", so "gittim" (I went) adds nothing new.'), "");
 assert.equal(subtitleOnly("[nothing]"), "");
+// An empty reply loses meaning unless the phrase is only fillers, or a verb-last language's closing verb.
+assert.equal(phraseHasMeaning("assignment", "en-AU"), true);
+assert.equal(phraseHasMeaning("um yeah", "en-AU"), false);
+assert.equal(phraseHasMeaning("gittim", "tr-TR"), false);
+assert.equal(phraseHasMeaning("作业", "zh"), true);
 assert.equal(subtitleOnly("there's nothing new at work"), "there's nothing new at work");
 console.log("✓ the translator's notes to itself are never shown");
 

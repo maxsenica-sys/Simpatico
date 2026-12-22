@@ -202,6 +202,26 @@ export type RefineInput = {
   signal: AbortSignal;
 };
 
+/** Languages where the verb usually comes last: a phrase often arrives before its verb. */
+export const VERB_FINAL = new Set(["tr", "hi", "ur", "bn", "ja", "ko", "fa", "ta", "te", "mr", "kn", "ml", "gu", "pa", "az", "kk", "uz", "mn", "my", "ne", "si"]);
+
+/** Spoken fillers that carry no meaning of their own (a phrase of only these may be [nothing]). */
+const FILLERS = new Set(["um", "umm", "uh", "uhh", "er", "erm", "ah", "eh", "hmm", "mm", "mhm", "oh", "like", "yeah", "yep", "ok", "okay", "so", "well", "right", "you", "know", "i", "mean", "actually", "basically", "just", "and", "but", "or", "the", "a", "an", "este", "pues", "bueno", "euh", "ben", "alors", "bah", "ну", "вот", "это", "tipo", "né", "então", "também", "también", "too", "also"]);
+
+/**
+ * Whether an empty reply for this phrase would lose words: it holds a word that means something
+ * (not only fillers), and it isn't the short closing verb of a verb-last language, which the
+ * subtitle often already carries. "assignment" at the end of "out with my assignment" is meaning.
+ */
+export function phraseHasMeaning(phrase: string, sourceLang: string | undefined): boolean {
+  const words = phrase.toLowerCase().split(/[^\p{L}\p{N}'’-]+/u).filter(Boolean);
+  if (!words.length) return false;
+  if (VERB_FINAL.has(baseLang(sourceLang ?? "") ?? "") && words.length <= 2) return false;
+  // Scripts written without spaces: one "word" is the whole phrase.
+  if (words.length === 1 && /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f]/u.test(words[0])) return Array.from(words[0]).length >= 2;
+  return words.some((w) => !FILLERS.has(w) && w.length >= 2);
+}
+
 const MODEL = process.env.REFINE_MODEL ?? "claude-haiku-5-5";
 
 const SYSTEM = `You write the subtitles for a live, face-to-face video call between two people who do not share a language. Each turn you get one thing a person just said, transcribed from their speech, and you write it in the target language the way a native speaker would actually say it in conversation.
@@ -224,6 +244,7 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
 - Render interjections and backchannels ("mm-hmm", "uh-huh", "wow", "oh no") with the target language's own spoken equivalent, never the source-language sound.
 - Money stays in the speaker's currency: "stówa" is "a hundred zloty", "pět set" crowns stay crowns, euros stay euros; never turn them into dollars or "bucks".
 - "We with X" in Slavic languages ("мы с Машей", "my z Kasią", "ми з Олею", "mi s Anom") means "X and I", not "we with X".
+- If they trail off before the sentence ends ("I'm going to do my assignment because"), translate everything they said, the beginning included, and end with "..."; never leave out the unfinished part and never finish the thought for them. The point of a sentence often comes at its very end: never drop the last words.
 - Your whole reply appears on screen as the subtitle, so reply with the translation only, written in the target language and its usual script: no quotes, notes, alternatives, transliteration, second attempts or explanations. If the utterance has no translatable content, reply with it unchanged.`;
 
 /**
@@ -579,7 +600,8 @@ const PHRASE_SYSTEM = `You write the subtitles for a live video call between peo
 
 - Translate only the new phrase, so that it reads as the natural continuation of the subtitle already shown. Never repeat, correct or rephrase what is already shown. Because of word order, the subtitle so far may already carry part of this phrase's meaning (a "when", "that" or "and" placed earlier); don't translate that part again.
 - Translate meaning, not words. Idioms, slang and colloquialisms become the natural equivalent in the target language; keep the speaker's register and tone. Drop fillers and false starts that carry no meaning. Never add anything that wasn't said.
-- If the phrase stops mid-sentence, stop there too; do not guess what comes next. In languages where the verb comes last (Turkish, Hindi, Urdu, Bengali, Japanese, Korean), a phrase often arrives before its verb: translate only what is there and never invent the missing verb; it comes with the next phrase, so place it naturally then. When the phrase is marked final, it is the end of what they said: finish the sentence naturally.
+- If the phrase stops mid-sentence, stop there too; do not guess what comes next. In languages where the verb comes last (Turkish, Hindi, Urdu, Bengali, Japanese, Korean), a phrase often arrives before its verb: translate only what is there and never invent the missing verb; it comes with the next phrase, so place it naturally then. When the phrase is marked final, it is the end of what they said: end the subtitle there. If they trailed off mid-thought ("I'm going to do my assignment because"), translate every word they did say and end with "..." rather than leaving words out or finishing the thought for them.
+- The most important word often comes last ("I'm going to be out with my" then "assignment"). A short phrase that brings a new thing, person, place, time or action is new meaning: translate it, however short, so the sentence on screen ends with it.
 - <people_in_call> and <name_hints>: a word that sounds like someone in the call (an English speaker's "esky" for the Turkish name "Ezgi") is that person's name when it works as a name in the sentence; otherwise keep its ordinary meaning.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
 - <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
@@ -590,7 +612,7 @@ const PHRASE_SYSTEM = `You write the subtitles for a live video call between peo
 - The transcript comes from speech recognition and can contain mistakes, especially names, characters and slang in accents or soft speech ("pin okio" for Pinocchio). Use what was said before and the recent conversation to work out what was meant, but translate only the new phrase.
 - <next_words> are the speaker's next two or three words, shown only so you can see where the sentence is going (in Turkish, Japanese, Korean, Hindi and other verb-last languages the verb is often there). They are not part of this phrase and may still change: use them to choose the right words for THIS phrase, and stop where this phrase stops. The one exception: if this phrase can't be said naturally without its verb and that verb is the very next word (Turkish "…birden aklıma" with next word "geldi": "it suddenly occurred to me"), write that verb and nothing after it.
 - Money stays in the speaker's currency (zloty, crowns, euros, yen, rupees): never "bucks" or dollars. Slavic "we with X" ("мы с Машей", "my z Kasią") is "X and I".
-- Never say twice what is already on screen. When a phrase begins with words whose meaning <subtitle_so_far> already carries (that verb from last time, or the end of an expression), skip them and translate only what is new; if nothing is new, reply with exactly [nothing]. A last phrase of one or two words is usually just the verb you have already written ("…yürüyerek" then "gittim": "walked the rest of the way" is already there): then reply with exactly [nothing].
+- Never say twice what is already on screen. When a phrase begins with words whose meaning <subtitle_so_far> already carries (that verb from last time, or the end of an expression), skip them and translate only what is new; if nothing is new, reply with exactly [nothing]. From a verb-last language, a last phrase of one or two words is often just the verb you have already written ("…yürüyerek" then "gittim": "walked the rest of the way" is already there): then reply with exactly [nothing]. A word that isn't on screen yet in any form (a noun, a name, a place, a time, an action) is never [nothing].
 - A particle at the start of a phrase that belongs to the words before it (Turkish "ya", "de/da", "mi/mı", "ki", "bile"; Japanese "ね", "よ"; Hindi "ही", "भी", "तो") is not translated as a word of its own. No particle, filler or interjection of the speaker's language is ever left in the subtitle as it is: give its meaning in the target language, or leave it out.
 - A phrase marked preview="true" is a quick look at words still being spoken, shown faintly until the real phrase replaces it: translate only what is already clear, and leave out a word you can't make sense of yet rather than guessing (the context that explains it is usually still coming).
 - If a word still can't be understood with all the context (an unfamiliar name, place or brand, or a mishearing you can't resolve), keep it as heard, in the speaker's spelling, rather than inventing a meaning.
@@ -708,7 +730,7 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     }
     // A phrase of several words that comes back empty is usually lost meaning, not a repeat: ask once more.
     const size = /\s/.test(input.phrase.trim()) ? input.phrase.trim().split(/\s+/).length : Array.from(input.phrase.replace(/\s+/g, "")).length / 2;
-    if (!input.onPartial && !text && size >= 4) {
+    if (!input.onPartial && !text && (size >= 4 || phraseHasMeaning(input.phrase, input.sourceLang))) {
       try {
         const again = await client.messages.create(
           { ...params, messages: [...params.messages, { role: "assistant" as const, content: raw.trim() || "[nothing]" }, { role: "user" as const, content: `Check <new_phrase> again word by word: anything in it that <subtitle_so_far> doesn't already say must be translated now, or it is lost. Reply with the translation of just those words, as the continuation. Only if every word truly is already on screen, reply [nothing].` }] },

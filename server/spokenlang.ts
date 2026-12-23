@@ -56,6 +56,27 @@ export function sentenceLang(tokens: LangToken[], current: string, allowed: (lan
   return share >= SWITCH_SHARE && (runs.get(best) ?? 0) >= SWITCH_RUN ? best : current;
 }
 
+/**
+ * What the tags alone point to: the language most of the tagged words are in (by the same
+ * weights) and its share of them; null when no word is tagged with an allowed language.
+ * sentenceLang keeps the language of the sentence before when in doubt; this is for telling
+ * that doubt apart from "plainly the same language still".
+ */
+export function taggedLang(tokens: LangToken[], allowed: (lang: string) => boolean = () => true): { lang: string; share: number } | null {
+  const totals = new Map<string, number>();
+  let total = 0;
+  for (const t of tokens) {
+    const w = tokenWeight(t.text);
+    const lang = baseLang(t.language ?? "");
+    if (!w || !lang || !allowed(lang)) continue;
+    totals.set(lang, (totals.get(lang) ?? 0) + w);
+    total += w;
+  }
+  let best = "";
+  for (const [lang, w] of totals) if (w > (totals.get(best) ?? 0)) best = lang;
+  return best ? { lang: best, share: (totals.get(best) ?? 0) / total } : null;
+}
+
 /** Enough of the sentence was tagged `lang` to remember it on the phone as a language they speak. */
 export function sureEnough(tokens: LangToken[], lang: string): boolean {
   return tokens.reduce((n, t) => n + (baseLang(t.language ?? "") === lang ? tokenWeight(t.text) : 0), 0) >= 12;

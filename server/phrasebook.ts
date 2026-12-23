@@ -90,9 +90,14 @@ export function phrasesIn(text: string, sourceLang: string): Phrase[] {
   return found;
 }
 
-/** For the translator: the phrases just said, with their meaning and the target-language equivalent. */
-export function phrasebookTag(text: string, sourceLang: string, targetLang: string): string {
-  const hits = phrasesIn(text, sourceLang);
+/**
+ * For the translator: the phrases just said, with their meaning and the target-language equivalent.
+ * `before`: the part of `text` that was translated earlier. A phrase already complete there is not
+ * "just said": announced again with the next words, it invites the same idiom into the subtitle twice.
+ */
+export function phrasebookTag(text: string, sourceLang: string, targetLang: string, before = ""): string {
+  const old = before.trim() ? phrasesIn(before, sourceLang).map((p) => p.phrase) : [];
+  const hits = phrasesIn(text, sourceLang).filter((p) => !old.includes(p.phrase));
   if (!hits.length) return "";
   const tgt = baseLang(targetLang) ?? targetLang;
   const lines = hits.map((p) => `"${p.phrase}" = ${p.meaning}${p.eq[tgt] ? `; people say: "${p.eq[tgt]}"` : ""}`);
@@ -135,7 +140,7 @@ export type Draft = { phrase: string; match: string[]; meaning: string; eq: Reco
 
 export const RULES = `Each entry:
 - phrase: as people actually say it, in its usual spelling and script.
-- match: 1 to 3 items that are ALWAYS present whenever someone says it, however it is inflected: either a single word beginning (lower case, at least 3 letters, e.g. "tick", "box" for "tick all the boxes") or a run of words that never changes, whose last word may be just its beginning (e.g. "pull through", "kafa dağıt"). Distinctive enough that ordinary sentences don't match. For Chinese, items are exact character sequences.
+- match: 1 to 3 items that are ALWAYS present whenever someone says it, however it is inflected: either a single word beginning (lower case, at least 3 letters, e.g. "chuck", "sickie" for "chuck a sickie") or a run of words that never changes, whose last word may be just its beginning (e.g. "pull through", "kafa dağıt"). Distinctive enough that ordinary sentences don't match. For Chinese, items are exact character sequences.
 - meaning: plain English, short.
 - eq: for EVERY language code listed, what a native speaker would naturally say in that situation: a matching idiom or common expression where one exists, otherwise short natural wording. For the phrase's own language, repeat the phrase.
 Only real, current, widely used expressions; never invent one; nothing you are unsure of. No slurs. Skip anything already in <existing>.`;

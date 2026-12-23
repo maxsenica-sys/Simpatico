@@ -10,17 +10,26 @@ const en = (phrase: string, match: string[], meaning: string, tr: string): Phras
 const tr = (phrase: string, match: string[], meaning: string, en: string): Phrase => ({ lang: "tr", phrase, match, meaning, eq: { en }, source: "seed" });
 
 export const SEED: Phrase[] = [
-  en("tick all the boxes", ["tick", "box"], "meets every requirement, exactly what's wanted", "tam aradığım gibi, her şeyi karşılıyor"),
+  // "tick" alone is also how "tickets" begins ("the tickets from the box office").
+  en("tick all the boxes", ["tick all|tick every|tick most|tick a lot|ticks|ticked|ticking", "box"], "meets every requirement, exactly what's wanted", "tam aradığım gibi, her şeyi karşılıyor"),
+  // Everyday call phrases that go wrong word for word ("can't make it" came out as "won't be on time").
+  // Only the "can't" forms match: the Turkish given means "can't come", and must never meet "I'll be able to make it".
+  en("can't make it", ["cant make it|cannot make it|couldnt make it|wont make it|wont be able to make it|not able to make it|not going to make it|not gonna make it"], "can't come, can't be there (an event, a day, a place); not about being on time or making something", "gelemeyeceğim, katılamayacağım"),
+  en("running late", ["running late|running a bit late|running a little late|running behind"], "going to arrive later than planned", "geç kalıyorum, gecikeceğim"),
+  en("catch up", ["catch up|catching up"], "between people: meet and talk, hear each other's news (not: reach someone who is ahead)", "görüşelim, buluşup konuşalım"),
+  en("pick you up", ["pick you up|pick me up|pick him up|pick her up|pick them up|pick us up|picking you up|picking me up"], "collect someone, usually by car (not lift)", "seni alırım, gelip alırım"),
   en("you'll pull through", ["pull through"], "you'll get through this hard time", "atlatacaksın, merak etme"),
   en("hang in there", ["hang in there"], "keep going, don't give up", "dayan, az kaldı"),
   en("fingers crossed", ["fingers crossed"], "hoping for good luck", "inşallah, şans dile"),
   en("touch wood", ["touch wood"], "said to avoid bad luck after saying something good", "tahtaya vur, nazar değmesin"),
   en("break a leg", ["break a leg"], "good luck (before a performance)", "bol şans"),
   en("it's not rocket science", ["rocket science"], "it's not that hard", "o kadar da zor değil"),
-  en("the ball's in your court", ["ball", "court"], "it's your decision now", "top sende"),
+  // Not every ball and court: people talk about tennis and basketball too.
+  en("the ball's in your court", ["ball", "in your court|in my court|in his court|in her court|in their court|in our court"], "it's your decision now", "top sende"),
   en("spill the tea", ["spill the tea"], "tell me the gossip", "anlat bakalım, ne dedikodu var"),
   en("spill the beans", ["spill the beans"], "reveal the secret", "ağzındaki baklayı çıkar"),
-  en("on the same page", ["same page"], "we agree, understand each other", "aynı şeyi düşünüyoruz"),
+  // People, not things, are on the same page ("the answer is on the same page" of a book).
+  en("on the same page", ["were on the same page|are on the same page|im on the same page|youre on the same page|theyre on the same page|be on the same page|get on the same page|all on the same page|both on the same page|not on the same page|everyone on the same page"], "we agree, understand each other", "aynı şeyi düşünüyoruz"),
   en("piece of cake", ["piece of cake"], "very easy", "çocuk oyuncağı"),
   en("under the weather", ["under the weather"], "a bit unwell", "biraz keyifsizim, rahatsızım"),
   en("call it a day", ["call it a day"], "stop for today", "bugünlük bu kadar"),
@@ -35,7 +44,7 @@ export const SEED: Phrase[] = [
   en("too easy", ["too easy"], "no problem, done (Australian)", "tamamdır, sorun değil"),
   en("a long shot", ["long shot"], "unlikely to work, but worth a try", "zayıf bir ihtimal"),
   en("the last straw", ["last straw"], "the final annoyance that is too much", "bardağı taşıran son damla"),
-  en("kill two birds with one stone", ["two birds"], "do two things at once", "bir taşla iki kuş vurmak"),
+  en("kill two birds with one stone", ["two birds", "stone"], "do two things at once", "bir taşla iki kuş vurmak"),
   en("out of the blue", ["out of the blue"], "suddenly, unexpectedly", "durup dururken, birdenbire"),
   en("cost an arm and a leg", ["arm and a leg"], "very expensive", "servet değerinde, dudak uçuklatan fiyat"),
   en("once in a blue moon", ["blue moon"], "very rarely", "kırk yılda bir"),

@@ -228,13 +228,17 @@ const FILLERS = new Set(["um", "umm", "uh", "uhh", "er", "erm", "ah", "eh", "hmm
  * (not only fillers), and it isn't the short closing verb of a verb-last language, which the
  * subtitle often already carries. "assignment" at the end of "out with my assignment" is meaning.
  */
-export function phraseHasMeaning(phrase: string, sourceLang: string | undefined): boolean {
+export function phraseHasMeaning(phrase: string, sourceLang: string | undefined, askAgain = false): boolean {
   // "you know" and "I mean" are fillers only as pairs: "you" after "I love" is the point of the sentence.
   const words = phrase.toLowerCase().replace(/(?<![\p{L}\p{N}])(you know|i mean)(?![\p{L}\p{N}])/gu, " ").split(/[^\p{L}\p{N}'’-]+/u).filter(Boolean);
   if (!words.length) return false;
   // A number is never a filler or a closing verb, however short ("the meeting is at" then "3").
   if (words.some((w) => /\p{N}/u.test(w))) return true;
-  const verbLast = VERB_FINAL.has(baseLang(sourceLang ?? "") ?? "");
+  // `askAgain`: for the one second look at an empty reply (not for calling it a failure), a short
+  // last phrase of a verb-last language counts too. It is often the verb already written, but it
+  // can as well be the point of the sentence ("... şey var" then "ödevim"), and one more question
+  // is cheaper than a sentence that ends without it.
+  const verbLast = !askAgain && VERB_FINAL.has(baseLang(sourceLang ?? "") ?? "");
   // Scripts written without spaces (Japanese, Chinese, Thai) are measured in characters: split on
   // spaces, a whole Japanese clause is one "word" and was taken for the short closing verb.
   const joined = words.join("");
@@ -352,6 +356,23 @@ function isNote(line: string, alone: boolean): boolean {
   return alone ? /^(let me|i should|i need to|i'?ll)\s+(re-?)?(translate|rephrase|reconsider|correct)\b/i.test(line) || /^(wait|actually|hmm+)[,.…—–-]+\s*(the )?(target|source|subtitle|translation)\b/i.test(line) : true;
 }
 
+/**
+ * Two lines that are the same sentence written twice, give or take a word (nearly all of their
+ * letter triples are shared, and they are about as long). Two sentences that merely begin alike
+ * ("I need this." "I need that too.") are not.
+ */
+function alike(a: string, b: string): boolean {
+  const grams = (t: string) => {
+    const c = Array.from(t.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ""));
+    return new Set(c.length < 3 ? [c.join("")] : c.slice(0, -2).map((_, i) => c.slice(i, i + 3).join("")));
+  };
+  const x = grams(a);
+  const y = grams(b);
+  if (!x.size || !y.size) return false;
+  const shared = [...x].filter((g) => y.has(g)).length;
+  return shared / Math.max(x.size, y.size) >= 0.8;
+}
+
 /** `lineBreaks`: what was said had line breaks itself (a typed message), so its translation has them too. */
 export function subtitleOnly(text: string, lineBreaks = false): string {
   // Stray markup is never part of what someone said ("</reasoning_effort>" once reached the screen).
@@ -370,7 +391,11 @@ export function subtitleOnly(text: string, lineBreaks = false): string {
     if (isNote(l, all.length === 1 || lineBreaks)) runs.push([]);
     else runs[runs.length - 1].push(l);
   }
-  const line = (runs.filter((r) => r.length).pop() ?? []).join(lineBreaks ? "\n" : " ");
+  const last = runs.filter((r) => r.length).pop() ?? [];
+  // Two versions of the same sentence on two lines (a second attempt with no note between) are
+  // not both shown: the last one is the subtitle. Scripts without spaces are joined without one.
+  const kept = lineBreaks ? last : last.filter((l, i) => !last.slice(i + 1).some((later) => alike(l, later)));
+  const line = lineBreaks ? kept.join("\n") : kept.reduce((a, l) => (a && !/[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f。、！？]$/u.test(a) ? `${a} ${l}` : a + l), "");
   // A continuation sometimes opens with "..." — the screen shows it joined to what came before.
   let out = line.replace(/^(?:native\s+)?(?:[\p{L}]+\s+)?(?:english|translation|subtitle)\s*:\s*/iu, "").replace(/^(\.\.\.|…)\s*/u, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\*([^*]+)\*$/u, "$1").trim();
   // Thinking out loud on one line ('"Oh come on…" — no, "oha" is an exclamation…, so: "No way…"'):
@@ -509,7 +534,8 @@ async function fixLeftovers(text: string, source: string, sourceLang: string, ta
     // Asked for "the subtitle again", a phrase's follow-up sometimes writes the whole line (what is
     // on screen, then the phrase). Only the new part is added, or the line says everything twice.
     const on = shown.trim();
-    if (on.split(/\s+/).length >= 3 && fixed.length > on.length && fixed.slice(0, on.length).toLocaleLowerCase() === on.toLocaleLowerCase() && !/[\p{L}\p{N}]/u.test(fixed[on.length])) fixed = fixed.slice(on.length).replace(/^[\s,;:.…-]+/u, "").trim();
+    // (Counted in characters where the script has no spaces: Chinese, Japanese, Thai.)
+    if ((/\s/.test(on) ? on.split(/\s+/).length >= 3 : Array.from(on).length >= 6) && fixed.length > on.length && fixed.slice(0, on.length).toLocaleLowerCase() === on.toLocaleLowerCase() && (!/\s/.test(on) || !/[\p{L}\p{N}]/u.test(fixed[on.length]))) fixed = fixed.slice(on.length).replace(/^[\s,;:.…-]+/u, "").trim();
     if (!fixed && onlyLeft) return "";
     const better = left.length ? !!fixed && leftovers(source, fixed, sourceLang, targetLang, allow).length < left.length : !!fixed && fixed.length < text.length * 1.6 + 12 && fixed.length > text.length * 0.75;
     log(left.length ? "leftover_fix" : "gender_check", { src: baseLang(sourceLang), tgt: baseLang(targetLang), words: left.length || guessed.length, changed: better && fixed !== text });
@@ -627,7 +653,7 @@ async function refineRaw(input: RefineInput): Promise<string | null> {
     // translation. Half of it is never shown as the whole sentence.
     if (res.stop_reason === "max_tokens") {
       log("refine_cut", { ms: Date.now() - started, max: maxTokens });
-      return plainTranslate(input.source, input.sourceLang, input.targetLang, "cut");
+      return plainTranslate(input.source, input.sourceLang, input.targetLang, "cut", input.signal);
     }
     const raw = res.content
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
@@ -650,7 +676,7 @@ async function refineRaw(input: RefineInput): Promise<string | null> {
         return text;
       }
       log("refine_untranslated", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang });
-      return plainTranslate(input.source, input.sourceLang, input.targetLang, "untranslated");
+      return plainTranslate(input.source, input.sourceLang, input.targetLang, "untranslated", input.signal);
     }
     text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.source)], (extra) =>
       client!.messages.create(
@@ -663,7 +689,7 @@ async function refineRaw(input: RefineInput): Promise<string | null> {
     );
     log("refine_ok", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, cached: res.usage.cache_read_input_tokens ?? 0, empty: !text || undefined });
     // The reply was thrown away as a note or as nothing: never leave the sentence untranslated for that.
-    return text || plainTranslate(input.source, input.sourceLang, input.targetLang, "empty");
+    return text || plainTranslate(input.source, input.sourceLang, input.targetLang, "empty", input.signal);
   } catch (err) {
     const aborted = input.signal.aborted;
     log(aborted ? "refine_late" : "refine_error", { ms: Date.now() - started, error: aborted ? undefined : String(err) });
@@ -679,7 +705,7 @@ async function refineRaw(input: RefineInput): Promise<string | null> {
  * so that nothing which went wrong the first time can go wrong the same way again. A plain
  * translation is far better than none.
  */
-async function plainTranslateRaw(source: string, sourceLang: string, targetLang: string, why: string): Promise<string | null> {
+async function plainTranslateRaw(source: string, sourceLang: string, targetLang: string, why: string, until?: AbortSignal): Promise<string | null> {
   if (!refineConfigured() || !source.trim()) return null;
   client ??= new Anthropic();
   const started = Date.now();
@@ -691,7 +717,7 @@ async function plainTranslateRaw(source: string, sourceLang: string, targetLang:
         system: `You translate what a person said in a conversation from ${langName(sourceLang)} to ${tgt}. The words are inside <said>. Reply with their translation only, on one line, in ${tgt}: nothing before it and nothing after it. If they are already in ${tgt}, reply with them unchanged.`,
         messages: [{ role: "user", content: `<said>${source}</said>` }],
       },
-      { signal: AbortSignal.timeout(4000), maxRetries: 0 },
+      { signal: until ? AbortSignal.any([AbortSignal.timeout(4000), until]) : AbortSignal.timeout(4000), maxRetries: 0 },
     );
     const raw = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     const lines = raw.replace(/<\/?[a-z][a-z0-9_-]*(\s[^<>]*)?>/gi, " ").split(/\n+/).map((l) => l.trim()).filter(Boolean);
@@ -855,7 +881,7 @@ async function phraseTranslateRaw(input: PhraseInput): Promise<string | null> {
     }
     // A phrase of several words that comes back empty is usually lost meaning, not a repeat: ask once more.
     const size = /\s/.test(input.phrase.trim()) ? input.phrase.trim().split(/\s+/).length : Array.from(input.phrase.replace(/\s+/g, "")).length / 2;
-    if (!input.onPartial && !text && (size >= 4 || phraseHasMeaning(input.phrase, input.sourceLang))) {
+    if (!input.onPartial && !text && (size >= 4 || phraseHasMeaning(input.phrase, input.sourceLang, input.final))) {
       const wait = !input.final && input.ahead ? ", or the phrase cannot be said at all before <next_words> (it is then sent again together with them)" : "";
       try {
         const again = await client.messages.create(
@@ -911,8 +937,9 @@ export const refine = (input: RefineInput): Promise<string | null> =>
     log("refine_threw", whereThrown(e));
     return null;
   });
-export const plainTranslate = (source: string, sourceLang: string, targetLang: string, why: string): Promise<string | null> =>
-  plainTranslateRaw(source, sourceLang, targetLang, why).catch((e) => {
+/** `until`: the caller's own time limit. Past it the answer would arrive after the caller moved on (and after the next sentence was shown). */
+export const plainTranslate = (source: string, sourceLang: string, targetLang: string, why: string, until?: AbortSignal): Promise<string | null> =>
+  plainTranslateRaw(source, sourceLang, targetLang, why, until).catch((e) => {
     log("plain_threw", whereThrown(e));
     return null;
   });

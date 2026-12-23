@@ -1340,7 +1340,9 @@ export class SpeakerPipeline {
       u.heldLive = true;
       return;
     }
-    if (u.steadyText || (u.previewText && !final)) u.shownLive = true;
+    // Only settled words: a faint preview alone makes no line in the phone's list of what was
+    // said, so the next sentence still has to wait for this one (it was listed and saved first).
+    if (u.steadyText) u.shownLive = true;
     this.host.toReader({
       t: "caption",
       id: `${u.id}~s`,
@@ -1394,6 +1396,13 @@ export class SpeakerPipeline {
     this.decide(u);
     const source = u.origFinal.trim();
     u.steady ||= this.steadyOn;
+    // Shown word by word while the backup was on, and the phrases took over before it ended (the
+    // backup ran out mid-sentence): that first line is taken back. It was never finished, and the
+    // sentence stayed on the phone twice.
+    if (u.steady && u.lastReaderText && source) {
+      this.host.toReader({ t: "caption", id: u.id, stage: "final", text: "", style: this.instantTag });
+      u.lastReaderText = "";
+    }
     if (!source) {
       u.state = "done";
       if (u.lastOwnText) this.host.toSpeaker({ t: "own", id: u.id, text: "", final: true });

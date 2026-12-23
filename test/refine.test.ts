@@ -72,6 +72,10 @@ try {
   // A reply written on two lines is a two-line subtitle: only its last line used to be kept.
   assert.equal(subtitleOnly("I'm running late.\nI'll be there by six."), "I'm running late. I'll be there by six.");
   assert.equal(subtitleOnly("Geç kalıyorum.\n\nAltıda orada olurum."), "Geç kalıyorum. Altıda orada olurum.");
+  // The same sentence written twice (a second attempt with no note between) is shown once, the later one.
+  assert.equal(subtitleOnly("I'll pick you up at the airport around 9:30.\nI'll pick you up from the airport around 9:30."), "I'll pick you up from the airport around 9:30.");
+  // Scripts without spaces are joined without one.
+  assert.equal(subtitleOnly("昨日行きました。\n魚を買いました。"), "昨日行きました。魚を買いました。");
   // What comes after a note to itself is still the corrected subtitle; a note at the end is still dropped.
   assert.equal(subtitleOnly("Arre yaar, bas karo.\nWait, I should check: the target is English.\nHey, come on,\nenough already."), "Hey, come on, enough already.");
   assert.equal(subtitleOnly("I need this.\nI need that too.\nNote: casual register"), "I need this. I need that too.");
@@ -377,6 +381,25 @@ try {
   assert.match(user(asked[0]), /<new_phrase final="true">he said "no" & left<\/new_phrase>$/);
   assert.doesNotMatch(user(asked[0]), /<said_so_far>|<subtitle_so_far>|<next_words>/);
   console.log("✓ empty parts of a request are left out, not sent as empty tags");
+
+  // ---------------------------------------------------------------- a short last phrase, verb-last languages
+  // Often the verb already written, but it can be the point of the sentence: it gets the one
+  // second look every other phrase gets (it used to be dropped on the first "[nothing]").
+  assert.equal(phraseHasMeaning("ödevim", "tr-TR"), false);
+  assert.equal(phraseHasMeaning("ödevim", "tr-TR", true), true);
+  assert.equal(phraseHasMeaning("宿題と", "ja-JP", true), true);
+  assert.equal(phraseHasMeaning("숙제예요", "ko-KR", true), true);
+  assert.equal(phraseHasMeaning("şey", "tr-TR", true), true);
+  assert.equal(phraseHasMeaning("um", "en-AU", true), false, "a filler is still nothing");
+  assert.equal(await phrase({ phrase: "ödevim", before: "bu akşam dışarıda olacağım yanımda da şey var", shown: "I'll be out tonight, and I've got", final: true }, ["[nothing]", "my assignment"]), "my assignment");
+  assert.equal(asked.length, 2, "asked once more");
+  assert.equal(await phrase({ phrase: "숙제예요", before: "오늘 밤에는 밖에 있을 거예요 같이 가는 건", shown: "I'll be out tonight, and what's coming with me is", final: true, sourceLang: "ko-KR" }, ["[nothing]", "my homework"]), "my homework");
+  // A verb that really is on screen already: the second look says so, and that is accepted.
+  assert.equal(await phrase({ phrase: "gittim", before: "kalan yolu yürüyerek", shown: "I walked the rest of the way", final: true }, ["[nothing]", "[nothing]"]), "");
+  // Not the end of what they said: left alone, as before (the words come again with the next phrase).
+  await phrase({ phrase: "aklıma", before: "birden", shown: "suddenly", final: false }, ["[nothing]"]);
+  assert.equal(asked.length, 1);
+  console.log("✓ a short last phrase answered with nothing gets a second look in verb-last languages too");
 
   // ---------------------------------------------------------------- never a rejected promise
   // Nothing at the call sites catches one, and an unhandled rejection stops the server for everyone.

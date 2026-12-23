@@ -505,10 +505,11 @@ export function deliver(r: Peer, msg: ServerMsg) {
   if (r.ws && r.ws.readyState === r.ws.OPEN) return send(r.ws, msg);
   // A finished line's two languages (see settled) wait with the line.
   if (msg.t !== "pair" && (msg.t !== "caption" || msg.stage === "live")) return; // a passing preview is not worth keeping
-  // A later version of the same line replaces the earlier one.
+  // A later version of the same line replaces the earlier one, where it was: moved to the end, a
+  // sentence finished after the next one had begun was listed (and saved) behind it.
   const at = r.missed.findIndex((m) => (msg.t === "pair" ? m.t === "pair" && m.id === msg.id : m.t === "caption" && m.id === msg.id && m.from === msg.from));
-  if (at >= 0) r.missed.splice(at, 1);
-  r.missed.push(msg);
+  if (at >= 0) r.missed[at] = msg;
+  else r.missed.push(msg);
   if (r.missed.length > MISSED_MAX) r.missed.splice(0, r.missed.length - MISSED_MAX);
 }
 

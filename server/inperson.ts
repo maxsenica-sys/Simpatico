@@ -426,7 +426,8 @@ export class InPersonSession {
       if (t) {
         // Picked by hand before it could be worked out: what they have said so far was being kept
         // for that moment (see detect), and is shown and translated now. It used to be thrown away.
-        const waiting = this.theirs ? [] : sentencesIn(this.pending, baseLang(t)!);
+        // (With the finished words still waiting for a side: they are in no line yet.)
+        const waiting = this.theirs ? [] : sentencesIn([...this.pending, ...this.held], baseLang(t)!);
         // (Whether the two sides are given new languages, which settles their open lines: see
         // SpeakerPipeline.setLanguages.)
         const settled = baseLang(t) !== baseLang(this.theirs);

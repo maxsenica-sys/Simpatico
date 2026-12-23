@@ -312,7 +312,7 @@ export function reportLine(room: Room, peer: Peer, id: unknown) {
 const lastTyped = new WeakMap<Peer, number>();
 export function typedText(room: Room, peer: Peer, raw: unknown) {
   if (typeof raw !== "string") return;
-  const text = raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f]/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, TYPED_MAX);
+  const text = raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0009\u000b-\u001f]/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, TYPED_MAX).replace(/[\ud800-\udbff]$/, ""); // never half a character (an emoji is two units)
   const now = Date.now();
   if (!text || now - (lastTyped.get(peer) ?? 0) < 1000) return;
   lastTyped.set(peer, now);
@@ -503,9 +503,10 @@ const MISSED_MAX = 200;
 /** To a reader: straight away, or (finished lines only) kept until their connection is back. */
 export function deliver(r: Peer, msg: ServerMsg) {
   if (r.ws && r.ws.readyState === r.ws.OPEN) return send(r.ws, msg);
-  if (msg.t !== "caption" || msg.stage === "live") return; // a passing preview is not worth keeping
+  // A finished line's two languages (see settled) wait with the line.
+  if (msg.t !== "pair" && (msg.t !== "caption" || msg.stage === "live")) return; // a passing preview is not worth keeping
   // A later version of the same line replaces the earlier one.
-  const at = r.missed.findIndex((m) => m.t === "caption" && m.id === msg.id && m.from === msg.from);
+  const at = r.missed.findIndex((m) => (msg.t === "pair" ? m.t === "pair" && m.id === msg.id : m.t === "caption" && m.id === msg.id && m.from === msg.from));
   if (at >= 0) r.missed.splice(at, 1);
   r.missed.push(msg);
   if (r.missed.length > MISSED_MAX) r.missed.splice(0, r.missed.length - MISSED_MAX);
@@ -568,14 +569,19 @@ function makePipeline(room: Room, p: Peer, key: string): SpeakerPipeline {
       // their own phone. Nothing more is held here than before.
       const pair: ServerMsg = { t: "pair", id, source, translation };
       send(p.ws, pair);
-      for (const r of readersOf(room, p, key)) send(r.ws, pair);
+      // Someone whose connection just dropped gets it with the line when they are back (deliver):
+      // sent only to the connected, they had the translation and never the original.
+      for (const r of readersOf(room, p, key, true)) deliver(r, pair);
     },
     people: () => {
       const readers = readersOf(room, p, key);
       return { speaker: p.gender, listener: readers.length === 1 ? readers[0].gender : undefined };
     },
     styles: () => {
-      const readers = readersOf(room, p, key);
+      // Someone whose connection just dropped still reads (their finished lines wait for them, see
+      // deliver). Counting only the connected turned the phrases off for that moment: the end of
+      // the sentence being translated was never sent, and the line never finished.
+      const readers = readersOf(room, p, key, true);
       return { steady: readers.some((r) => r.captionStyle === "steady"), instant: readers.some((r) => r.captionStyle === "instant") };
     },
   });

@@ -3,9 +3,9 @@ import type { CaptionStage, CaptionState, SpeakerProfile } from "../shared/proto
 import { log } from "./log";
 import { VERB_FINAL, phraseHasMeaning, phraseTranslate, refine, refineConfigured, type ContextLine, type People } from "./refine";
 import { SonioxStream, sonioxConfigured, type SonioxToken } from "./soniox";
-import { sentenceLang, sureEnough, type LangToken } from "./spokenlang";
+import { sentenceLang, sureEnough, taggedLang, type LangToken } from "./spokenlang";
 import { sonioxContext } from "./vocab";
-import { dropRepeat, isTrivialEdit } from "./text";
+import { dropRepeat, isTrivialEdit, levenshtein } from "./text";
 
 /**
  * Hard deadline for pass 2, measured from the moment the utterance is finalised.
@@ -58,6 +58,11 @@ const phraseTimeout = (phrase: string) => STEADY_TIMEOUT_MS + Math.min(2000, phr
 const STEADY_REFINE_MS = 3000;
 /** A closing phrase that comes back empty or fails is tried at most this many times. */
 const CLOSE_TRIES = 3;
+/**
+ * A later sentence's first words wait this long at most for an earlier sentence that has ended
+ * but isn't on screen yet (see `unsettled`): as long as its whole-sentence translation may take.
+ */
+const ORDER_WAIT_MS = STEADY_REFINE_MS + 1000;
 /** Type to talk: nobody is waiting on speech, so a typed message can take a little longer. */
 const TYPED_TIMEOUT_MS = 5000;
 /** Live readers' faint preview of the words not yet in a phrase. */
@@ -206,19 +211,40 @@ const KANJI = /\p{Script=Han}/u;
 const KANA_TAIL = /[っッゃゅょャュョーぁぃぅぇぉ]/u;
 const PUNCT = /[。！？，、；：…!?,.]/u;
 const segmenters = new Map<string, Intl.Segmenter>();
-/** Word starts (in characters) for Chinese and Thai, from the built-in dictionary segmenter. */
+/** Word starts (in units) for Chinese and Thai, from the built-in dictionary segmenter. */
 function wordStarts(units: string[], lang: string): Set<number> | null {
   if (lang !== "zh" && lang !== "th") return null;
   let seg = segmenters.get(lang);
   if (!seg) segmenters.set(lang, (seg = new Intl.Segmenter(lang, { granularity: "word" })));
-  const starts = new Set<number>();
+  const chars = new Set<number>();
   let at = 0;
   for (const s of seg.segment(units.join(""))) {
-    starts.add(at);
+    chars.add(at);
     at += Array.from(s.segment).length;
   }
-  starts.add(at);
+  // A unit is one character, or a whole Latin word or number with the space before it (wideUnits).
+  const starts = new Set<number>();
+  at = 0;
+  units.forEach((unit, k) => {
+    if (chars.has(at)) starts.add(k);
+    at += Array.from(unit).length;
+  });
+  starts.add(units.length);
   return starts;
+}
+/** Kana, Chinese characters and Thai: written without spaces between words. (Korean has spaces: its words are the units.) */
+const WIDE = "\\u3040-\\u30ff\\u3400-\\u9fff\\u0e00-\\u0e7f";
+const WIDE_CHAR = new RegExp(`[${WIDE}]`, "u");
+const WIDE_UNIT = new RegExp(`\\s*(?:[${WIDE}]|[^\\s${WIDE}]+)`, "gu");
+/**
+ * Text in a script written without spaces (Chinese, Japanese, Thai), as units: each of its
+ * characters, and each run of anything else (a Latin word, a number) whole, with the space before
+ * a unit kept, so the units joined give the text back. (Splitting at spaces as soon as there was
+ * one, an English word in a Chinese sentence turned the characters before it into a single
+ * "word": the count of what was already translated then pointed past words never shown.)
+ */
+export function wideUnits(text: string): string[] {
+  return (text.trim().match(WIDE_UNIT) ?? []).map((unit) => unit.replace(/^\s+/, " "));
 }
 export function cleanCut(units: string[], n: number, lang: string, min: number): number {
   if (n >= units.length) return n;
@@ -250,27 +276,43 @@ export function cleanCut(units: string[], n: number, lang: string, min: number):
  * screen sent again: the translator, rightly, has nothing new to say). Unchanged words keep the
  * count; otherwise the end is found by letters, preferring the earlier end when in doubt (a word
  * twice is caught by dropRepeat and the prompt; a word skipped is lost).
+ *
+ * By letters: the words from the first changed one on, against the words that stand there now,
+ * taking as many as read most like them. (It used to be the letter count of everything alone: a
+ * word taken back, or one written shorter, and the count ran on over the next words, never
+ * translated: "and the then we went" heard again as "and then we went home" skipped "home".)
+ * When what stands there now reads nothing like what was sent, the first changed word it is.
  */
 export function realign(units: string[], source: string, sep: string, count: number): number {
   if (units.slice(0, count).join(sep) === source) return count;
-  const letters = (s: string) => Array.from(s.toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "")).length;
-  const want = letters(source);
-  let best = 0;
-  let off = want;
-  let had = 0;
-  for (let k = 1; k <= units.length; k++) {
-    had += letters(units[k - 1]);
-    const d = Math.abs(had - want);
+  const letters = (s: string) => s.toLocaleLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
+  const was = sep ? source.split(sep) : wideUnits(source);
+  let same = 0;
+  while (same < was.length && same < units.length && letters(was[same]) === letters(units[same])) same++;
+  if (same === was.length) return same;
+  const sent = letters(was.slice(same).join(""));
+  const size = Array.from(sent).length;
+  let best = same;
+  let off = size;
+  let now = "";
+  for (let k = same + 1; k <= units.length; k++) {
+    now += letters(units[k - 1]);
+    const d = levenshtein(sent, now);
     if (d < off) {
       best = k;
       off = d;
     }
-    if (had >= want) break;
+    if (Array.from(now).length - size >= off) break;
   }
-  return best;
+  return off > Math.max(size, Array.from(letters(units.slice(same, best).join(""))).length) / 2 ? same : best;
 }
 
 const CLAUSE_END = /[.!?;:,…。！？，、；：؟،।]["'”’)\]]*\s*$/u;
+/**
+ * Where the verb, or the part of it that carries the meaning, often ends the clause: the verb-last
+ * languages, and German, Dutch and Afrikaans (participles, subordinate clauses).
+ */
+const VERB_LATE = new Set([...VERB_FINAL, "de", "nl", "af"]);
 const BACKOFF_MS = [0, 250, 1000, 2000, 5000];
 /**
  * Claude writes the subtitles, so Soniox only transcribes (its own translation is billed per word).
@@ -351,6 +393,8 @@ export interface PipelineHost {
 
 type Utterance = {
   id: string;
+  /** Its place among this speaker's sentences. */
+  seq: number;
   /** The language it is being said in (base code): the speaker's, or detected per sentence. */
   lang: string;
   /** With detection: the language of the sentence before, which it keeps unless clearly another. */
@@ -362,6 +406,14 @@ type Utterance = {
   trFinal: string;
   trLive: string;
   state: "open" | "closing" | "done";
+  /**
+   * Its line for the reader comes from the steady path: decided once, when it ends (or when
+   * Claude's backup comes on while it is being said). Whether phrases are on can change afterwards
+   * (the backup, a reader's connection drops, the pipeline is stopped); a sentence handed to the
+   * steady path is still finished by it, and only by it. (Asked again each time, a sentence that
+   * had ended was left without its last phrase and never marked final.)
+   */
+  steady: boolean;
   /** No more translation tokens will be attributed to it. */
   sealed: boolean;
   refineDone: boolean;
@@ -399,10 +451,23 @@ type Utterance = {
   /** When the phrase being translated was sent. */
   steadyAt: number;
   steadyDone: boolean;
+  /**
+   * A phrase from `steadyWords` up to here came back empty and counts as a miss: it goes out
+   * again, but only once there are more words than that (asked the same words again, the
+   * translator gives the same answer: it used to be asked over and over, as fast as it replied,
+   * until the sentence ended).
+   */
+  emptyUpTo: number;
   /** Closing phrases that came back empty or failed. */
   closeFails: number;
   /** The whole-sentence translation asked for because the closing phrase failed. */
   rescue: "" | "busy" | "done";
+  /** Something of this line has reached steady readers / Live readers (its place on screen is taken). */
+  shownSteady: boolean;
+  shownLive: boolean;
+  /** Its line as it is now was held back behind an earlier sentence (see `unsettled`): sent when that one shows. */
+  heldSteady: boolean;
+  heldLive: boolean;
   steadyTimer?: NodeJS.Timeout;
   /** When each word (unit) was first heard, for cutting phrases by time. */
   heardAt: number[];
@@ -437,6 +502,14 @@ export class SpeakerPipeline {
   private claudeMisses = 0;
   private backupUntil = 0;
   /**
+   * In person: the words are fed from a shared stream that only transcribes (see feed). There is
+   * no translation from Soniox to fall back on, so Claude's backup never comes on: the translator
+   * is asked again instead, after `retryAt`. (It used to switch all the same: five minutes with
+   * no subtitles while they spoke, and sentences shown as the untranslated words.)
+   */
+  private fed = false;
+  private retryAt = 0;
+  /**
    * Group calls: one pipeline per language the speaker is read in. While Claude writes the
    * subtitles, Soniox only transcribes, so the same words serve every language: the leader opens
    * the one stream and passes the words on to its followers, who each translate them.
@@ -448,6 +521,15 @@ export class SpeakerPipeline {
   /** With detection: the language of the last sentence. */
   private current = "";
   private switches = 0;
+  /** stop() was called: no new audio is taken. Sentences already said are still finished. */
+  private stopped = false;
+  /**
+   * Sentences that have ended and whose final subtitle hasn't gone out yet, oldest first. The
+   * phones list lines in the order they first arrive, so a later sentence's preview or first
+   * phrase is held back while one of these has nothing on screen yet (a short one waits for its
+   * whole-sentence translation): "Yes." used to appear after the sentence that followed it.
+   */
+  private unsettled: Utterance[] = [];
 
   constructor(private host: PipelineHost) {}
 
@@ -456,6 +538,7 @@ export class SpeakerPipeline {
     const key = (d: Detect | null) => (d ? `${d.any}:${d.hints.join(",")}` : "");
     const changed =
       !this.speaks || !this.reads || !reads || baseLang(speaks) !== baseLang(this.speaks) || baseLang(reads) !== baseLang(this.reads) || key(detect) !== key(this.detect);
+    this.stopped = false;
     if (!this.current || baseLang(speaks) !== baseLang(this.speaks)) this.current = baseLang(speaks) ?? "";
     this.speaks = speaks;
     this.reads = reads;
@@ -504,7 +587,7 @@ export class SpeakerPipeline {
 
   /** Words come from the leader's stream (only while no Soniox translation is needed here). */
   private get sharing() {
-    return !!this.leader?.reads && this.claudeWrites;
+    return !!this.leader?.reads && !this.leader.stopped && this.claudeWrites;
   }
 
   /** Pass the leader's stream on: the speaker's own words only, never its translation. */
@@ -513,7 +596,7 @@ export class SpeakerPipeline {
   }
 
   audio(chunk: Buffer) {
-    if (!this.speaks || !this.reads) return; // nobody listening: never open a billable stream
+    if (this.stopped || !this.speaks || !this.reads) return; // nobody listening: never open a billable stream
     if (this.sharing) {
       if (this.stream) this.stopStream("shared");
       return; // the leader's stream carries these words
@@ -531,7 +614,7 @@ export class SpeakerPipeline {
    * said is captioned at once instead of waiting for the connection. Closes again if nobody talks.
    */
   warm() {
-    if (!this.speaks || !this.reads || this.sharing || this.stream || !sonioxConfigured() || Date.now() < this.fatalUntil) return;
+    if (this.stopped || !this.speaks || !this.reads || this.sharing || this.stream || !sonioxConfigured() || Date.now() < this.fatalUntil) return;
     this.startStream();
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => this.stopStream("idle"), IDLE_CLOSE_MS);
@@ -539,6 +622,8 @@ export class SpeakerPipeline {
 
   /** In person: words from a shared stream (see server/inperson.ts) instead of our own. */
   feed(tokens: SonioxToken[]) {
+    if (this.stopped) return;
+    this.fed = true;
     this.onTokens(tokens);
   }
 
@@ -558,7 +643,7 @@ export class SpeakerPipeline {
    * the one pipeline that also records it and shows it to the speaker and same-language readers.
    */
   typed(text: string, primary: boolean) {
-    if (!this.speaks || !this.reads) return;
+    if (this.stopped || !this.speaks || !this.reads) return;
     const id = `${this.host.ref}-${this.epoch}-t${++this.seq}`;
     const context = this.host.context();
     if (primary) {
@@ -594,13 +679,21 @@ export class SpeakerPipeline {
     });
   }
 
-  /** Participant gone, or reader gone. Closes upstream immediately. */
+  /**
+   * Participant gone, or reader gone. Closes upstream immediately and takes no more audio.
+   * What was already said is still finished for whoever reads it: when the speaker's connection
+   * drops, the translation of their last sentence is on its way (the languages used to be
+   * forgotten here, and it was thrown away: the reader never saw the end of what they heard).
+   */
   stop() {
     this.stopStream("stop");
     this.follow(null);
     for (const f of this.followers) f.leader = null;
     this.followers.clear();
-    this.speaks = this.reads = null;
+    this.stopped = true;
+    this.current = "";
+    // Nothing waits for its turn any more (see `unsettled`): the other phone may be about to end the call.
+    this.release();
   }
 
   private startStream() {
@@ -675,8 +768,10 @@ export class SpeakerPipeline {
   // ---------------------------------------------------------------- tokens
 
   private newUtterance(): Utterance {
+    const seq = ++this.seq;
     return {
-      id: `${this.host.ref}-${this.epoch}-${++this.seq}`,
+      id: `${this.host.ref}-${this.epoch}-${seq}`,
+      seq,
       lang: this.detect ? this.current : (baseLang(this.speaks) ?? ""),
       startLang: this.current,
       langFinal: [],
@@ -686,6 +781,7 @@ export class SpeakerPipeline {
       trFinal: "",
       trLive: "",
       state: "open",
+      steady: false,
       sealed: false,
       refineDone: false,
       refined: null,
@@ -705,8 +801,13 @@ export class SpeakerPipeline {
       steadyBusy: false,
       steadyAt: 0,
       steadyDone: false,
+      emptyUpTo: 0,
       closeFails: 0,
       rescue: "",
+      shownSteady: false,
+      shownLive: false,
+      heldSteady: false,
+      heldLive: false,
       heardAt: [],
     };
   }
@@ -766,6 +867,20 @@ export class SpeakerPipeline {
     const d = this.detect;
     if (!d) return;
     u.lang = sentenceLang([...u.langFinal, ...u.langLive], u.startLang, d.any ? undefined : (l) => d.hints.includes(l));
+    // Keeping the language of the sentence before is only safe when that means translating. After
+    // a sentence in the reader's language, a short reply in the speaker's own ("Tamam.", "Evet") is
+    // too short to count as a switch, and was passed on untranslated as if it were the reader's
+    // language. Words mostly tagged as another language are translated from that one.
+    if (!this.translates(u)) {
+      const tagged = this.tagged(u);
+      if (tagged && this.reads && !sameLanguage(tagged.lang, this.reads)) u.lang = tagged.lang;
+    }
+  }
+
+  /** With detection: what the words' own language tags point to so far (null: none tagged). */
+  private tagged(u: Utterance) {
+    const d = this.detect;
+    return d ? taggedLang([...u.langFinal, ...u.langLive], d.any ? undefined : (l) => d.hints.includes(l)) : null;
   }
 
   private get wants() {
@@ -800,8 +915,8 @@ export class SpeakerPipeline {
 
   private steadyUnits(u: Utterance) {
     const full = u.origFinal + u.origLive;
-    const spaced = /\s/.test(full.trim()) || !/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f]/u.test(full);
-    const units = spaced ? full.trim().split(/\s+/).filter(Boolean) : Array.from(full.replace(/\s+/g, ""));
+    const spaced = !WIDE_CHAR.test(full);
+    const units = spaced ? full.trim().split(/\s+/).filter(Boolean) : wideUnits(full);
     const guard = u.origLive.trim() ? (spaced ? 2 : 3) : /\s$/.test(full) || CLAUSE_END.test(full) ? 0 : 1;
     const sep = spaced ? " " : "";
     // The words already translated may have been revised since: find where they end now.
@@ -813,13 +928,24 @@ export class SpeakerPipeline {
         u.steadySource = units.slice(0, at).join(sep);
       }
     }
-    return { units, sep, stable: Math.max(0, units.length - guard), scale: spaced ? 1 : 2 };
+    // How many of them are final: a word still partly being recognised isn't.
+    const count = (text: string) => (spaced ? text.trim().split(/\s+/).filter(Boolean) : wideUnits(text)).length;
+    const finals = count(u.origFinal);
+    const next = Array.from(u.origLive)[0] ?? "";
+    const settled = next.trim() && count(u.origFinal + next) === finals ? finals - 1 : finals;
+    return { units, sep, stable: Math.max(0, units.length - guard), settled, scale: spaced ? 1 : 2 };
   }
 
   /** While they speak: send the next finished phrase for translation when one is ready. */
   private maybeSteady(u: Utterance) {
     if (!this.steadyOn || u.state !== "open" || u.steadyBusy || u.steadyDone) return;
     if (u.steadyTimer) clearTimeout(u.steadyTimer);
+    // The translator just failed and there is no backup (see fed): not yet.
+    const wait = this.retryAt - Date.now();
+    if (wait > 0) {
+      u.steadyTimer = setTimeout(() => this.open === u && this.maybeSteady(u), wait);
+      return;
+    }
     const { units, stable, scale } = this.steadyUnits(u);
     const now = Date.now();
     if (u.heardAt.length > units.length) u.heardAt.length = units.length;
@@ -829,17 +955,20 @@ export class SpeakerPipeline {
     const max = Math.round(STEADY_MAX_WORDS * scale * this.phraseScale(u.lang));
     // Words pile up while a phrase is being translated (fast speech): never more than two
     // phrases' worth at once, so one long phrase doesn't run out of time (the rest follows next).
-    const most = Math.min(pending.length, max * 2);
+    // (A phrase that just came back empty goes out again with the words after it, see emptyUpTo:
+    // the next phrase ends beyond it, by the same rules counted from there.)
+    const redo = Math.max(0, u.emptyUpTo - u.steadyWords);
+    const most = Math.min(pending.length, redo ? redo + max : max * 2);
     // End the phrase at the last clause boundary (comma, full stop…) once it has enough words.
-    for (let i = most - 1; i + 1 >= min; i--) {
+    for (let i = most - 1; i + 1 >= min && i + 1 > redo; i--) {
       if (CLAUSE_END.test(pending[i])) return this.steadyPhrase(u, false, i + 1);
     }
     // Don't end a phrase on a joining word ("when", "and", "the"): it belongs with what follows.
     // The words still being heard are passed too: only to see what comes next, never cut into.
-    const cut = () => this.steadyPhrase(u, false, phraseCut(units.slice(u.steadyWords), most, u.lang, min, scale === 1));
-    if (pending.length >= max) return cut();
+    const cut = () => this.steadyPhrase(u, false, phraseCut(units.slice(u.steadyWords), most, u.lang, Math.max(min, redo + 1), scale === 1));
+    if (pending.length >= redo + max) return cut();
     // Or by time: the first of these words was heard a while ago (continuous speech, no pause).
-    if (pending.length >= min && now - (u.heardAt[u.steadyWords] ?? now) >= STEADY_SPAN_MS) return cut();
+    if (pending.length >= redo + min && now - (u.heardAt[u.steadyWords] ?? now) >= STEADY_SPAN_MS) return cut();
     // A short pause mid-sentence also ends a phrase, so the reader isn't kept waiting.
     if (units.length - u.steadyWords >= min) {
       u.steadyTimer = setTimeout(() => this.open === u && !u.steadyBusy && this.steadyPhrase(u, false), STEADY_PAUSE_MS);
@@ -848,8 +977,10 @@ export class SpeakerPipeline {
 
   /** Translate the next `count` words (default: everything not yet shown) and append them. */
   private steadyPhrase(u: Utterance, final: boolean, count?: number) {
-    const { units, sep } = this.steadyUnits(u);
+    const { units, sep, settled, scale } = this.steadyUnits(u);
     const n = final || count === undefined ? units.length - u.steadyWords : count;
+    // The same words that just came back empty: wait for more (see emptyUpTo).
+    if (!final && u.steadyWords + n <= u.emptyUpTo) return;
     const phrase = units.slice(u.steadyWords, u.steadyWords + Math.max(0, n)).join(sep).trim();
     if (!phrase) return final ? this.steadyEmit(u, true) : undefined;
     u.steadyBusy = true;
@@ -865,8 +996,13 @@ export class SpeakerPipeline {
           shown: u.steadyText,
           final,
           // The next few words already heard: lets the translator see the verb that is coming
-          // (verb-last languages) without translating it yet.
-          ahead: final ? undefined : units.slice(upTo, upTo + 3).join(sep).trim() || undefined,
+          // without translating it yet. Only where the verb comes late: from English and other
+          // verb-early languages it tempted the translator to write the next words early ("I was
+          // thinking we could go" with "to the beach" ahead), and the next phrase then wrote
+          // them again, somewhere dropRepeat can't see (the repeat isn't at the end of the line).
+          // And only words that are final: one still being recognised can change (Turkish says
+          // "not" inside the verb) after the line was written around it, and a line is never rewritten.
+          ahead: final || !VERB_LATE.has(u.lang) ? undefined : units.slice(upTo, Math.min(upTo + 3 * scale, settled)).join(sep).trim() || undefined,
           sourceLang: this.sourceTag(u),
           targetLang: this.reads!,
           // Once the sentence has ended it is in the conversation too: the closing phrase sees the
@@ -889,17 +1025,29 @@ export class SpeakerPipeline {
       // An empty reply for a real phrase (3+ words, or any word that means something, like the
       // "assignment" that ends "out with my assignment") is a miss, not "nothing to say": its words
       // go out again with the next phrase, and a closing one is rescued by the whole sentence.
-      if (text === "" && (phrase.split(/\s+/).length >= 3 || phraseHasMeaning(phrase, this.sourceTag(u)))) text = null;
+      // (A script without spaces is measured in characters, two to a word: a whole Japanese phrase
+      // counted as one "word", and coming back empty it was skipped for good.)
+      const size = sep ? phrase.split(/\s+/).length : Array.from(phrase).length / 2;
+      const empty = text === "" && (size >= 3 || phraseHasMeaning(phrase, this.sourceTag(u)));
+      if (empty) {
+        text = null;
+        u.emptyUpTo = upTo;
+      }
       if (text === null) {
         // Words are never skipped: they go out again with the next phrase. A closing phrase that
         // fails asks for the whole sentence's translation to stand in (see steadyRescue).
         if (final) {
           u.closeFails++;
+          // Empty again after the whole sentence failed to come: the translator is answering, and
+          // asked the same phrase it says the same. The whole sentence is asked for once more
+          // (that, not the phrase, is what completes the line), before settling for what is shown.
+          if (empty && u.rescue === "done" && u.closeFails < CLOSE_TRIES) u.rescue = "";
           this.rescueRefine(u);
         }
       } else {
         u.steadyWords = upTo;
         u.steadySource = source;
+        u.emptyUpTo = 0;
         // Never the same words twice: a phrase that starts by repeating the end of the line.
         if (text) text = dropRepeat(u.steadyText, text);
         if (text) u.steadyText = joinText(u.steadyText, text);
@@ -918,7 +1066,7 @@ export class SpeakerPipeline {
 
   /** The utterance ended: translate what's left as the closing phrase, or use the full rewrite. */
   private steadyClose(u: Utterance) {
-    if (!this.steadyOn || u.steadyDone || u.steadyBusy) return;
+    if (!u.steady || u.steadyDone || u.steadyBusy) return;
     if (u.steadyTimer) clearTimeout(u.steadyTimer);
     if (u.closeFails) return this.steadyRescue(u);
     if (!u.steadyText && u.steadyWords === 0) {
@@ -966,7 +1114,7 @@ export class SpeakerPipeline {
     this.steadyEmit(u, true);
   }
 
-  /** The whole sentence's translation, asked for once when its closing phrase fails. */
+  /** The whole sentence's translation, asked for when its closing phrase fails (once; twice if the phrase keeps coming back empty). */
   private rescueRefine(u: Utterance) {
     if (u.rescue || u.refined || !this.reads || !this.translates(u)) return;
     const source = (u.origFinal + u.origLive).trim();
@@ -1001,11 +1149,48 @@ export class SpeakerPipeline {
     // The preview covered words that are now settled: drop it (the next one follows within a second).
     u.previewText = "";
     u.previewSource = "";
+    this.show(u, final);
+    this.release();
+  }
+
+  /** The line as it is now, to both kinds of reader. */
+  private show(u: Utterance, final: boolean, heldOnly = false) {
     const wants = this.wants;
-    if (wants.steady && (u.steadyText || final)) {
-      this.host.toReader({ t: "caption", id: `${u.id}~s`, stage: final ? "final" : "steady", text: u.steadyText, style: "steady" });
+    if (wants.steady && (u.heldSteady || !heldOnly)) this.sendSteady(u, final);
+    if (wants.instant && (u.heldLive || !heldOnly)) this.sendLive(u, final);
+    if (!wants.steady) u.heldSteady = false;
+    if (!wants.instant) u.heldLive = false;
+    // Its final line has gone out: nothing waits behind it any more.
+    if (final && !u.heldSteady && !u.heldLive) this.unsettled = this.unsettled.filter((x) => x !== u);
+  }
+
+  /** The steady version of a line: its phrases so far. */
+  private sendSteady(u: Utterance, final: boolean) {
+    u.heldSteady = false;
+    if (!u.steadyText && !final) return;
+    if (this.heldBack(u, false, final)) {
+      u.heldSteady = true;
+      return;
     }
-    if (wants.instant) this.sendLive(u, final);
+    if (u.steadyText) u.shownSteady = true;
+    this.host.toReader({ t: "caption", id: `${u.id}~s`, stage: final ? "final" : "steady", text: u.steadyText, style: "steady" });
+  }
+
+  /**
+   * An earlier sentence has ended and has nothing on screen yet for these readers: this line
+   * waits (see `unsettled`), but never longer than ORDER_WAIT_MS after that sentence ended.
+   */
+  private heldBack(u: Utterance, live: boolean, final: boolean): boolean {
+    // Only a line that will be seen to again: the one being said (its final here is the switch
+    // to the backup, sent at once), or one that has ended and waits in `unsettled` itself.
+    if (this.stopped || (u === this.open ? final : !this.unsettled.includes(u))) return false;
+    const now = Date.now();
+    return this.unsettled.some((x) => x.seq < u.seq && !(live ? x.shownLive : x.shownSteady) && now - (x.closedAt ?? now) < ORDER_WAIT_MS);
+  }
+
+  /** A sentence appeared, settled, or has been waited for long enough: what was held back behind it goes out, oldest first. */
+  private release() {
+    for (const u of [...this.unsettled, ...(this.open ? [this.open] : [])]) if (u.heldSteady || u.heldLive) this.show(u, u.steadyDone, true);
   }
 
   /** Count Claude's misses in a row; after a few, Soniox translates again for a while. */
@@ -1014,12 +1199,22 @@ export class SpeakerPipeline {
       this.claudeMisses = 0;
       return;
     }
-    if (++this.claudeMisses < CLAUDE_MISSES_FOR_BACKUP || !this.claudeWrites) return;
+    this.claudeMisses++;
+    if (this.fed) {
+      // Nothing to switch to: ask again, a little later each time it fails (not as fast as it fails).
+      this.retryAt = Date.now() + Math.min(2000, 250 * this.claudeMisses);
+      return;
+    }
+    if (this.claudeMisses < CLAUDE_MISSES_FOR_BACKUP || !this.claudeWrites) return;
     this.claudeMisses = 0;
     this.backupUntil = Date.now() + BACKUP_MS;
     log("claude_backup", { ref: this.host.ref, minutes: BACKUP_MS / 60_000 });
-    // Settle what's on screen, then reopen with Soniox translating on the next words.
-    if (this.open?.steadyText) this.steadyEmit(this.open, true);
+    // The sentence being said stays with the phrases (see Utterance.steady): they finish its
+    // line, with the whole sentence's translation if the last phrase can't be had, and if nothing
+    // can, the people are told. (It used to be settled here as it stood, and the sentence then
+    // came again as a second line in the speaker's own words: Soniox has no translation for
+    // words already said.) The next words are heard on a stream that translates.
+    if (this.open) this.open.steady = true;
     // A follower leaves the shared stream too (it needs one that translates).
     if (!this.sonioxTranslates) this.stopStream("backup");
   }
@@ -1037,6 +1232,14 @@ export class SpeakerPipeline {
   private maybePreview(u: Utterance) {
     if (!this.steadyOn || !this.wants.instant || u.state !== "open" || u.steadyDone) return;
     if (u.previewInFlight >= PREVIEW_PARALLEL) return; // picked up again when one lands
+    // With detection, the first couple of words don't settle the sentence's language (it stays
+    // that of the sentence before until there is a clear run). While every word so far is tagged
+    // as the reader's own language, wait for the next one rather than send their words to be
+    // "translated": they are shown as said as soon as the language is settled.
+    if (this.detect && this.translates(u)) {
+      const tagged = this.tagged(u);
+      if (tagged && tagged.share === 1 && this.reads && sameLanguage(tagged.lang, this.reads)) return;
+    }
     // A phrase is being translated: a preview asked for now covers those same words and comes back
     // about when the phrase does, which replaces it (measured: 6 in 10 never showed, the rest for a
     // blink). The faint text already on screen stays meanwhile; the next preview starts the moment
@@ -1069,7 +1272,7 @@ export class SpeakerPipeline {
     if (tail.length < PREVIEW_MIN_WORDS * scale) return;
     // Every couple of words, not every word: a corrected word alone waits for the next ones.
     if (from === u.previewFrom && tail.length - u.previewWords < PREVIEW_STEP_WORDS * scale) return;
-    const fragment = tail.join(sep);
+    const fragment = tail.join(sep).trim();
     if (fragment === u.previewSource) return;
     // Previews overlap: a new one starts every PREVIEW_EVERY_MS while earlier ones are still being
     // written. Each is numbered; a reply only shows if nothing newer has shown and no phrase
@@ -1131,7 +1334,13 @@ export class SpeakerPipeline {
 
   /** The Live version of a line: settled phrases plus the faint preview. */
   private sendLive(u: Utterance, final: boolean) {
+    u.heldLive = false;
     if (!u.steadyText && !u.previewText && !final) return;
+    if (this.heldBack(u, true, final)) {
+      u.heldLive = true;
+      return;
+    }
+    if (u.steadyText || (u.previewText && !final)) u.shownLive = true;
     this.host.toReader({
       t: "caption",
       id: `${u.id}~s`,
@@ -1159,8 +1368,12 @@ export class SpeakerPipeline {
     if (this.translating && !this.detect && this.host.toOriginal && own && own !== u.lastOrigText && u.state === "open") {
       u.lastOrigText = own;
       this.host.toOriginal({ t: "caption", id: `${u.id}-src`, stage: "live", text: own });
+    } else if (!own && u.lastOrigText) {
+      // Gone for readers of the speaker's own language too (group calls).
+      u.lastOrigText = "";
+      this.host.toOriginal?.({ t: "caption", id: `${u.id}-src`, stage: "final", text: "" });
     }
-    if (u.state === "done" || this.steadyOn) return;
+    if (u.state === "done" || u.steady || this.steadyOn) return;
     const text = this.literal(u);
     if (text && text !== u.lastReaderText) {
       u.lastReaderText = text;
@@ -1180,9 +1393,12 @@ export class SpeakerPipeline {
     u.langLive = [];
     this.decide(u);
     const source = u.origFinal.trim();
+    u.steady ||= this.steadyOn;
     if (!source) {
       u.state = "done";
       if (u.lastOwnText) this.host.toSpeaker({ t: "own", id: u.id, text: "", final: true });
+      // Readers of the speaker's own language (group calls) had these words too: gone for them as well.
+      if (u.lastOrigText) this.host.toOriginal?.({ t: "caption", id: `${u.id}-src`, stage: "final", text: "" });
       if (u.lastReaderText) this.host.toReader({ t: "caption", id: u.id, stage: "final", text: "", style: this.instantTag });
       if (u.steadyText || u.previewText) this.steadyEmit(u, true);
       return;
@@ -1205,7 +1421,7 @@ export class SpeakerPipeline {
 
     // Already in the reader's language: their words as said (light cleanup only, no translation).
     const passThrough = !this.translates(u);
-    if (passThrough && !(this.detect && this.steadyOn)) {
+    if (passThrough && !(this.detect && u.steady)) {
       u.state = "done";
       this.host.toReader({ t: "caption", id: u.id, stage: "final", text: this.detect ? tidy(source) : source, style: "all" });
       return;
@@ -1213,6 +1429,10 @@ export class SpeakerPipeline {
 
     u.state = "closing";
     this.closing.push(u);
+    if (u.steady) {
+      this.unsettled.push(u);
+      setTimeout(() => this.release(), ORDER_WAIT_MS);
+    }
     this.armSeal(u);
     u.sealMax = setTimeout(() => this.seal(u), SEAL_MAX_MS);
     if (passThrough) {
@@ -1228,14 +1448,14 @@ export class SpeakerPipeline {
     // The whole-utterance rewrite serves word-by-word readers, and steady readers when the
     // utterance was short enough that no phrase was shown yet.
     const steadyNeedsRewrite = u.steadyWords === 0 && !u.steadyBusy;
-    if (this.steadyOn && !steadyNeedsRewrite) {
+    if (u.steady && !steadyNeedsRewrite) {
       u.refineDone = true;
       return;
     }
 
     // Steady and Live readers see nothing of a short sentence until this lands: worth waiting a
     // little longer for (giving up meant translating it again from scratch, later still).
-    const limit = this.steadyOn ? STEADY_REFINE_MS : REFINE_DEADLINE_MS;
+    const limit = u.steady ? STEADY_REFINE_MS : REFINE_DEADLINE_MS;
     const abort = new AbortController();
     const deadline = setTimeout(() => abort.abort(), limit);
     const closedAt = Date.now();
@@ -1259,7 +1479,7 @@ export class SpeakerPipeline {
       // (Steady and Live readers have been shown nothing of it yet: a reply that made it, its
       // follow-up cut short by the deadline, is kept. It used to be thrown away, and the sentence
       // translated again from scratch.)
-      if (!this.steadyOn && Date.now() - closedAt > limit) refined = null;
+      if (!u.steady && Date.now() - closedAt > limit) refined = null;
       u.refineDone = true;
       u.refined = refined;
       this.steadyClose(u);
@@ -1299,7 +1519,7 @@ export class SpeakerPipeline {
 
   private finish(u: Utterance, stage: "final" | "refined", text: string) {
     u.state = "done";
-    if (this.steadyOn) return; // steady / live readers get their own version
+    if (u.steady) return; // steady / live readers get their own version
     this.host.toReader({ t: "caption", id: u.id, stage, text: text.trim(), style: this.instantTag });
     this.host.settled?.(u.id, u.origFinal.trim(), text.trim(), u.lang);
     // Keep it attached until sealed so trailing translation tokens are not misattributed to the next one.

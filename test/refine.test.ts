@@ -254,6 +254,14 @@ try {
   assert.deepEqual(guessedGender("My sister is coming tomorrow", "B (English): Is your sister coming? Kardeşim yarın geliyor", "tr", "en"), [], "the conversation said so");
   assert.deepEqual(guessedGender("My sibling is coming tomorrow", "Kardeşim yarın geliyor", "tr", "en"), []);
   assert.deepEqual(guessedGender("My brother is coming tomorrow", "Mon frère vient demain", "fr", "en"), []);
+  // The same in every language with such a word, not only Turkish.
+  assert.deepEqual(guessedGender("My brother is coming tomorrow", "Adik saya datang besok", "id", "en"), ["brother"]);
+  assert.deepEqual(guessedGender("My sister is coming tomorrow", "Adik perempuan saya datang besok", "id", "en"), [], "Indonesian said so");
+  assert.deepEqual(guessedGender("My brother is coming tomorrow", "A testvérem holnap jön", "hu", "en"), ["brother"]);
+  assert.deepEqual(guessedGender("My sister is coming tomorrow", "A húgom holnap jön", "hu", "en"), [], "Hungarian said so");
+  assert.deepEqual(guessedGender("My brother is coming tomorrow", "동생이 내일 와요", "ko", "en"), ["brother"]);
+  assert.deepEqual(guessedGender("My sister is coming tomorrow", "여동생이 내일 와요", "ko", "en"), [], "Korean said so");
+  assert.deepEqual(guessedGender("My sibling is coming tomorrow", "Kapatid ko darating bukas", "tl", "en"), []);
   assert.equal(await whole({ source: "Kardeşim yarın geliyor" }, ["My brother is coming tomorrow", "My sibling is coming tomorrow"]), "My sibling is coming tomorrow");
   assert.match(asked[1].messages[2].content, /<check_gender>brother<\/check_gender>[\s\S]*"sibling"/);
   // The question about "he" and "she" is as it was.

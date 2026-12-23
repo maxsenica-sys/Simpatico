@@ -291,6 +291,7 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
 - Keep the speaker's register and tone. Casual stays casual, teasing stays teasing, affectionate stays affectionate, blunt stays blunt. Do not soften, formalise or censor.
 - The transcript comes from speech recognition and can contain mistakes, fillers and false starts. Use the recent conversation to work out what was meant. Drop fillers that carry no meaning.
 - Speech recognition often mishears names, characters, brands, places and slang, especially in accents or soft speech ("pin okio" for Pinocchio, "chillin like a villain" split oddly, a name spelled like ordinary words). When a word or phrase looks like a mishearing of a well-known name or saying, translate what was clearly meant. Names of people and characters are kept (or written the way the target language usually writes them).
+- Numbers that carry information are written in digits, in every language: clock times ("half past nine" is 9:30, "three thirty" is 3:30; never a 24-hour time they did not say), dates, prices, amounts, measurements, phone numbers, and counts above ten ("about 15 minutes"). The number said is the number written: never dropped, rounded, or turned into "a bit" or "a few", and an "about" or "around" said with it stays with it.
 - Keep it as short as the natural spoken version, but complete: nothing they said is left out. It is read as a subtitle while watching the speaker's face.
 - Never add anything that wasn't said: no extra items, words, sentences or explanations, even if they seem helpful.
 - Glossary entries are names, nicknames and in-jokes between these two people. Use them as given. <speaker_profile> says where the speaker is from, what they often talk about and names and words they use: use it to read their slang and spell their words.
@@ -544,14 +545,28 @@ const FAMILY_CUE: Record<string, RegExp> = Object.fromEntries(Object.entries(FAM
 /** Scripts without spaces between words (or with endings attached), matched anywhere. */
 const FAMILY_CUE_JOINED = /(妈|媽|爸|姐|哥|妹|弟|老婆|老公|太太|丈夫|妻子|奶奶|爷爷|爺爺|外婆|外公|阿姨|叔叔|舅舅|儿子|兒子|女儿|女兒|女朋友|男朋友|女生|男生|女的|男的|女人|男人|母|父|姉|兄|娘|息子|嫁|旦那|彼女|彼氏|ママ|パパ|おばあ|おじい|お袋|親父|おふくろ|おやじ|엄마|아빠|어머니|아버지|언니|누나|오빠|형|여동생|남동생|딸|아들|아내|남편|와이프|여자|남자|할머니|할아버지|이모|삼촌|고모|여친|남친|แม่|พ่อ|พี่สาว|พี่ชาย|น้องสาว|น้องชาย|ภรรยา|เมีย|สามี|ผัว|ยาย|ย่า|ปู่|ตา|ลูกสาว|ลูกชาย|ผู้หญิง|ผู้ชาย|แฟน)/u;
 
+/** By language: the everyday word for a brother or a sister that does not say which. */
+const SIBLING_WORD: Record<string, RegExp> = {
+  tr: /kardeş/iu,
+  id: /(?<![\p{L}])(adik|kakak|saudara)/iu,
+  ms: /(?<![\p{L}])adik/iu,
+  tl: /(?<![\p{L}])kapatid/iu,
+  hu: /testvér/iu,
+  sw: /(?<![\p{L}])ndugu/iu,
+  ko: /동생/u,
+  th: /น้อง|พี่/u,
+  mn: /(?<![\p{L}])дүү/iu,
+};
+
 /**
  * English "he"/"she" for someone the speaker's language didn't give a gender (Turkish "o",
  * Indonesian "dia"…), with nothing in what was said that tells us: worth one more look.
  */
 export function guessedGender(out: string, said: string, sourceLang: string, targetLang: string): string[] {
   if (process.env.ECHO_CHECK === "off" || baseLang(targetLang) !== "en" || !GENDERLESS.has(baseLang(sourceLang) ?? "")) return [];
-  // Turkish "kardeş" is a brother or a sister without saying which: "my brother" is a guess too.
-  const sibling = baseLang(sourceLang) === "tr" && /kardeş/iu.test(said.replace(/İ/g, "i")) ? (out.match(/(?<![\p{L}])(brother|sister)s?(?![\p{L}])/giu) ?? []) : [];
+  // A word that means a brother or a sister without saying which (Turkish "kardeş", Indonesian
+  // "adik", Korean "동생"): "my brother" is a guess too.
+  const sibling = SIBLING_WORD[baseLang(sourceLang) ?? ""]?.test(said.replace(/İ/g, "i")) ? (out.match(/(?<![\p{L}])(brother|sister)s?(?![\p{L}])/giu) ?? []) : [];
   const found = [...new Set([...(out.match(/(?<![\p{L}'’])(she|he|her|hers|him|his|herself|himself)(?![\p{L}])/giu) ?? []), ...sibling].map((w) => w.toLowerCase()))];
   if (!found.length || GENDER_CUE.test(said) || !!FAMILY_CUE[baseLang(sourceLang) ?? ""]?.test(said) || FAMILY_CUE_JOINED.test(said)) return [];
   return found;
@@ -696,7 +711,9 @@ const PHRASE_SYSTEM = `You write the subtitles for a live video call between peo
 
 - Translate only the new phrase, so that it reads as the natural continuation of the subtitle already shown: it is added to the same line, so it starts in lower case unless it begins a new sentence or the word itself needs a capital, and it ends with a full stop only where the speaker's sentence ends. Never repeat, correct or rephrase what is already shown. Because of word order, the subtitle so far may already carry part of this phrase's meaning (a "when", "that" or "and" placed earlier); don't translate that part again. The other way round, a word said earlier that could not be put on screen until now (a "with my" still waiting for its noun) is translated with this phrase.
 - Translate meaning, not words. Idioms, slang and colloquialisms become the natural equivalent in the target language; keep the speaker's register and tone. Drop fillers and false starts that carry no meaning. Never add anything that wasn't said: a name or word of address (love, mate, canım) is written once, where it was said, and never added to a later phrase.
+- Numbers that carry information are written in digits, in every language: clock times ("half past nine" is 9:30, "three thirty" is 3:30; never a 24-hour time they did not say), dates, prices, amounts, measurements, phone numbers, and counts above ten ("about 15 minutes"). The number said is the number written: never dropped, rounded, or turned into "a bit" or "a few", and an "about" or "around" said with it stays with it.
 - If the phrase stops mid-sentence, stop there too; do not guess what comes next. In languages where the verb comes last (Turkish, Hindi, Urdu, Bengali, Japanese, Korean), a phrase often arrives before its verb: translate only what is there and never invent the missing verb; it comes with the next phrase, so place it naturally then. When the verb arrives after its object is already on screen, continue with a whole clause: its subject, the verb, and a pronoun picks the object up (Turkish "Geçen hafta aldığım ayakkabıları" then "iade etmek istiyorum": "the shoes I bought last week" then ", I want to return them"), never a verb left without its subject ("want to return"). When the phrase is marked final, it is the end of what they said: end the subtitle there. If they trailed off mid-thought ("I'm going to do my assignment because"), translate every word they did say, the last ones included, and end with "..."; never leave words out, and never finish the thought for them or supply a verb or an ending they did not say.
+- What you write for each phrase must be able to stand as the line so far. Into a language that puts the verb last (Turkish, Hindi, Urdu, Bengali, Japanese, Korean, and German or Dutch subordinate clauses), a phrase that has its verb gets that verb now, at the end of what you write, and whatever is said next follows it the way people add an afterthought when they speak ("I'll pick you up from the airport" then "at around half past nine", into Hindi: "मैं तुम्हें एयरपोर्ट से ले लूँगा" then ", करीब 9:30 बजे"; into Japanese: "空港まで迎えに行くよ" then "、9時半ごろに"). Never leave a clause without its verb, its subject or its "not" because more may come. When the new phrase starts a sentence or clause of its own ("I didn't say I don't want to come" then "I said I can't come until after eight"), write it as its own clause, after a comma or full stop: the "not", the question or the "that" of the clause before does not carry into it.
 - The most important word often comes last ("I'm going to be out with my" then "assignment"). A short phrase that brings a thing, person, place, time or action that is not on screen yet is new meaning: translate it, however short, so the sentence on screen ends with it.
 - <people_in_call> and <name_hints>: a word that sounds like someone in the call (an English speaker's "esky" for the Turkish name "Ezgi") is that person's name when it works as a name in the sentence; otherwise keep its ordinary meaning.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.

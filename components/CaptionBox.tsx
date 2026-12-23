@@ -13,6 +13,14 @@ const RUN_GAP_MS = 3000;
 const EARLIER_MAX = 3;
 /** Lines kept for reading back: the whole of a long call. */
 const HISTORY = 300;
+/** New words glide into view: about a line in this long... */
+const GLIDE_LINE_MS = 140;
+/** ...and however much arrived at once, the box is at the newest words within this long. */
+const GLIDE_MAX_MS = 280;
+/** Following, yet still short of the newest words this long after they came: go straight there. */
+const LATE_MS = 450;
+/** A finger that hasn't moved for this long no longer holds the text still (its lift can get lost). */
+const HOLD_MS = 6000;
 
 type Line = Caption & { startAt: number };
 
@@ -69,6 +77,17 @@ export function CaptionBox({
     const i = h.findIndex((x) => x.id === c.id);
     if (i < 0) h.push({ ...c, startAt: c.updatedAt });
     else if (h[i].doneAt === null) h[i] = { ...c, startAt: h[i].startAt };
+  }
+  // A line still open here that the call no longer has: its speaker left mid-sentence, or the
+  // words were taken back (they turned out to be noise). Nothing more will come for it. Left
+  // open, it held the box on its stretch of talking for the rest of the call, kept its faint
+  // preview on screen, and stopped the box ever going quiet. Settled words stay as they are,
+  // finished; words that never settled go.
+  const inCall = new Set(captions.map((c) => c.id));
+  for (let i = h.length - 1; i >= 0; i--) {
+    if (h[i].doneAt !== null || inCall.has(h[i].id)) continue;
+    if (!h[i].text || h[i].stage === "live") h.splice(i, 1);
+    else h[i] = { ...h[i], tail: undefined, doneAt: Date.now() };
   }
   // (Never trimmed while you're reading back: nothing may move under you.)
   if (h.length > HISTORY && atBottom) h.splice(0, h.length - HISTORY);
@@ -133,12 +152,26 @@ export function CaptionBox({
   const touchedAt = useRef(0);
   const holding = useRef(false);
   const glide = useRef<number | null>(null);
-  const touched = () => {
-    touchedAt.current = Date.now();
+  /** The glide's safety net: a timer, so it works even when the screen isn't being redrawn. */
+  const late = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stopGlide = () => {
     if (glide.current !== null) cancelAnimationFrame(glide.current);
     glide.current = null;
+    if (late.current !== null) clearTimeout(late.current);
+    late.current = null;
   };
-  const hands = () => holding.current || Date.now() - touchedAt.current < 700;
+  const touched = () => {
+    touchedAt.current = Date.now();
+    stopGlide();
+  };
+  // A finger counts as holding the text only while it has been heard from lately. On a phone the
+  // end of a touch can go missing (the system takes the gesture, or the line under the finger is
+  // redrawn): the box then believed it was held for the rest of the call, stopped following, and
+  // every new sentence stayed below its edge until it was scrolled by hand.
+  const hands = () => {
+    const since = Date.now() - touchedAt.current;
+    return since < 700 || (holding.current && since < HOLD_MS);
+  };
   /**
    * Where the newest settled line sat in the box last time, so an update never moves it down.
    * Measured inside the box (offsetTop - scrollTop), not on screen: In person shows one half
@@ -149,13 +182,20 @@ export function CaptionBox({
     const a = Array.from(el.querySelectorAll<HTMLElement>("p.cap")).at(-1);
     anchor.current = a ? { id: a.dataset.id ?? "", top: a.offsetTop - el.scrollTop } : null;
   };
-  /** One line of text, in px (for the glide's speed limit and the "new lines" count). */
-  const lineHeight = (el: HTMLElement) => (parseFloat(getComputedStyle(el).fontSize) || 24) * 1.22;
+  /** One line of text, in px (for the glide's speed and the "new lines" count). */
+  const lineHeight = (el: HTMLElement) => {
+    const cs = getComputedStyle(el.querySelector("p.cap") ?? el);
+    return parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 24) * 1.22;
+  };
   /** Reading back: how tall the text was when you scrolled away, to count what's arrived since. */
   const leftAt = useRef(0);
   const [newLines, setNewLines] = useState(0);
   /** The last scroll position seen, to tell a finger moving the text up from new words arriving. */
   const lastScroll = useRef(0);
+  /** Reading back: the first line in view and where it sat, so it stays there when the box changes shape. */
+  const reading = useRef<{ id: string; top: number; part: number } | null>(null);
+  /** The box's shape when last measured, to tell a scroll the person made from the box changing under them. */
+  const shape = useRef("");
   const measure = (fromScroll = false) => {
     const el = box.current;
     if (!el) return;
@@ -163,19 +203,30 @@ export function CaptionBox({
     saveAnchor(el);
     const over = el.scrollHeight - el.clientHeight;
     const bottom = over - el.scrollTop < 8;
+    const shapeNow = `${el.scrollHeight}:${el.clientHeight}:${el.clientWidth}`;
+    const sameShape = shapeNow === shape.current;
+    shape.current = shapeNow;
+    let away = !following.current;
     if (bottom) {
       if (!following.current) backAt.current = Date.now();
       setAtBottom(true);
       setNewLines(0);
+      away = false;
     }
     // Only a scroll the person made, towards earlier lines, stops following the newest words.
     // (New words arriving also leave the view short of the bottom for a moment; just after a
-    // touch that used to be taken for scrolling back, and the box stopped following.)
-    else if (fromScroll && Date.now() - touchedAt.current < 1500 && el.scrollTop < lastScroll.current - 2) {
+    // touch that used to be taken for scrolling back, and the box stopped following. So was
+    // the box changing shape just after a touch: a taller box shows earlier lines too.)
+    else if (fromScroll && sameShape && Date.now() - touchedAt.current < 1500 && el.scrollTop < lastScroll.current - 2) {
       if (following.current) leftAt.current = el.scrollHeight;
       setAtBottom(false);
+      away = true;
     }
     lastScroll.current = el.scrollTop;
+    const top = away ? Array.from(el.querySelectorAll<HTMLElement>("p.cap")).find((x) => x.offsetTop + x.offsetHeight > el.scrollTop + 1) : null;
+    // (`part`: how far into that line's own height the view starts. The phone turned, the same
+    // words take fewer lines or more: so many pixels in would land in another sentence.)
+    reading.current = top ? { id: top.dataset.id ?? "", top: top.offsetTop - el.scrollTop, part: Math.max(0, el.scrollTop - top.offsetTop) / Math.max(1, top.offsetHeight) } : null;
     if (!following.current && !bottom) setNewLines(Math.max(0, Math.round((el.scrollHeight - leftAt.current) / lineHeight(el))));
     // The scroll bar: redrawn only when it actually moves, and not on every frame of a glide
     // (that was a React update per frame, too much for a phone that's also playing video).
@@ -185,8 +236,8 @@ export function CaptionBox({
     // the strip of words still being spoken), so pixel maths left the thumb about two thirds of
     // the way down at the newest words. In shares, the newest words put it exactly at the bottom.
     const height = Math.round(Math.min(100, (el.clientHeight / el.scrollHeight) * 100) * 10) / 10;
-    const top = Math.round(Math.min(1, Math.max(0, el.scrollTop / over)) * 1000) / 1000;
-    setBar((b) => (b && b.top === top && b.height === height ? b : { top, height }));
+    const thumb = Math.round(Math.min(1, Math.max(0, el.scrollTop / over)) * 1000) / 1000;
+    setBar((b) => (b && b.top === thumb && b.height === height ? b : { top: thumb, height }));
   };
 
   /**
@@ -197,42 +248,92 @@ export function CaptionBox({
    *   nothing above it moves.
    * - No line ever takes less room than it once did (an invisible spacer under each), so a line
    *   whose final wording is a little shorter doesn't pull the text around it.
-   * - New lines glide in, at most about a line every 150 ms (faster only when far behind),
-   *   instead of the text snapping up.
+   * - New lines glide in, about a line every 140 ms (faster when more arrived at once), instead
+   *   of the text snapping up.
+   *
+   * And the newest words are never left below the edge. The glide used to move a set distance
+   * per frame, slowing to a crawl at its end, and a line counts as shown only once it is whole:
+   * on a phone drawing a video call (half the frames, or fewer) each new line stayed hidden for
+   * a second or more, the next words were already arriving, and the end of the sentence was
+   * only there for whoever scrolled down by hand. Now the glide goes by the clock, ends at the
+   * box's real end, and has a timer behind it for when frames don't come at all.
    */
   const reserve = useRef(new Map<string, number>());
+  /** The width and text size the lines were last measured at. */
+  const laidOut = useRef("");
   const following = useRef(true);
   following.current = atBottom;
+  /**
+   * Straight to the newest words. The box is asked for its end, not for a position worked out
+   * here: sizes are reported in whole pixels, the real end is a fraction off, and a box sent to
+   * the rounded number could stay a pixel short of it (a pixel that hid the whole last line).
+   */
+  const toEnd = (el: HTMLDivElement) => {
+    stopGlide();
+    el.scrollTop = el.scrollHeight;
+    if (wholeLines.current) snapLines(el);
+    saveAnchor(el);
+  };
   // Glide towards the newest words, chasing the bottom as it moves: translations stream in
   // several times a second, so the target keeps changing and the glide must always catch up.
   const glideTo = (el: HTMLDivElement) => {
     if (glide.current !== null) return; // already on its way; it reads the latest target each frame
     const line = lineHeight(el);
+    let last = performance.now();
+    let at = el.scrollTop;
+    let far = 0;
     const step = () => {
-      const to = el.scrollHeight - el.clientHeight;
-      const d = to - el.scrollTop;
+      // By the clock: a phone that draws few frames (a video call, low power) takes bigger
+      // steps and arrives at the same time.
+      const now = performance.now();
+      const dt = Math.max(1, now - last);
+      last = now;
+      const d = el.scrollHeight - el.clientHeight - el.scrollTop;
       if (!following.current || hands() || d <= 0.5) {
-        glide.current = null;
+        stopGlide();
         measure();
         return;
       }
-      // More than a box away, there's nothing worth watching go by: go straight there.
-      if (d > el.clientHeight) el.scrollTop = to;
-      else el.scrollTop += d < 2 ? d : Math.min(Math.max(1, d * 0.2), Math.max(line / 9, d / 14));
+      far = Math.max(far, d);
+      const by = Math.max(1, dt * Math.max(line / GLIDE_LINE_MS, far / GLIDE_MAX_MS));
+      // The last step, or more than a box away (nothing worth watching go by): straight there.
+      if (d > el.clientHeight || by >= d - 0.5) {
+        toEnd(el);
+        measure();
+        return;
+      }
+      // Where the glide has got to is kept here, fractions and all: some phones only take whole
+      // pixels, and small steps would otherwise round away to nothing.
+      if (Math.abs(el.scrollTop - at) > 1.5) at = el.scrollTop;
+      at += by;
+      el.scrollTop = at;
       if (wholeLines.current) snapLines(el);
       saveAnchor(el);
       glide.current = requestAnimationFrame(step);
     };
     glide.current = requestAnimationFrame(step);
+    late.current ??= setTimeout(() => {
+      late.current = null;
+      const e = box.current;
+      if (!e || !following.current || hands() || e.scrollHeight - e.clientHeight - e.scrollTop <= 0.5) return;
+      toEnd(e);
+      measure();
+    }, LATE_MS);
   };
-  useEffect(() => () => void (glide.current !== null && cancelAnimationFrame(glide.current)), []);
+  useEffect(() => stopGlide, []);
   // Once a finger has let go (and every second anyway), catch up with the newest words if
   // we're following and something arrived while we held still.
   const catchUp = () => {
     const el = box.current;
-    if (el && following.current && !hands() && el.scrollHeight - el.clientHeight - el.scrollTop > 2) glideTo(el);
+    if (!el) return;
+    const d = el.scrollHeight - el.clientHeight - el.scrollTop;
+    if (following.current && !hands() && d > 0.5) {
+      // A pixel or two short (a rounding, the end of a bounce): just be there. Further: glide.
+      if (d > 2) return glideTo(el);
+      toEnd(el);
+    }
     // And the scroll bar, whatever moved the text since it was last drawn (no update if unchanged).
-    else if (el && glide.current === null) measure();
+    if (glide.current === null) measure();
   };
   useEffect(catchUp, [now]);
   const released = () => {
@@ -240,6 +341,23 @@ export function CaptionBox({
     touched();
     setTimeout(catchUp, 750);
   };
+  // The lift of a finger, heard at the window as well: when the line under the finger has been
+  // redrawn meanwhile, the box itself never hears of it. No finger left on the box: let go.
+  const letGo = useRef(released);
+  letGo.current = released;
+  useEffect(() => {
+    const check = (e: TouchEvent) => {
+      const el = box.current;
+      if (!holding.current || !el) return;
+      for (const t of Array.from(e.touches)) if (t.target instanceof Node && el.contains(t.target)) return;
+      letGo.current();
+    };
+    const types = ["touchstart", "touchend", "touchcancel"] as const;
+    for (const type of types) window.addEventListener(type, check, { capture: true, passive: true });
+    return () => {
+      for (const type of types) window.removeEventListener(type, check, { capture: true });
+    };
+  }, []);
 
   // The faint preview: the words still being spoken (in a group, everyone mid-sentence, the
   // most recent at the bottom so it's always in view).
@@ -247,24 +365,44 @@ export function CaptionBox({
   const usesPreview = useRef(false);
   if (previews.length) usesPreview.current = true;
 
-  const sig = `${older.length}:${gone}|` + shown.map((x) => `${x.id}:${x.text.length}`).join("|");
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
+  /** The spacers: the gap above the current stretch, and the room each line keeps. */
+  const relayout = (el: HTMLDivElement) => {
     // Earlier stretches sit one full box above the current one.
     const gapEl = el.querySelector<HTMLElement>(".cap-break");
     if (gapEl) gapEl.style.height = `${el.clientHeight}px`;
+    // A new width or text size (the phone turned, another caption size): every line is set
+    // afresh, and the room one took before means nothing now. Kept, it left a tall empty gap
+    // under each line (after a larger size) and the newest words out of view above it.
+    const first = el.querySelector<HTMLElement>("p.cap");
+    const cs = first ? getComputedStyle(first) : null;
+    const key = `${el.clientWidth}:${cs?.fontSize ?? ""}`;
+    if (key !== laidOut.current) reserve.current = new Map();
+    laidOut.current = key;
+    // Under the newest line, never more room than the box can spare with that line still in
+    // view: in a box of one line (a phone on its side) a kept line was all the box showed, and
+    // the newest words sat out of view above it.
+    const spare = Math.max(0, el.clientHeight - (cs ? parseFloat(cs.lineHeight) || 0 : 0));
     const kept = new Map<string, number>();
-    for (const p of Array.from(el.querySelectorAll<HTMLElement>("p.cap:not(.old)"))) {
+    const ps = Array.from(el.querySelectorAll<HTMLElement>("p.cap:not(.old)"));
+    ps.forEach((p, i) => {
       const id = p.dataset.id ?? "";
       const gap = p.nextElementSibling as HTMLElement | null;
-      if (!gap?.classList.contains("cap-reserve")) continue;
+      if (!gap?.classList.contains("cap-reserve")) return;
       const h = p.offsetHeight;
-      const r = Math.max(reserve.current.get(id) ?? 0, h);
-      gap.style.height = `${r - h}px`;
-      kept.set(id, r);
-    }
+      const room = Math.max(reserve.current.get(id) ?? 0, h) - h;
+      const keep = i === ps.length - 1 ? Math.min(room, spare) : room;
+      gap.style.height = `${keep}px`;
+      kept.set(id, h + keep);
+    });
     reserve.current = kept;
+  };
+
+  // (The words themselves, not their length: other wording of the same length can wrap differently.)
+  const sig = `${older.length}:${gone}|` + shown.map((x) => `${x.id}:${x.text}`).join("|");
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    relayout(el);
     // Following the newest words: whatever changed (a line above finishing with slightly longer
     // wording, the box filling up), the line being read must not slip down. Put it back where it
     // was before anything is drawn; the glide below then moves it up smoothly.
@@ -278,15 +416,45 @@ export function CaptionBox({
     // Gliding there would scroll the whole earlier conversation past the reader.
     const brk = el.querySelector<HTMLElement>(".cap-break");
     const aboveStretch = !!brk && el.scrollTop < brk.offsetTop + brk.offsetHeight - 1;
-    if (atBottom && !hands() && (aboveStretch || el.scrollHeight - el.clientHeight - el.scrollTop > el.clientHeight)) {
-      el.scrollTop = el.scrollHeight;
-      saveAnchor(el);
-    }
+    if (atBottom && !hands() && (aboveStretch || el.scrollHeight - el.clientHeight - el.scrollTop > el.clientHeight)) toEnd(el);
     // New words: follow them, unless you've scrolled back to read.
     if (atBottom && !hands()) glideTo(el);
     measure();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig]);
+
+  // The box itself changing (the phone turned, another caption size, the strip of words still
+  // being spoken appearing under it, the app's font arriving): nothing above tells the box, and
+  // it used to sit wherever that left it, the newest line under its edge, until more words came.
+  // Following: at the newest words at once. Reading back: the line being read stays where it was.
+  const settle = () => {
+    const el = box.current;
+    if (!el) return;
+    const was = reading.current;
+    relayout(el);
+    if (following.current && !hands()) toEnd(el);
+    else if (!following.current && was) {
+      const p = Array.from(el.querySelectorAll<HTMLElement>("p.cap")).find((x) => x.dataset.id === was.id);
+      if (p) el.scrollTop = was.top >= 0 ? p.offsetTop - was.top : p.offsetTop + Math.min(was.part * p.offsetHeight, p.offsetHeight - 2);
+    }
+    measure();
+  };
+  const settled = useRef(settle);
+  settled.current = settle;
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const run = () => settled.current();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(run);
+    ro?.observe(el);
+    window.addEventListener("resize", run);
+    document.fonts?.addEventListener?.("loadingdone", run);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", run);
+      document.fonts?.removeEventListener?.("loadingdone", run);
+    };
+  }, []);
 
   // "Scroll for earlier": said for a few seconds when there first is something to scroll back to.
   const hadBar = useRef(false);
@@ -323,8 +491,10 @@ export function CaptionBox({
           {!gone &&
             older.map((c, i) =>
               c.text ? (
+                // (The name is set apart: the line reads in the direction of its own words, right to
+                // left for Arabic, whatever letters the speaker's name is written in.)
                 <p key={c.id} data-id={c.id} className="cap done old" dir="auto">
-                  {names && older.slice(0, i).filter((x) => x.text).at(-1)?.from !== c.from && <span className="cap-who">{names[c.from] ?? ""}</span>}
+                  {names && older.slice(0, i).filter((x) => x.text).at(-1)?.from !== c.from && <span className="cap-who"><bdi>{names[c.from] ?? ""}</bdi></span>}
                   {c.text}
                 </p>
               ) : null,
@@ -335,7 +505,7 @@ export function CaptionBox({
               c.text ? (
                 <p key={c.id} data-id={c.id} className={`cap ${c.doneAt === null ? (c.stage === "steady" ? "steady" : "live") : "done"}`} dir="auto">
                   {/* Who is talking: once, where the speaker changes, not on every line. */}
-                  {names && shown.slice(0, i).filter((x) => x.text).at(-1)?.from !== c.from && <span className="cap-who">{names[c.from] ?? ""}</span>}
+                  {names && shown.slice(0, i).filter((x) => x.text).at(-1)?.from !== c.from && <span className="cap-who"><bdi>{names[c.from] ?? ""}</bdi></span>}
                   {c.text}
                 </p>
               ) : null,
@@ -349,11 +519,11 @@ export function CaptionBox({
         )}
         {/* The words still being spoken: a fixed two-line strip, newest words always in view. */}
         {usesPreview.current && (
-          <div className={`cap-preview ${fading ? "fading" : ""}`} aria-hidden="true" dir="auto">
+          <div className={`cap-preview ${fading ? "fading" : ""}`} aria-hidden="true">
             {!gone &&
               previews.map((c) => (
-                <p key={c.id}>
-                  {names && <span className="cap-who">{names[c.from] ?? ""}</span>}
+                <p key={c.id} dir="auto">
+                  {names && <span className="cap-who"><bdi>{names[c.from] ?? ""}</bdi></span>}
                   {c.tail}
                 </p>
               ))}
@@ -370,7 +540,7 @@ export function CaptionBox({
             following.current = true;
             setAtBottom(true);
             setNewLines(0);
-            if (el) el.scrollTop = el.scrollHeight;
+            if (el) toEnd(el);
           }}
         >
           ↓ {t("ownLatest")}
@@ -395,34 +565,49 @@ export function CaptionBox({
  * is all in view, so the box never shows half a line. Measured from where the words really are.
  * Also tells the frame where the first shown words start (--words-top), so the dark background
  * (when it is on) covers the words and nothing above them.
+ *
+ * What counts is the line, not the box the font draws its letters in: the app's font stands
+ * taller than the line it is set on (1.36 against a line of 1.22), so every line's letters reach a
+ * pixel or two past the line above and below. Measured by the letters, the last line always read
+ * as cut by the bottom edge, and whether it was hidden came down to a fraction of a pixel of
+ * rounding: with the box at its very end, the newest line could be hidden for good. So: each line
+ * is taken at its own height, a line shaved by a couple of pixels is still shown, and at the very
+ * end of the words (or the very start) nothing is hidden at that edge at all.
  */
 export function snapLines(el: HTMLElement) {
   const top = el.scrollTop;
-  const bottom = top + el.clientHeight;
+  const height = el.clientHeight;
+  const bottom = top + height;
   const box = el.getBoundingClientRect();
   let cutTop = 0;
   let cutBottom = 0;
-  let first = el.clientHeight;
+  let first = height;
+  let line = 0;
   for (const p of Array.from(el.querySelectorAll<HTMLElement>("p.cap"))) {
     const a = p.offsetTop;
     const b = a + p.offsetHeight;
     if (b > top + 0.5 && a - top < first) first = Math.max(0, a - top);
     // Wholly in view, or wholly out of it: nothing to measure.
     if (b <= top + 0.5 || a >= bottom - 0.5 || (a >= top - 0.5 && b <= bottom + 0.5)) continue;
+    line ||= parseFloat(getComputedStyle(p).lineHeight) || 0;
     const r = document.createRange();
     r.selectNodeContents(p);
     for (const rect of Array.from(r.getClientRects())) {
-      const lt = rect.top - box.top;
-      const lb = rect.bottom - box.top;
-      if (lt < -0.5 && lb > 0.5) cutTop = Math.max(cutTop, lb);
-      if (lt < el.clientHeight - 0.5 && lb > el.clientHeight + 0.5) cutBottom = Math.max(cutBottom, el.clientHeight - lt);
+      const tall = line ? Math.max(0, rect.height - line) / 2 : 0;
+      const lt = rect.top - box.top + tall;
+      const lb = rect.bottom - box.top - tall;
+      const some = Math.max(2, (lb - lt) * 0.15);
+      if (lt < -some && lb > some) cutTop = Math.max(cutTop, lb);
+      if (lt < height - some && lb > height + some) cutBottom = Math.max(cutBottom, height - lt);
     }
   }
+  if (top <= 1) cutTop = 0;
+  if (el.scrollHeight - bottom <= 1) cutBottom = 0;
   const clip = cutTop || cutBottom ? `inset(${Math.ceil(cutTop)}px 0 ${Math.ceil(cutBottom)}px 0)` : "";
   if (el.style.clipPath !== clip) el.style.clipPath = clip;
   const frame = el.parentElement;
   // Nothing settled in the box yet: the words still being spoken (the strip under it) are the first.
-  const pv = first >= el.clientHeight ? frame?.querySelector<HTMLElement>(".cap-preview p") : null;
+  const pv = first >= height ? frame?.querySelector<HTMLElement>(".cap-preview p") : null;
   const at = `${Math.round(pv && frame ? pv.getBoundingClientRect().top - frame.getBoundingClientRect().top : el.offsetTop + Math.max(first, cutTop))}px`;
   if (frame && frame.style.getPropertyValue("--words-top") !== at) frame.style.setProperty("--words-top", at);
 }

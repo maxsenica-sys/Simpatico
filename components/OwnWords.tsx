@@ -29,11 +29,21 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
     return () => clearInterval(id);
   }, []);
 
-  const measure = () => {
+  /** The box's shape when last looked at, and when a finger or the wheel was last on it: to tell a scroll the reader made from the box changing under the words. */
+  const shape = useRef("");
+  const shapeOf = (el: HTMLElement) => `${el.scrollHeight}:${el.clientHeight}:${el.clientWidth}`;
+  const handAt = useRef(0);
+  const hand = () => {
+    handAt.current = Date.now();
+  };
+  const measure = (byReader = false) => {
     const el = box.current;
     if (!el) return;
+    shape.current = shapeOf(el);
     const over = el.scrollHeight - el.clientHeight;
-    setAtBottom(over - el.scrollTop < 8);
+    const end = over - el.scrollTop < 8;
+    // Only the reader's own scroll takes them away from the newest words.
+    if (end || byReader) setAtBottom(end);
     if (over <= 2) return setBar(null);
     // Shares of the track (which also runs beside the "You" label), not pixels of the text box.
     setBar({ height: Math.min(100, (el.clientHeight / el.scrollHeight) * 100), top: Math.min(1, Math.max(0, el.scrollTop / over)) });
@@ -45,25 +55,40 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
   const open = talking || touched || !atBottom;
 
   // New words, or the box changing size: follow the newest words, unless you've scrolled back to read.
-  const text = lines.map((l) => l.text).join("\n");
-  useLayoutEffect(() => {
+  const following = useRef(true);
+  following.current = atBottom;
+  const follow = () => {
     const el = box.current;
-    if (el && atBottom) el.scrollTop = el.scrollHeight;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
     measure();
-    // The box grows over a moment: once it has, the newest words should still be the ones in view.
-    const id = setTimeout(() => {
-      const e = box.current;
-      if (e && atBottom) e.scrollTop = e.scrollHeight;
-      measure();
-    }, 240);
-    return () => clearTimeout(id);
+  };
+  const text = lines.map((l) => l.text).join("\n");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(follow, [text, open]);
+  // The box opens and settles back over a moment, and changes with the phone (turned, another
+  // text size): at every size on the way the newest words are the ones in view. (A single check
+  // a moment later could come before the box had finished closing, and left the last line cut.)
+  const present = lines.length > 0;
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(follow);
+    ro.observe(el);
+    return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, open]);
+  }, [present]);
 
   if (lines.length === 0) return null;
   const touch = () => setTouchedAt(Date.now());
   return (
-    <div className={`own-words ${open ? "open" : "rest"} ${touched || !atBottom ? "reading" : ""}`} dir="auto" onPointerDown={touch}>
+    <div
+      className={`own-words ${open ? "open" : "rest"} ${touched || !atBottom ? "reading" : ""}`}
+      dir="auto"
+      onPointerDown={() => {
+        hand();
+        touch();
+      }}
+    >
       <div className="own-head">
         <span className="who">{t("you")}</span>
         {/* The first few seconds: what this box is. Beside the label, on one line, so it never pushes the box down over their face. */}
@@ -72,15 +97,25 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
       <div
         className={`own-box ${open && bar && box.current && box.current.scrollTop > 2 ? "faded" : ""}`}
         ref={box}
+        onTouchStart={hand}
+        onTouchMove={hand}
+        onWheel={hand}
         onScroll={() => {
-          measure();
-          // Scrolling it (not our own follow-the-newest) counts as a touch.
           const el = box.current;
-          if (el && el.scrollHeight - el.clientHeight - el.scrollTop >= 8) touch();
+          if (!el) return;
+          // The box as it was, or a finger on it: the reader scrolled. Otherwise the box changed
+          // under the words (opening, settling back, the phone turned) and this is it keeping up:
+          // taken for a touch, that opened the box again, every few seconds, on a slow phone.
+          if (shapeOf(el) !== shape.current && Date.now() - handAt.current > 1000) return follow();
+          measure(true);
+          // Scrolling it (not our own follow-the-newest) counts as a touch.
+          if (el.scrollHeight - el.clientHeight - el.scrollTop >= 8) touch();
         }}
       >
         {lines.map((l, i) => (
-          <p key={l.id} className={`${i === lines.length - 1 ? "latest" : ""} ${l.final ? "" : "live"}`}>
+          // (Each line in the direction of its own words: the box as a whole follows its label,
+          // which is in the app's language, not always the one being spoken.)
+          <p key={l.id} dir="auto" className={`${i === lines.length - 1 ? "latest" : ""} ${l.final ? "" : "live"}`}>
             {l.text}
           </p>
         ))}
@@ -94,8 +129,13 @@ export function OwnWords({ lines, lastAt, speaking, hint }: { lines: TranscriptL
         <button
           className="own-latest"
           onClick={() => {
+            // Straight to the newest words, and following them from now. (A smooth scroll aims at
+            // where the end was when it set off: words arriving on the way left it a line short,
+            // still reading back, the newest line under the edge.)
             const el = box.current;
-            if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            following.current = true;
+            setAtBottom(true);
+            if (el) el.scrollTop = el.scrollHeight;
           }}
         >
           ↓ {t("ownLatest")}

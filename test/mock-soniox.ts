@@ -17,6 +17,34 @@ const CONNECT_MS = Number(process.env.MOCK_SONIOX_CONNECT_MS ?? 0);
 // MOCK_SONIOX_DEAF=1: hears the audio but recognises no words (too fast, too far, noise), for the
 // "didn't catch that" note.
 const DEAF = process.env.MOCK_SONIOX_DEAF === "1";
+// MOCK_SONIOX_RUN: how many words are heard before the sentence ends by itself (8 unless set). A
+// long run is one long sentence, translated phrase by phrase while it is still being said (for the
+// captions box test: the box fills up and has to keep the newest line in view).
+const RUN = Math.max(1, Number(process.env.MOCK_SONIOX_RUN ?? 8));
+// MOCK_SONIOX_BY_LANG=1: someone whose language is Arabic, Urdu, Chinese or German is heard in
+// their own script (right to left; no spaces between words; very long words), so the captions of
+// every kind of writing can be tested. Chinese arrives as it does from the real service: no spaces.
+const BY_LANG: Record<string, { words: string[]; join: string }> =
+  process.env.MOCK_SONIOX_BY_LANG === "1"
+    ? {
+        ar: { words: "كنت أفكر أن نذهب غدا صباحا إلى السوق القريب من الميناء ثم نتناول الغداء مع والدتك إذا كانت متفرغة لأنها قالت الأسبوع الماضي إنها تريد أن ترى صور الرحلة".split(" "), join: " " },
+        ur: { words: "میں سوچ رہا تھا کہ ہم کل صبح بندرگاہ کے قریب والے بازار چلیں اور پھر آپ کی والدہ کے ساتھ دوپہر کا کھانا کھائیں کیونکہ انہوں نے پچھلے ہفتے کہا تھا".split(" "), join: " " },
+        zh: { words: "我在 想 我们 明天 早上 可以 去 港口 附近 的 市场 然后 如果 你 妈妈 有空 的话 也许 可以 和 她 一起 吃 午饭 因为 她 上周 说 她 想 看看 旅行 的 照片".split(" "), join: "" },
+        de: { words: "Die Donaudampfschifffahrtsgesellschaft hat ihre Rechtsschutzversicherungsgesellschaften wegen der Geschwindigkeitsbegrenzungen und der Arbeitsunfähigkeitsbescheinigung benachrichtigt weil die Nahrungsmittelunverträglichkeit im Kraftfahrzeughaftpflichtversicherungsvertrag steht".split(" "), join: " " },
+      }
+    : {};
+// Their "translations" come back as the words alone, without the mark and the language name the
+// mock puts in front: those are Latin letters, and would make a right-to-left line read left to right.
+const OWN_SCRIPT = /[\u0600-\u06ff\u3400-\u9fff]/;
+// And what is translated for someone who reads one of these languages comes back in it: as many
+// words as were said, from that language's sentence.
+const READS: Record<string, string> = { Arabic: "ar", Urdu: "ur", Chinese: "zh", German: "de" };
+const inScript = (target: string, said: string): string | null => {
+  const to = BY_LANG[Object.entries(READS).find(([name]) => target.includes(name))?.[1] ?? ""];
+  if (!to) return null;
+  const n = said.trim().split(/\s+/).filter(Boolean).length;
+  return Array.from({ length: n }, (_, i) => to.words[i % to.words.length]).join(to.join);
+};
 const wss = new WebSocketServer({ port: Number(process.env.MOCK_SONIOX_PORT ?? 3999), ...(CONNECT_MS ? { verifyClient: (_: unknown, cb: (ok: boolean) => void) => void setTimeout(() => cb(true), CONNECT_MS) } : {}) });
 let openSockets = 0;
 
@@ -33,6 +61,9 @@ wss.on("connection", (ws, req) => {
     return { language: sentence % 2 ? b : a };
   };
   const word = (w: string) => (config?.enable_language_identification && sentence % 2 ? `${config.language_hints[1] ?? "es"}~${w}` : w);
+  // This speaker's own words and how they are joined (see MOCK_SONIOX_BY_LANG).
+  const script = () => (config?.enable_language_identification ? undefined : BY_LANG[config?.language_hints?.[0]?.split("-")[0] ?? ""]);
+  const gap = (i: number) => (i ? (script()?.join ?? " ") : "");
   let bytes = 0;
   let wordIdx = 0;
   let pendingWords: string[] = [];
@@ -48,7 +79,7 @@ wss.on("connection", (ws, req) => {
   const finalizeAll = (marker: string) => {
     const words = pendingWords;
     pendingWords = [];
-    const toks = words.map((w, i) => ({ text: (i ? " " : "") + word(w), is_final: true, translation_status: config?.translation ? "original" : "none", ...lang() }));
+    const toks = words.map((w, i) => ({ text: gap(i) + word(w), is_final: true, translation_status: config?.translation ? "original" : "none", ...lang() }));
     send([...toks, { text: marker, is_final: true, translation_status: config?.translation ? "original" : "none", ...lang() }]);
     translate(words);
     sentence++;
@@ -72,9 +103,10 @@ wss.on("connection", (ws, req) => {
     // One "word" per 300 ms of audio (16 kHz * 2 bytes * 0.3 s).
     while (bytes >= 9600) {
       bytes -= 9600;
-      pendingWords.push(WORDS[wordIdx++ % WORDS.length]);
-      send(pendingWords.map((w, i) => ({ text: (i ? " " : "") + word(w), is_final: false, translation_status: config?.translation ? "original" : "none", ...lang() })));
-      if (pendingWords.length >= 8) finalizeAll("<end>"); // endpoint on long runs
+      const said = script()?.words ?? WORDS;
+      pendingWords.push(said[wordIdx++ % said.length]);
+      send(pendingWords.map((w, i) => ({ text: gap(i) + word(w), is_final: false, translation_status: config?.translation ? "original" : "none", ...lang() })));
+      if (pendingWords.length >= RUN) finalizeAll("<end>"); // endpoint on long runs
     }
   });
   ws.on("close", () => {
@@ -114,7 +146,8 @@ createServer((req, res) => {
     // Every 4th call is deliberately late, to exercise the 1500 ms deadline.
     const delay = phrase !== undefined || fragment !== undefined ? 250 : n % 4 === 0 ? 2200 : 350;
     console.log(JSON.stringify({ mock: "llm_call", n, target, hasContext, delay, model: parsed.model, thinking: parsed.thinking }));
-    const out = phrase !== undefined ? `◆ (${target}) ${phrase}` : fragment !== undefined ? `~ (${target}) ${fragment}` : `✨ (${target}) ${utterance}`;
+    const words = phrase ?? fragment ?? utterance ?? "";
+    const out = inScript(target, words) ?? (OWN_SCRIPT.test(words) ? words : null) ?? (phrase !== undefined ? `◆ (${target}) ${phrase}` : fragment !== undefined ? `~ (${target}) ${fragment}` : `✨ (${target}) ${utterance}`);
     counter.add(parsed, out);
     setTimeout(() => {
       if (res.destroyed) return;

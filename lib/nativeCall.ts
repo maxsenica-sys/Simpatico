@@ -17,13 +17,14 @@
  * Anywhere else (browsers, Android, an older app) none of this is used: lib/call.ts runs the call.
  */
 import type { ParticipantLang } from "@/shared/lang";
-import type { CallPresence, CaptionStage, CaptionState, CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfile } from "@/shared/protocol";
+import type { CallPresence, CaptionState, CaptionStyle, Gender, PeerInfo, RoomKind, ServerMsg, SpeakerProfile } from "@/shared/protocol";
 import { callPresence } from "./waiting";
 import { TYPED_MAX } from "@/shared/protocol";
-import type { CallState, Caption, MediaError, MediaRef, Participant, Problem, TranscriptLine } from "./call";
-import { worst } from "./call";
+import type { CallState, MediaError, MediaRef, Participant, Problem } from "./call";
+import { callOver, worst } from "./call";
 import { isNativeApp } from "./env";
 import { loadCaptionPrefs } from "./captionPrefs";
+import { CallWords, LineTimes, Waiting, clip, type Words } from "./captionState";
 import { loadPhoto, validPhoto } from "./photo";
 import { myKey, validKey } from "./pair";
 import { noteSpoken, withDetect } from "./prefs";
@@ -459,6 +460,9 @@ export class NativeCallController {
   private moving = false;
   /** Called once the app's engine has stopped (while moving). */
   private gone: (() => void) | null = null;
+  /** The captions and the messages, from the server's messages (shared with lib/call.ts). */
+  private words: CallWords;
+  private waiting: Waiting;
 
   constructor(
     private room: string,
@@ -469,6 +473,8 @@ export class NativeCallController {
     private opts: NativeCallOptions = {},
   ) {
     const audioOnly = !!opts.audioOnly;
+    this.words = new CallWords(new LineTimes(room));
+    this.waiting = new Waiting(this.words, () => this.state, (w) => this.setWords(w));
     this.state = {
       phase: "joining",
       kind: "pair",
@@ -507,7 +513,21 @@ export class NativeCallController {
   };
   getState = () => this.state;
   private set(patch: Partial<CallState>) {
+    // The call is over here: lines still waiting for their last words are kept as they stand (as in lib/call.ts).
+    // (Never allowed to stop the call from ending: End must always reach the end screen.)
+    if (patch.phase && callOver(patch.phase) && !callOver(this.state.phase)) {
+      try {
+        patch = { ...patch, transcript: this.words.settle({ captions: [], transcript: patch.transcript ?? this.state.transcript }).transcript };
+      } catch {}
+    }
+    // The connection to the server is back: what was missed arrives now, so no line is given up on before it has (lib/captionState.ts Waiting).
+    const back = this.state.reconnecting && patch.reconnecting === false;
     this.state = { ...this.state, ...patch };
+    if (back) {
+      try {
+        this.waiting.back();
+      } catch {}
+    }
     // One listener failing (the phone's call system, say) must not keep the screen from hearing.
     for (const fn of this.listeners) {
       try {
@@ -642,11 +662,17 @@ export class NativeCallController {
     this.set({ kind: s.kind, max: s.max, startedAt: s.startedAt });
     this.onLocal(s.local);
     // The call so far: who is in it and what was said (captions, messages), then their states.
+    // The app may have passed a message or two on already, before this record of the call arrived:
+    // the messages are rebuilt from the record, and what only the page has seen goes after it.
+    const live = this.state.transcript;
+    this.state = { ...this.state, transcript: [] };
     for (const text of s.messages) {
       try {
         this.onServer(JSON.parse(text) as ServerMsg, true);
       } catch {}
     }
+    this.set({ transcript: this.words.replayed(this.state.transcript, live) });
+    this.waiting.watch();
     for (const ps of s.peers) {
       if (!this.participant(ps.id) && ps.info?.id) this.upsertParticipant(ps.info);
       this.onPeer(ps);
@@ -792,12 +818,18 @@ export class NativeCallController {
     });
   }
 
-  /** While moving: only whether the app's engine has stopped matters. */
+  /**
+   * While moving: whether the app's engine has stopped, and the words it still passes on until it
+   * has. They belong to the call: a sentence that finished in that second or two used to be lost
+   * (the server had delivered it here, so the page's engine is never sent it again).
+   */
   private whileMoving(event: string, e: Record<string, unknown>) {
     let stopped = event === "ended" || (event === "socket" && e.state === "replaced");
     if (event === "server") {
       try {
-        stopped = (JSON.parse(String(e.msg)) as ServerMsg).t === "error";
+        const msg = JSON.parse(String(e.msg)) as ServerMsg;
+        stopped = msg.t === "error";
+        if (msg.t === "caption" || msg.t === "own" || msg.t === "pair" || msg.t === "media") this.onServer(msg);
       } catch {}
     }
     if (stopped) this.gone?.();
@@ -849,6 +881,8 @@ export class NativeCallController {
     this.set({
       participants,
       captions: this.state.captions.filter((c) => c.from !== id),
+      // What they were saying when they left stays in the messages, as it stood.
+      transcript: this.words.settle(this.state, id).transcript,
       activeId: this.state.activeId === id ? (participants[0]?.id ?? null) : this.state.activeId,
       peerLeft: participants.length ? null : (p?.name ?? null),
     });
@@ -911,22 +945,20 @@ export class NativeCallController {
         if (!this.state.participants.length) this.set({ ring: msg.state });
         break;
       case "media": {
-        if (this.state.transcript.some((l) => l.id === `m-${msg.id}`)) break;
-        const line: TranscriptLine = { id: `m-${msg.id}`, who: "them", from: msg.from, text: "", final: true, at: Date.now(), media: { kind: msg.kind, mime: msg.mime, url: `/api/media/${this.room}/${msg.id}` } };
-        this.set({ transcript: [...this.state.transcript, line], unreadMedia: this.state.unreadMedia + (replaying ? 0 : 1) });
+        const media: MediaRef = { kind: msg.kind, mime: msg.mime, url: `/api/media/${this.room}/${msg.id}` };
+        const w = this.words.media(this.state, { id: `m-${msg.id}`, who: "them", from: msg.from, text: "", final: true, media }, Date.now(), replaying);
+        if (w) this.set({ ...w, unreadMedia: this.state.unreadMedia + (replaying ? 0 : 1) });
         break;
       }
       case "caption":
-        this.onCaption(msg.from, msg.id, msg.stage, msg.text, msg.tail, replaying);
+        this.setWords(this.words.caption(this.state, msg, Date.now(), replaying), replaying);
         break;
-      case "pair": {
-        const base = msg.id.replace(/~s$/, "");
-        this.set({ transcript: this.state.transcript.map((l) => (l.id.replace(/~s$/, "") === base ? { ...l, other: l.who === "me" ? msg.translation : msg.source } : l)) });
+      case "pair":
+        this.setWords(this.words.pair(this.state, msg), replaying);
         break;
-      }
       case "own":
         if (msg.lang && !replaying) noteSpoken(msg.lang);
-        this.upsertTranscript({ id: msg.id, who: "me", from: null, text: msg.text, final: msg.final });
+        this.setWords(this.words.own(this.state, msg, Date.now(), replaying), replaying);
         if (!replaying) this.set({ ownLine: { text: msg.text, at: Date.now() } });
         break;
       case "captions":
@@ -957,29 +989,10 @@ export class NativeCallController {
     }
   }
 
-  private onCaption(from: string, id: string, stage: CaptionStage, text: string, tail: string | undefined, replaying: boolean) {
-    const done = stage === "final" || stage === "refined";
-    if (!replaying) {
-      const now = Date.now();
-      const captions: Caption[] = this.state.captions.filter((c) => c.doneAt === null || now - c.doneAt < 30_000);
-      const i = captions.findIndex((c) => c.id === id);
-      if (i >= 0) {
-        if (captions[i].doneAt !== null) return;
-        captions[i] = { ...captions[i], text, tail, stage, updatedAt: now, doneAt: done ? now : null };
-      } else if (text || tail) captions.push({ id, from, text, tail, stage, updatedAt: now, doneAt: done ? now : null });
-      this.set({ captions: captions.filter((c) => c.text || c.tail) });
-    }
-    if (text) this.upsertTranscript({ id, who: "them", from, text, final: done });
-  }
-
-  private upsertTranscript(line: Omit<TranscriptLine, "at">) {
-    const transcript = [...this.state.transcript];
-    const i = transcript.findIndex((l) => l.id === line.id);
-    if (i >= 0) {
-      if (!line.text) transcript.splice(i, 1);
-      else transcript[i] = { ...transcript[i], ...line };
-    } else if (line.text) transcript.push({ ...line, at: Date.now() });
-    this.set({ transcript });
+  /** A line left waiting for its last words is kept as it stands after a while (lib/captionState.ts Waiting). */
+  private setWords(w: Words, replaying = false) {
+    if (w.captions !== this.state.captions || w.transcript !== this.state.transcript) this.set({ captions: w.captions, transcript: w.transcript });
+    if (!replaying) this.waiting.watch();
   }
 
   // ------------------------------------------------------------ the call screen's buttons
@@ -1019,6 +1032,7 @@ export class NativeCallController {
   private finish() {
     if (this.stopped) return;
     this.stopped = true;
+    this.waiting.stop();
     if (this.soundTimer) clearInterval(this.soundTimer);
     this.soundTimer = null;
     try {
@@ -1076,7 +1090,7 @@ export class NativeCallController {
   sendTyped(text: string): boolean {
     const t = text.trim();
     if (!t || this.state.reconnecting) return false;
-    this.send({ t: "typed", text: t.slice(0, TYPED_MAX) });
+    this.send({ t: "typed", text: clip(t, TYPED_MAX) });
     return true;
   }
 

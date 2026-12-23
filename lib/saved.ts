@@ -364,11 +364,19 @@ export function touchCallTalk(room: string, id: string) {
   } catch {}
 }
 
-/** Lines from before a reload joined to the lines since, in time order, nothing twice. */
+/**
+ * Lines from before a reload joined to the lines since, in time order, nothing twice. A line on
+ * both sides (the same moment, the same speaker) is taken from `since`, the newer version of it.
+ * Two lines on the same side are never the same line, even in the same millisecond (a burst caught
+ * up after a reconnection): they used to count as one, and all but the last were dropped.
+ */
 export function mergeLines(before: SavedLine[], since: SavedLine[]): SavedLine[] {
-  const byKey = new Map<string, SavedLine>();
-  for (const l of [...before, ...since]) byKey.set(`${l.at}-${l.who}`, l);
-  return [...byKey.values()].sort((a, b) => a.at - b.at);
+  const key = (l: SavedLine) => `${l.at}-${l.who}`;
+  const newer = new Map<string, SavedLine[]>();
+  for (const l of since) newer.set(key(l), [...(newer.get(key(l)) ?? []), l]);
+  const out = before.map((l) => newer.get(key(l))?.shift() ?? l);
+  for (const left of newer.values()) out.push(...left);
+  return out.sort((a, b) => a.at - b.at);
 }
 
 /** The whole conversation as text, both languages on every line where we have them. */

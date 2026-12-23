@@ -9,6 +9,7 @@ import { noteSpoken } from "./prefs";
 import type { CaptionStage, CaptionState, CaptionStyle, Gender, SpeakerProfile, ClientMsg, PeerInfo, PeerStatus, RingState, RoomKind, ServerMsg, SignalData } from "@/shared/protocol";
 import { TYPED_MAX } from "@/shared/protocol";
 import { MicCapture } from "./audio";
+import { CallWords, Waiting, clip, type Words } from "./captionState";
 import { WeakPrompt } from "./weakPrompt";
 import { ScreenAwake } from "./wakeLock";
 import { getCameraTrack, getMicTrack, hasMultipleCameras, isMobileDevice } from "./media";
@@ -32,8 +33,11 @@ export type Phase =
 export type Caption = { id: string; from: string; text: string; tail?: string; stage: CaptionStage; updatedAt: number; doneAt: number | null };
 /** A photo or video in the messages. `progress` (0–1) while it's still being sent. */
 export type MediaRef = { kind: "image" | "video"; url: string; mime: string; progress?: number; failed?: boolean };
-/** `other`: the same line in the other language (my words as they read them; their words as they said them), once known. */
-export type TranscriptLine = { id: string; who: "me" | "them"; from: string | null; text: string; final: boolean; at: number; media?: MediaRef; other?: string };
+/**
+ * `other`: the same line in the other language (my words as they read them; their words as they said them), once known.
+ * `seen`: when its words last changed. `kept`: finished here, as it stood, because its last words never came (lib/captionState.ts).
+ */
+export type TranscriptLine = { id: string; who: "me" | "them"; from: string | null; text: string; final: boolean; at: number; media?: MediaRef; other?: string; seen?: number; kept?: boolean };
 /** What sending a photo or video can run into (shown to the person in their language). */
 export type MediaError = "too-big" | "bad-type" | "offline" | "failed";
 
@@ -128,6 +132,9 @@ export type CallState = {
   startedAt: number | null;
   endedAt: number | null;
 };
+
+/** The call is over on this phone (it ended, or never could be). */
+export const callOver = (phase: Phase) => ["ended", "gone", "full", "replaced", "unavailable", "limit"].includes(phase);
 
 const CONNECT_TIMEOUT_MS = 20_000;
 /** After a drop, keep trying to bring a call back this long (ICE restart every RETRY_EVERY_MS). */
@@ -240,6 +247,9 @@ export class CallController {
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private pongTimer: ReturnType<typeof setTimeout> | null = null;
   private micBusy = false;
+  /** The captions and the messages, from the server's messages (shared with lib/nativeCall.ts). */
+  private words = new CallWords();
+  private waiting = new Waiting(this.words, () => this.state, (w) => this.setWords(w));
 
   constructor(
     private room: string,
@@ -294,7 +304,13 @@ export class CallController {
   };
   getState = () => this.state;
   private set(patch: Partial<CallState>) {
+    // The call is over here: lines still waiting for their last words are kept as they stand, so
+    // they are in the conversation that is saved now (lib/captionState.ts settle).
+    if (patch.phase && callOver(patch.phase) && !callOver(this.state.phase)) patch = { ...patch, transcript: this.words.settle({ captions: [], transcript: patch.transcript ?? this.state.transcript }).transcript };
+    // The connection to the server is back: what was missed arrives now, so no line is given up on before it has (lib/captionState.ts Waiting).
+    const back = this.state.reconnecting && patch.reconnecting === false;
     this.state = { ...this.state, ...patch };
+    if (back) this.waiting.back();
     for (const fn of this.listeners) fn();
   }
   private setProblem(p: Problem, on: boolean) {
@@ -455,7 +471,7 @@ export class CallController {
   sendTyped(text: string): boolean {
     const t = text.trim();
     if (!t || this.ws?.readyState !== WebSocket.OPEN) return false;
-    this.send({ t: "typed", text: t.slice(0, TYPED_MAX) });
+    this.send({ t: "typed", text: clip(t, TYPED_MAX) });
     return true;
   }
 
@@ -681,6 +697,7 @@ export class CallController {
     } catch {}
     this.stopped = true;
     this.awake.off();
+    this.waiting.stop();
     if (this.pingTimer) clearInterval(this.pingTimer);
     if (this.pongTimer) clearTimeout(this.pongTimer);
     this.pingTimer = this.pongTimer = null;
@@ -1020,6 +1037,8 @@ export class CallController {
     this.set({
       participants,
       captions: this.state.captions.filter((c) => c.from !== id),
+      // What they were saying when they left stays in the messages, as it stood.
+      transcript: this.words.settle(this.state, id).transcript,
       activeId: this.state.activeId === id ? (participants[0]?.id ?? null) : this.state.activeId,
       peerLeft: participants.length ? null : (p?.name ?? null),
     });
@@ -1120,31 +1139,21 @@ export class CallController {
         this.onSignal(msg.from, msg.data);
         break;
       case "media": {
-        const line: TranscriptLine = {
-          id: `m-${msg.id}`,
-          who: "them",
-          from: msg.from,
-          text: "",
-          final: true,
-          at: Date.now(),
-          media: { kind: msg.kind, mime: msg.mime, url: `/api/media/${this.room}/${msg.id}` },
-        };
-        this.set({ transcript: [...this.state.transcript, line], unreadMedia: this.state.unreadMedia + 1 });
+        const media: MediaRef = { kind: msg.kind, mime: msg.mime, url: `/api/media/${this.room}/${msg.id}` };
+        const w = this.words.media(this.state, { id: `m-${msg.id}`, who: "them", from: msg.from, text: "", final: true, media }, Date.now());
+        if (w) this.set({ ...w, unreadMedia: this.state.unreadMedia + 1 });
         break;
       }
       case "caption":
-        this.onCaption(msg.from, msg.id, msg.stage, msg.text, msg.tail);
+        this.setWords(this.words.caption(this.state, msg, Date.now()));
         break;
-      case "pair": {
-        // The other language of a line already in the transcript (ids differ only by the reading style's "~s").
-        const base = msg.id.replace(/~s$/, "");
-        const transcript = this.state.transcript.map((l) => (l.id.replace(/~s$/, "") === base ? { ...l, other: l.who === "me" ? msg.translation : msg.source } : l));
-        this.set({ transcript });
+      case "pair":
+        // The other language of a line (ids differ only by the reading style's "~s").
+        this.setWords(this.words.pair(this.state, msg));
         break;
-      }
       case "own":
         if (msg.lang) noteSpoken(msg.lang);
-        this.upsertTranscript({ id: msg.id, who: "me", from: null, text: msg.text, final: msg.final });
+        this.setWords(this.words.own(this.state, msg, Date.now()));
         this.set({ ownLine: { text: msg.text, at: Date.now() } });
         break;
       case "captions":
@@ -1717,30 +1726,10 @@ export class CallController {
 
   // -------------------------------------------------------------- captions
 
-  private onCaption(from: string, id: string, stage: CaptionStage, text: string, tail?: string) {
-    const now = Date.now();
-    const captions = this.state.captions.filter((c) => c.doneAt === null || now - c.doneAt < 30_000);
-    const i = captions.findIndex((c) => c.id === id);
-    const done = stage === "final" || stage === "refined";
-    if (i >= 0) {
-      if (captions[i].doneAt !== null) return; // never mutate a settled line
-      captions[i] = { ...captions[i], text, tail, stage, updatedAt: now, doneAt: done ? now : null };
-    } else if (text || tail) {
-      captions.push({ id, from, text, tail, stage, updatedAt: now, doneAt: done ? now : null });
-    }
-    this.set({ captions: captions.filter((c) => c.text || c.tail) });
-    // The transcript keeps settled words only, never the preview.
-    if (text) this.upsertTranscript({ id, who: "them", from, text, final: done });
-  }
-
-  private upsertTranscript(line: Omit<TranscriptLine, "at">) {
-    const transcript = [...this.state.transcript];
-    const i = transcript.findIndex((l) => l.id === line.id);
-    if (i >= 0) {
-      if (!line.text) transcript.splice(i, 1);
-      else transcript[i] = { ...transcript[i], ...line };
-    } else if (line.text) transcript.push({ ...line, at: Date.now() });
-    this.set({ transcript });
+  /** A line left waiting for its last words is kept as it stands after a while (lib/captionState.ts Waiting). */
+  private setWords(w: Words) {
+    if (w.captions !== this.state.captions || w.transcript !== this.state.transcript) this.set({ captions: w.captions, transcript: w.transcript });
+    this.waiting.watch();
   }
 }
 

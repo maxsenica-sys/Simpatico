@@ -1,5 +1,6 @@
 "use client";
 import { createPortal } from "react-dom";
+import { reportError } from "@/lib/errors";
 import { callTalkId, getTalk, mergeLines, stashTalk, touchCallTalk, type SavedTalk } from "@/lib/saved";
 import { LimitNotice } from "./FreeMinutes";
 import { KeepLocked } from "./KeepLocked";
@@ -460,7 +461,12 @@ export function CallScreen({ call, shareUrl, onRejoin }: { call: CallLike; share
     if (!talked) return goHome();
     try {
       call.leave();
-    } catch {
+    } catch (e) {
+      // The last resort, and never a silent one: this is how End once skipped the end screen for
+      // weeks without anyone being told why (the app's bridge threw inside leave).
+      try {
+        reportError(`end: ${e instanceof Error ? e.message : String(e)}`, e instanceof Error ? e.stack : undefined);
+      } catch {}
       goHome();
     }
   };

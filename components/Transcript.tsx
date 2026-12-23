@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MediaError, MediaRef, TranscriptLine } from "@/lib/call";
 import { useT } from "@/lib/i18n";
 import { ChatLine } from "./ChatLine";
@@ -30,8 +30,10 @@ export function Transcript({
   pip?: PipProps;
 }) {
   const t = useT();
-  const end = useRef<HTMLDivElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
+  /** The messages' own scrolling list, and whether the reader is at its end (following the newest). */
+  const body = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
   const [draft, setDraft] = useState("");
   const [view, setView] = useState<MediaRef | null>(null);
   const [mediaError, setMediaError] = useState<MediaError | null>(null);
@@ -45,7 +47,10 @@ export function Transcript({
     el.style.height = `${Math.min(el.scrollHeight, 148)}px`;
   }, [draft]);
   const submit = () => {
-    if (draft.trim() && onType?.(draft)) setDraft("");
+    if (!draft.trim() || !onType?.(draft)) return;
+    setDraft("");
+    // What you just sent is what you want to see, wherever you had scrolled to.
+    atEnd.current = true;
   };
   const pick = async (files: FileList | null) => {
     if (!files || !onMedia) return;
@@ -56,16 +61,31 @@ export function Transcript({
     }
     if (picker.current) picker.current.value = "";
   };
-  useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [lines.length]);
   // The room the messages leave for the small video tile while it rests at the top or the bottom.
-  // Reading the newest messages when that changes: they stay in view.
   const [clear, setClear] = useState({ top: 0, bottom: 0 });
-  const atEnd = useRef(true);
+  // Reading the newest messages: they stay in view, whole, whatever changes. A sentence still
+  // being said grows inside its bubble, and its other language is added under it later: the list
+  // used to move only when a new bubble was added, so the end of a long sentence sat below the
+  // edge until it was scrolled by hand. Scrolled back to read earlier messages: nothing moves.
+  /** The list's shape when last looked at, to tell a scroll the reader made from the list changing. */
+  const shape = useRef("");
+  const shapeOf = (el: HTMLElement) => `${el.scrollHeight}:${el.clientHeight}:${el.clientWidth}`;
+  const toEnd = () => {
+    const el = body.current;
+    if (!el) return;
+    if (atEnd.current) el.scrollTop = el.scrollHeight;
+    shape.current = shapeOf(el);
+  };
+  const said = lines.map((l) => `${l.id}:${l.text.length}:${l.other?.length ?? 0}:${l.media ? (l.media.progress !== undefined ? "sending" : l.media.failed ? "failed" : "sent") : ""}`).join("|");
+  useLayoutEffect(toEnd, [said, clear.top, clear.bottom]);
+  // The list itself changing size (the keyboard, the phone turned, the box you type in growing).
   useEffect(() => {
-    if (atEnd.current) end.current?.scrollIntoView({ block: "end" });
-  }, [clear.top, clear.bottom]);
+    const el = body.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(toEnd);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // A dialog takes focus when it opens, so keyboard and screen-reader users land inside it.
   useEffect(() => {
     closeBtn.current?.focus();
@@ -90,10 +110,19 @@ export function Transcript({
       <div className="sheet-mid" style={{ ["--pip-top" as string]: `${clear.top}px`, ["--pip-bottom" as string]: `${clear.bottom}px` }}>
       <div
         className="sheet-body"
+        ref={body}
         aria-live="polite"
+        // A photo or a clip takes its room once it has loaded.
+        onLoadCapture={toEnd}
+        onLoadedMetadataCapture={toEnd}
         onScroll={(e) => {
           const el = e.currentTarget;
-          atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          const end = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          // Away from the end with the list as it was: the reader scrolled back. With the list
+          // changed (the phone turned, words reflowed): it moved under a reader who was following.
+          const same = shapeOf(el) === shape.current;
+          if (end || same) atEnd.current = end;
+          if (!same) toEnd();
         }}
       >
         {lines.length === 0 && <p className="muted">{t("nothingYet")}</p>}
@@ -108,7 +137,6 @@ export function Transcript({
             </ChatLine>
           );
         })}
-        <div ref={end} />
       </div>
       {pip && <ChatPip {...pip} onClear={setClear} />}
       </div>
@@ -143,7 +171,7 @@ export function Transcript({
                 ref={field}
                 rows={1}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value.slice(0, TYPED_MAX))}
+                onChange={(e) => setDraft(clip(e.target.value, TYPED_MAX))}
                 onKeyDown={(e) => {
                   // A keyboard's Enter sends (Shift+Enter for a new line); on a phone Return makes a new line and Send sends.
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
@@ -176,6 +204,13 @@ export function Transcript({
       {view && <MediaViewer m={view} onClose={() => setView(null)} />}
     </div>
   );
+}
+
+/** At most `max` long, and never ending on half of an emoji (one is two units long, and a cut between them leaves a broken character). */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const last = text.charCodeAt(max - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
 /** A photo or video in the messages: tap to see it full size. Shows progress while it's sending. */

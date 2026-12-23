@@ -4,9 +4,10 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { CaptionBox } from "@/components/CaptionBox";
+import { Captions } from "@/components/Captions";
 import type { Caption } from "@/lib/call";
 
-type Msg = { from: string; id: string; stage: "steady" | "final"; text: string; tail?: string };
+type Msg = { from: string; id: string; stage: "live" | "steady" | "final"; text: string; tail?: string };
 let push: (m: Msg) => void = () => {};
 
 /** Same rules as the call (lib/call.ts onCaption): settled lines never change, kept 30 s. */
@@ -29,12 +30,19 @@ function App() {
   const [rotated, setRotated] = useState(false);
   useEffect(() => {
     push = (m) => setCaptions((c) => apply(c, m));
+    // Someone leaves the call: all their lines go at once, finished or not (lib/call.ts removeParticipant).
+    (window as unknown as { drop: (from: string) => void }).drop = (from) => setCaptions((c) => c.filter((x) => x.from !== from));
     (window as unknown as { setNames: typeof setNames; setRotated: typeof setRotated }).setNames = setNames;
     (window as unknown as { setRotated: typeof setRotated }).setRotated = setRotated;
   }, []);
   return (
     <div className="call" style={{ position: "fixed", inset: 0, transform: rotated ? "rotate(180deg)" : undefined, ["--cap-size" as string]: "clamp(24px, 3.6vw, 38px)" }}>
-      <CaptionBox captions={captions} names={names} lang="en" speaking={captions.some((c) => c.doneAt === null)} />
+      {/* ?paced: the "Two lines" style instead of the box. */}
+      {location.search.includes("paced") ? (
+        <Captions captions={captions} names={names} lang="en" speaking={captions.some((c) => c.doneAt === null)} />
+      ) : (
+        <CaptionBox captions={captions} names={names} lang="en" speaking={captions.some((c) => c.doneAt === null)} />
+      )}
     </div>
   );
 }

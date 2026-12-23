@@ -4,11 +4,16 @@
 // with people talking over each other, reading back with a finger while words keep coming,
 // and starting again after a long pause. Each run counts what went wrong.
 import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 execFileSync(`${root}node_modules/.bin/esbuild`, ["test/captionbox/harness.tsx", "--bundle", "--outfile=test/out/captionbox.js", "--jsx=automatic", "--loader:.json=json", "--define:process.env.NODE_ENV=\"production\"", "--log-level=warning"], { cwd: root, stdio: "inherit" });
+
+// The page the bench runs in: the app's own styles around the built harness.
+mkdirSync(`${root}test/out`, { recursive: true });
+writeFileSync(`${root}test/out/captionbox.html`, `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="../../app/globals.css"></head>\n<body><div id="root"></div><script src="captionbox.js"></script></body></html>\n`);
 
 const only = process.argv[2];
 const browser = await chromium.launch();
@@ -400,6 +405,7 @@ async function scenario(name) {
 const names = ["monologue", "group", "readback", "readback-group", "long-readback", "scroll-down-resume", "tap-while-talking", "rewording", "upside-down", "latest-after-quiet", "deep-readback", "pause", "resume-after-long", "long-quiet-other"].filter((n) => !only || n === only);
 let total = 0;
 for (const name of names) {
+  if (only && only !== name) continue;
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   page.on("pageerror", (e) => console.log("  page error:", e.message));
   await page.goto(`file://${root}test/out/captionbox.html`);
@@ -408,6 +414,135 @@ for (const name of names) {
   const bad = Object.entries(problems).filter(([, n]) => n);
   total += bad.reduce((s, [, n]) => s + n, 0);
   console.log(`${bad.length ? "✗" : "✓"} ${name}${bad.length ? ": " + bad.map(([k, n]) => `${k} ×${n} (${examples[k].join("; ")})`).join(" | ") : ""}`);
+  await page.close();
+}
+
+// --- Single checks: one thing the captions must do, looked at directly.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const LONG = "so I was thinking we could go to the market near the harbour tomorrow morning and then maybe have lunch with your mum if she is free";
+const checks = {
+  // Someone leaves the call in the middle of a sentence: all their lines go from the call at once.
+  async "left-mid-sentence"(page, push) {
+    const bad = [];
+    await page.evaluate(() => window.setNames({ a: "Ezgi", b: "Coach" }));
+    await push({ from: "b", id: "b-1~s", stage: "steady", text: "so I was thinking we could", tail: "go to the GHOSTWORD" });
+    await sleep(300);
+    await page.evaluate(() => window.drop("b"));
+    await sleep(500);
+    if (await page.evaluate(() => (document.querySelector(".cap-preview")?.textContent ?? "").includes("GHOSTWORD"))) bad.push("what they were saying when they left stays in the strip of words still being spoken");
+    // Ezgi then says two things, a while apart: the box moves on to them.
+    await push({ from: "a", id: "a-1~s", stage: "final", text: `${LONG} one.` });
+    await sleep(3400);
+    await push({ from: "a", id: "a-2~s", stage: "final", text: `${LONG} two.` });
+    await sleep(600);
+    const held = await page.evaluate(() => {
+      const p = document.querySelector('p.cap[data-id="b-1~s"]');
+      return !!p && !p.classList.contains("old");
+    });
+    if (held) bad.push("the box stays on the stretch of talking of someone who left (their unfinished line holds it)");
+    await sleep(21500);
+    if (await page.evaluate(() => !!document.querySelector(".cap-frame.has-words"))) bad.push("the box never goes quiet after someone left mid-sentence");
+    return bad;
+  },
+  // Words the server takes back (they turned out to be noise): gone from the call, and from the box.
+  async "taken-back"(page, push) {
+    const bad = [];
+    await push({ from: "a", id: "a-1", stage: "live", text: "", tail: "mm PHANTOM" });
+    await sleep(300);
+    await push({ from: "a", id: "a-1", stage: "final", text: "" });
+    await sleep(500);
+    if (await page.evaluate(() => (document.querySelector(".cap-preview")?.textContent ?? "").includes("PHANTOM"))) bad.push("a preview that was taken back stays on screen");
+    await push({ from: "a", id: "a-2", stage: "live", text: "hello NOISEWORD" });
+    await sleep(300);
+    await push({ from: "a", id: "a-2", stage: "final", text: "" });
+    await sleep(500);
+    if (await page.evaluate(() => (document.querySelector(".cap-box-scroll")?.textContent ?? "").includes("NOISEWORD"))) bad.push("words that were taken back stay in the box");
+    await sleep(21500);
+    if (await page.evaluate(() => !!document.querySelector(".cap-frame.has-words"))) bad.push("the box never goes quiet after words were taken back");
+    return bad;
+  },
+  // Other wording of the same length that takes more lines: the newest line is still in view.
+  async "reworded-same-length"(page, push) {
+    const bad = [];
+    for (let i = 1; i <= 3; i++) await push({ from: "a", id: `a-${i}`, stage: "final", text: `${LONG} ${i}.` });
+    await sleep(1500);
+    let out = 0;
+    for (let i = 4; i <= 9; i++) {
+      await push({ from: "a", id: `a-${i}`, stage: "live", text: Array(12).fill("iiii").join(" ") });
+      await sleep(650);
+      await push({ from: "a", id: `a-${i}`, stage: "live", text: Array(12).fill("WWWW").join(" ") });
+      // (Time for the glide to the new end of the line, not for the once-a-second catch-up.)
+      await sleep(420);
+      const below = await page.evaluate(() => {
+        const el = document.querySelector(".cap-box-scroll");
+        const p = [...el.querySelectorAll("p.cap")].at(-1);
+        return p.offsetTop + p.offsetHeight - el.scrollTop - el.clientHeight;
+      });
+      if (below > 6) out++;
+      await push({ from: "a", id: `a-${i}`, stage: "final", text: Array(12).fill("WWWW").join(" ") });
+      await sleep(900);
+    }
+    if (out) bad.push(`reworded with as many letters but more lines: the end of the line was below the edge ${out} time(s) of 6`);
+    return bad;
+  },
+  // A tap on the box, then the phone turns: the box changed shape, the reader did not scroll back.
+  async "tap-then-turn"(page, push) {
+    const bad = [];
+    for (let i = 1; i <= 6; i++) await push({ from: "a", id: `a-${i}`, stage: i < 6 ? "final" : "steady", text: `${LONG} ${i}.` });
+    await sleep(1500);
+    await page.evaluate(() => {
+      const el = document.querySelector(".cap-box-scroll");
+      const t = (type) => el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: [], changedTouches: [] }));
+      t("touchstart");
+      t("touchend");
+    });
+    await sleep(100);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await sleep(900);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await sleep(2500);
+    await push({ from: "a", id: "a-6", stage: "steady", text: `${LONG} 6. ${LONG} LASTWORD` });
+    await sleep(1500);
+    const at = await page.evaluate(() => {
+      const el = document.querySelector(".cap-box-scroll");
+      const p = [...el.querySelectorAll("p.cap")].at(-1);
+      return { latest: !!document.querySelector(".cap-latest"), below: Math.round(p.offsetTop + p.offsetHeight - el.scrollTop - el.clientHeight) };
+    });
+    if (at.latest || at.below > 6) bad.push(`stopped following after a tap and a turn of the phone (${at.latest ? "showing Latest, " : ""}newest line ${at.below}px below the edge)`);
+    return bad;
+  },
+  // "Two lines" style: a line that has moved up above the window while its speaker is still
+  // talking (someone else spoke meanwhile) keeps getting its words.
+  async "paced-still-growing"(page, push) {
+    const bad = [];
+    await page.evaluate(() => window.setNames({ a: "Ezgi", b: "Coach" }));
+    await push({ from: "a", id: "a-1~s", stage: "steady", text: "so I was thinking" });
+    await sleep(300);
+    await push({ from: "b", id: "b-1~s", stage: "steady", text: `${LONG} ${LONG} ${LONG}` });
+    const above = await page
+      .waitForFunction(() => {
+        const w = document.querySelector(".captions");
+        const p = document.querySelector('p.cap[data-id="a-1~s"]');
+        return w && p && p.getBoundingClientRect().bottom <= w.getBoundingClientRect().top + 2;
+      }, null, { timeout: 30000 })
+      .then(() => true, () => false);
+    if (!above) return ["(could not set up: the first line never moved above the window)"];
+    await sleep(600);
+    await push({ from: "a", id: "a-1~s", stage: "steady", text: "so I was thinking ZEBRA came later" });
+    await sleep(800);
+    if (!(await page.evaluate(() => (document.querySelector(".cap-track")?.textContent ?? "").includes("ZEBRA")))) bad.push("a line above the window stopped getting its words while its speaker was still talking");
+    return bad;
+  },
+};
+for (const [name, run] of Object.entries(checks)) {
+  if (only && only !== name) continue;
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  page.on("pageerror", (e) => console.log("  page error:", e.message));
+  await page.goto(`file://${root}test/out/captionbox.html${name.startsWith("paced") ? "?paced" : ""}`);
+  await page.waitForFunction(() => typeof window.push === "function" && typeof window.setNames === "function" && typeof window.drop === "function");
+  const bad = await run(page, (m) => page.evaluate((x) => window.push(x), m));
+  total += bad.length;
+  console.log(`${bad.length ? "✗" : "✓"} ${name}${bad.length ? ": " + bad.join(" | ") : ""}`);
   await page.close();
 }
 await browser.close();

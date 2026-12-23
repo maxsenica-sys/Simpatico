@@ -378,6 +378,15 @@ try {
   assert.doesNotMatch(user(asked[0]), /<said_so_far>|<subtitle_so_far>|<next_words>/);
   console.log("✓ empty parts of a request are left out, not sent as empty tags");
 
+  // ---------------------------------------------------------------- never a rejected promise
+  // Nothing at the call sites catches one, and an unhandled rejection stops the server for everyone.
+  // (A request the code itself cannot build: the failure is before any of its own error handling.)
+  const broken = null as unknown as never;
+  assert.equal(await phraseTranslate({ phrase: "merhaba", before: "", shown: "", final: true, sourceLang: "tr-TR", targetLang: "en-AU", context: broken, signal: sig() }), null);
+  assert.equal(await refine({ source: "merhaba", sourceLang: "tr-TR", targetLang: "en-AU", speaker: "A", context: broken, glossary: broken, signal: sig() }), null);
+  assert.equal(await plainTranslate(broken, "tr-TR", "en-AU", "test"), null);
+  console.log("✓ a failure inside the translator is an answer (nothing), never an error that stops the server");
+
   console.log("\nREFINE TESTS PASSED");
 } finally {
   llm.close();

@@ -414,6 +414,13 @@ server.listen(port, () => {
   log("listening", { port, dev, soniox: sonioxConfigured(), refine: refineConfigured() });
 });
 
+// A promise nobody was waiting for failed: by default that stops the whole server and ends every
+// call on it. It is logged (where it came from, never its message: a message can quote what was
+// said) and the server carries on; the one thing that failed is lost, not everybody's call.
+process.on("unhandledRejection", (e) => {
+  log("unhandled_rejection", { error: e instanceof Error ? e.name : typeof e, at: e instanceof Error ? (e.stack?.split("\n")[1]?.trim().slice(0, 160) ?? "") : "" });
+});
+
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     log("shutdown", { sig });

@@ -580,7 +580,7 @@ export function refineConfigured(): boolean {
 }
 
 /** Pass 2: idiomatic rewrite of one finalised utterance. Returns null on any failure. */
-export async function refine(input: RefineInput): Promise<string | null> {
+async function refineRaw(input: RefineInput): Promise<string | null> {
   if (!refineConfigured()) {
     if (!warned) log("refine_disabled", { reason: "ANTHROPIC_API_KEY not set" });
     warned = true;
@@ -679,7 +679,7 @@ export async function refine(input: RefineInput): Promise<string | null> {
  * so that nothing which went wrong the first time can go wrong the same way again. A plain
  * translation is far better than none.
  */
-export async function plainTranslate(source: string, sourceLang: string, targetLang: string, why: string): Promise<string | null> {
+async function plainTranslateRaw(source: string, sourceLang: string, targetLang: string, why: string): Promise<string | null> {
   if (!refineConfigured() || !source.trim()) return null;
   client ??= new Anthropic();
   const started = Date.now();
@@ -772,7 +772,7 @@ function partialSubtitle(raw: string): string {
  * subtitle already shown, so text is only ever appended, never rewritten. Null on failure;
  * an empty string when the phrase needs no subtitle.
  */
-export async function phraseTranslate(input: PhraseInput): Promise<string | null> {
+async function phraseTranslateRaw(input: PhraseInput): Promise<string | null> {
   if (!refineConfigured()) return null;
   client ??= new Anthropic();
   const src = langName(input.sourceLang);
@@ -899,3 +899,25 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     return null;
   }
 }
+
+/** Where an unexpected error came from, without its message (a message can quote what was said). */
+const whereThrown = (e: unknown) => ({ error: e instanceof Error ? e.name : typeof e, at: e instanceof Error ? (e.stack?.split("\n")[1]?.trim().slice(0, 160) ?? "") : "" });
+
+// The translator as the rest of the server calls it: a failure is always an answer (null), never
+// a rejected promise. Nothing at the call sites catches one, and an unhandled rejection stops the
+// whole server, ending every call on it.
+export const refine = (input: RefineInput): Promise<string | null> =>
+  refineRaw(input).catch((e) => {
+    log("refine_threw", whereThrown(e));
+    return null;
+  });
+export const plainTranslate = (source: string, sourceLang: string, targetLang: string, why: string): Promise<string | null> =>
+  plainTranslateRaw(source, sourceLang, targetLang, why).catch((e) => {
+    log("plain_threw", whereThrown(e));
+    return null;
+  });
+export const phraseTranslate = (input: PhraseInput): Promise<string | null> =>
+  phraseTranslateRaw(input).catch((e) => {
+    log("phrase_threw", whereThrown(e));
+    return null;
+  });

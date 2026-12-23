@@ -1032,7 +1032,9 @@ export class NativeCallController {
   private finish() {
     if (this.stopped) return;
     this.stopped = true;
-    this.waiting.stop();
+    try {
+      this.waiting.stop();
+    } catch {}
     if (this.soundTimer) clearInterval(this.soundTimer);
     this.soundTimer = null;
     try {

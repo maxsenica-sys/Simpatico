@@ -67,7 +67,9 @@ export function namesTag(names: string[] | undefined, heard: string, speaker?: s
   const hints: string[] = [];
   for (const w of candidates) {
     const flat = w.replace(/\s+/g, "");
-    const name = known.find((n) => n.split(/\s+/).some((part) => soundsAlike(flat, part) && flat.toLowerCase() !== part.toLowerCase()));
+    // The same word is no mishearing. Turkish lower-cases I to ı: "ırmak" is Irmak as it is spelled.
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase() || a.toLocaleLowerCase("tr") === b.toLocaleLowerCase("tr");
+    const name = known.find((n) => n.split(/\s+/).some((part) => soundsAlike(flat, part) && !same(flat, part)));
     if (name) hints.push(`"${w}" may be ${name}`);
   }
   const listed = people.map((n) => (n === speaker?.trim() ? `${n} (speaking now)` : n)).join(", ");
@@ -161,7 +163,8 @@ export function leftovers(source: string, out: string, sourceLang: string, targe
     // Particles can also come through in Latin letters (Serbian is written both ways): check the list too.
   }
   const english = baseLang(targetLang) === "en";
-  const has = (text: string, w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text);
+  // Turkish capital İ is not matched by "i" when case is ignored: "İnşallah", "İşte" at the start of a sentence.
+  const has = (text: string, w: string) => new RegExp(`(?<![\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(text.replace(/İ/g, "i"));
   for (const w of leftInWords(sourceLang)) {
     // Very short particles are only safe to judge against English (Spanish "ya", Indonesian "ya").
     if (w.length <= 3 && !english) continue;
@@ -170,6 +173,18 @@ export function leftovers(source: string, out: string, sourceLang: string, targe
     if (has(out, w) && (spelled || has(source, w)) && !allow.some((a) => a.toLowerCase() === w.toLowerCase()) && !found.some((f) => f.toLowerCase().includes(w.toLowerCase()))) found.push(w);
   }
   return found.slice(0, 5);
+}
+
+/**
+ * A chat abbreviation of the English slang reference in a subtitle that is not English, when
+ * nobody said it: the reply is not a translation of what was said (seen from the fast model:
+ * "She's not my girlfriend" came back as "Lmao, cacaya para ..."). Nothing else looks at this:
+ * the other checks compare the reply with the speaker's words, and it shares none of them.
+ */
+function inventedWords(said: string, out: string, targetLang: string): boolean {
+  if (process.env.ECHO_CHECK === "off" || baseLang(targetLang) === "en") return false;
+  const low = said.toLowerCase();
+  return (out.match(/(?<![\p{L}\p{N}])(lol|lmao|lmfao|rofl|ngl|tbh|frfr)(?![\p{L}\p{N}])/giu) ?? []).some((w) => !low.includes(w.toLowerCase()));
 }
 
 /** Learned words that were actually said: allowed to stay as they are in the subtitle (names, places). */
@@ -206,7 +221,7 @@ export type RefineInput = {
 export const VERB_FINAL = new Set(["tr", "hi", "ur", "bn", "ja", "ko", "fa", "ta", "te", "mr", "kn", "ml", "gu", "pa", "az", "kk", "uz", "mn", "my", "ne", "si"]);
 
 /** Spoken fillers that carry no meaning of their own (a phrase of only these may be [nothing]). */
-const FILLERS = new Set(["um", "umm", "uh", "uhh", "er", "erm", "ah", "eh", "hmm", "mm", "mhm", "oh", "like", "yeah", "yep", "ok", "okay", "so", "well", "right", "you", "know", "i", "mean", "actually", "basically", "just", "and", "but", "or", "the", "a", "an", "este", "pues", "bueno", "euh", "ben", "alors", "bah", "ну", "вот", "это", "tipo", "né", "então", "também", "también", "too", "also"]);
+const FILLERS = new Set(["um", "umm", "uh", "uhh", "er", "erm", "ah", "eh", "hmm", "mm", "mhm", "oh", "like", "yeah", "yep", "ok", "okay", "so", "well", "right", "actually", "basically", "just", "and", "but", "or", "the", "a", "an", "este", "pues", "bueno", "euh", "ben", "alors", "bah", "ну", "вот", "это", "tipo", "né", "então", "também", "también", "too", "also"]);
 
 /**
  * Whether an empty reply for this phrase would lose words: it holds a word that means something
@@ -214,28 +229,74 @@ const FILLERS = new Set(["um", "umm", "uh", "uhh", "er", "erm", "ah", "eh", "hmm
  * subtitle often already carries. "assignment" at the end of "out with my assignment" is meaning.
  */
 export function phraseHasMeaning(phrase: string, sourceLang: string | undefined): boolean {
-  const words = phrase.toLowerCase().split(/[^\p{L}\p{N}'’-]+/u).filter(Boolean);
+  // "you know" and "I mean" are fillers only as pairs: "you" after "I love" is the point of the sentence.
+  const words = phrase.toLowerCase().replace(/(?<![\p{L}\p{N}])(you know|i mean)(?![\p{L}\p{N}])/gu, " ").split(/[^\p{L}\p{N}'’-]+/u).filter(Boolean);
   if (!words.length) return false;
-  if (VERB_FINAL.has(baseLang(sourceLang ?? "") ?? "") && words.length <= 2) return false;
-  // Scripts written without spaces: one "word" is the whole phrase.
-  if (words.length === 1 && /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0e00-\u0e7f]/u.test(words[0])) return Array.from(words[0]).length >= 2;
+  // A number is never a filler or a closing verb, however short ("the meeting is at" then "3").
+  if (words.some((w) => /\p{N}/u.test(w))) return true;
+  const verbLast = VERB_FINAL.has(baseLang(sourceLang ?? "") ?? "");
+  // Scripts written without spaces (Japanese, Chinese, Thai) are measured in characters: split on
+  // spaces, a whole Japanese clause is one "word" and was taken for the short closing verb.
+  const joined = words.join("");
+  if (/[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]/u.test(joined)) return Array.from(joined).length >= (verbLast ? 7 : 2);
+  if (verbLast && words.length <= 2) return false;
   return words.some((w) => !FILLERS.has(w) && w.length >= 2);
 }
 
 const MODEL = process.env.REFINE_MODEL ?? "claude-haiku-5-5";
 
+/**
+ * The part of a request that depends on the model. REFINE_MODEL can name another one, and what
+ * suits the fast model is an error elsewhere: Sonnet and Opus answer 400 to thinking "disabled",
+ * so every request failed and every caption fell back.
+ */
+export function modelParams(model: string, maxTokens: number) {
+  // The fast model, as it has always been asked: no thinking pass (latency matters more than depth here).
+  if (/haiku-5/.test(model)) return { model, max_tokens: maxTokens, thinking: { type: "disabled" as const }, output_config: { effort: "medium" as const } };
+  // Claude Haiku 4.5 and older do not think unless asked, and reject `effort`.
+  if (/haiku-4|claude-3/.test(model)) return { model, max_tokens: maxTokens };
+  // Any other model decides its own thinking: the least of it, and room for it, because thinking
+  // counts against max_tokens (300 would cut the subtitle off).
+  return { model, max_tokens: maxTokens + 1700, output_config: { effort: "low" as const } };
+}
+
+// Cyrillic and Greek letters that look like Latin ones.
+const LOOKALIKE: Record<string, string> = Object.fromEntries(
+  [..."аa еe оo рp сc уy хx іi јj ѕs кk АA ВB ЕE КK МM НH ОO РP СC ТT ХX УY ІI ЈJ ЅS οo αa νv ρp ιi κk χx ΑA ΒB ΕE ΖZ ΗH ΙI ΚK ΜM ΝN ΟO ΡP ΤT ΥY ΧX".split(" ")].map((pair) => [...pair] as [string, string]),
+);
+
+/**
+ * In a subtitle written in Latin letters, a word with a Cyrillic or Greek look-alike inside it
+ * ("Plajа", the last letter Cyrillic: seen from the fast model) gets its own letters back. It reads
+ * the same on screen, but is read aloud, searched and learned as another word. Whole words in
+ * another alphabet (a name, a quoted word) are left as they are.
+ */
+export function fixLookalikes(text: string, targetLang: string): string {
+  if (scriptOf(targetLang)) return text;
+  return text.replace(/\p{L}+/gu, (w) => (/\p{Script=Latin}/u.test(w) && /[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(w) ? Array.from(w, (c) => LOOKALIKE[c] ?? c).join("") : w));
+}
+
+/**
+ * max_tokens for the translation of `source`: room for what a real translation can need, so that
+ * a reply which still reaches the limit can be treated as cut off and never shown as complete.
+ * Four tokens for each character said covers the dense cases (one Chinese character is a word or
+ * half of one, and a word takes several tokens in Hindi, Tamil or Thai); the limit costs nothing
+ * unless it is used.
+ */
+const replyRoom = (source: string, least: number) => Math.min(4000, Math.max(least, Math.round(source.length * 4)));
+
 const SYSTEM = `You write the subtitles for a live, face-to-face video call between two people who do not share a language. Each turn you get one thing a person just said, transcribed from their speech, and you write it in the target language the way a native speaker would actually say it in conversation.
 
-- Translate meaning, not words. Idioms, slang, figures of speech and colloquialisms become the natural equivalent in the target language; where there is none, say plainly what was meant.
+- Translate meaning, not words, and keep the meaning exact. Every number, time, name, place, negation, hedge ("I think", "about", "maybe") and who does what to whom must be in the subtitle as it was said: "I'm running about fifteen minutes late, start without me" keeps "about fifteen minutes" and "without me"; "I think you were right" keeps "I think". Natural wording comes second: it may never remove or change one of those, or say something else ("I was thinking we could go to the beach" is still a thought about going to the beach, not a suggestion to do something there). Idioms, slang, figures of speech and colloquialisms become the natural equivalent in the target language; where there is none, say plainly what was meant. Plain words stay plain: never a freer or more colourful version of what was said.
 - Keep the speaker's register and tone. Casual stays casual, teasing stays teasing, affectionate stays affectionate, blunt stays blunt. Do not soften, formalise or censor.
 - The transcript comes from speech recognition and can contain mistakes, fillers and false starts. Use the recent conversation to work out what was meant. Drop fillers that carry no meaning.
 - Speech recognition often mishears names, characters, brands, places and slang, especially in accents or soft speech ("pin okio" for Pinocchio, "chillin like a villain" split oddly, a name spelled like ordinary words). When a word or phrase looks like a mishearing of a well-known name or saying, translate what was clearly meant. Names of people and characters are kept (or written the way the target language usually writes them).
-- Keep it as short as the natural spoken version. It is read as a subtitle while watching the speaker's face.
+- Keep it as short as the natural spoken version, but complete: nothing they said is left out. It is read as a subtitle while watching the speaker's face.
 - Never add anything that wasn't said: no extra items, words, sentences or explanations, even if they seem helpful.
 - Glossary entries are names, nicknames and in-jokes between these two people. Use them as given. <speaker_profile> says where the speaker is from, what they often talk about and names and words they use: use it to read their slang and spell their words.
 - <people_in_call> lists who is on this call. Speech recognition often turns a name said in another accent into a similar-sounding word (an English speaker saying the Turkish name "Ezgi" can come out as "esky"); <name_hints> points these out. If the word works as a name in the sentence (someone is spoken to, or something is said about them), write the person's name. If it clearly has its ordinary meaning ("grab the esky from the car"), keep that. Never add a name that wasn't said.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
-- <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
+- <phrasebook> gives the meaning of set phrases and idioms whose words were just heard, with what people really say for it in the target language. Use that equivalent when the phrase was meant that way; when the words were meant plainly (a real piece of cake, an exam that was too easy), translate them plainly. Never mention the phrasebook.
 - <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Choose one reading: never put both the heard word and the intended word in the subtitle. Never mention it.
 - People who share a little of each other's language often say a sentence, or part of one, in the reader's language instead of their own. The subtitle is always in the target language. When what was said is already in the target language, the subtitle is those same words, tidied; never translate them into the speaker's language or any other.
 - Some words mean different things by region or context (Australian "footy" is AFL in most states but rugby league in New South Wales and Queensland; "football" differs by country). Decide from the conversation, the speaker's region and topics; if it is still unclear, keep the neutral meaning ("football", "the game") rather than guessing.
@@ -245,7 +306,7 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
 - Money stays in the speaker's currency: "stówa" is "a hundred zloty", "pět set" crowns stay crowns, euros stay euros; never turn them into dollars or "bucks".
 - "We with X" in Slavic languages ("мы с Машей", "my z Kasią", "ми з Олею", "mi s Anom") means "X and I", not "we with X".
 - If they trail off before the sentence ends ("I'm going to do my assignment because"), translate everything they said, the beginning included, and end with "..."; never leave out the unfinished part and never finish the thought for them. The point of a sentence often comes at its very end: never drop the last words.
-- Your whole reply appears on screen as the subtitle, so reply with the translation only, written in the target language and its usual script: no quotes, notes, alternatives, transliteration, second attempts or explanations. If the utterance has no translatable content, reply with it unchanged.`;
+- Your whole reply appears on screen as the subtitle, so reply with the translation only, written in the target language and its usual script: no quotes, notes, alternatives, transliteration, second attempts or explanations. If the utterance is nothing but names, numbers or words that are the same in the target language, reply with it unchanged.`;
 
 /**
  * Shared reference for both prompts: everyday slang and spoken particles in the app's main languages.
@@ -260,7 +321,7 @@ const SYSTEM = `You write the subtitles for a live, face-to-face video call betw
  * subtitle line and drop anything that reads as a note to itself.
  */
 /** Signs that a reply is the model talking to itself rather than a subtitle. */
-const SELF_TALK = /(["”»]\s*[—–-]+\s*(no|wait|actually|hmm|or)\b|\b(is an exclamation|is a nickname|is slang for|literally means|here means|so the (subtitle|translation)|the translation (is|would be)|here is (a|the) (translation|subtitle)|the (sentence|phrase) (is|means)|i'?ll translate|let me (re)?translate|let me correct|correcting (myself|that)|correction:)\b|,\s*so:\s*["“])/i;
+const SELF_TALK = /(["”»]\s*[—–-]+\s*(no|wait|actually|hmm|or)\b|\b(is an exclamation|is a nickname|is slang for|literally means|here means|so the (subtitle|translation)|the translation (is|would be)|here is (a|the) (translation|subtitle)|the (sentence|phrase) (is|means)|i'?ll translate|let me (re)?translate|let me correct|correcting (myself|that))\b|\bcorrection\s*:|,\s*so:\s*["“])/i;
 
 /** The translator describing its own work, or saying there is nothing to add: never shown. */
 const META = /(\[nothing\]|subtitle[ _]so[ _]far|per the instructions|next_words|new_phrase|said_so_far|adds nothing new|no new text|nothing new to add|already on screen|subtitle already|no new words)/i;
@@ -290,7 +351,8 @@ function isNote(line: string, alone: boolean): boolean {
   return alone ? /^(let me|i should|i need to|i'?ll)\s+(re-?)?(translate|rephrase|reconsider|correct)\b/i.test(line) || /^(wait|actually|hmm+)[,.…—–-]+\s*(the )?(target|source|subtitle|translation)\b/i.test(line) : true;
 }
 
-export function subtitleOnly(text: string): string {
+/** `lineBreaks`: what was said had line breaks itself (a typed message), so its translation has them too. */
+export function subtitleOnly(text: string, lineBreaks = false): string {
   // Stray markup is never part of what someone said ("</reasoning_effort>" once reached the screen).
   text = text.replace(/<\/?[a-z][a-z0-9_-]*(\s[^<>]*)?>/gi, " ");
   if (META.test(text) || (META_SOFT.test(text) && ABOUT_SUBTITLE.test(text))) return "";
@@ -298,20 +360,33 @@ export function subtitleOnly(text: string): string {
     .split(/\n+/)
     .map((l) => l.trim())
     .filter(Boolean);
-  const lines = all.filter((l) => !isNote(l, all.length === 1));
-  const line = lines.length > 1 ? lines[lines.length - 1] : (lines[0] ?? "");
+  // The lines between notes. What follows a note is the corrected subtitle, so the last run of
+  // lines counts, and all of it: keeping only the last line lost the first sentence of a reply
+  // written on two lines, and all but the last line of a typed message with line breaks (whose
+  // own lines may open like a note, "Note: bring your passport": each is judged as if alone).
+  const runs: string[][] = [[]];
+  for (const l of all) {
+    if (isNote(l, all.length === 1 || lineBreaks)) runs.push([]);
+    else runs[runs.length - 1].push(l);
+  }
+  const line = (runs.filter((r) => r.length).pop() ?? []).join(lineBreaks ? "\n" : " ");
   // A continuation sometimes opens with "..." — the screen shows it joined to what came before.
   let out = line.replace(/^(?:native\s+)?(?:[\p{L}]+\s+)?(?:english|translation|subtitle)\s*:\s*/iu, "").replace(/^(\.\.\.|…)\s*/u, "").replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\*([^*]+)\*$/u, "$1").trim();
   // Thinking out loud on one line ('"Oh come on…" — no, "oha" is an exclamation…, so: "No way…"'):
-  // keep only the final quoted subtitle; with nothing quoted to keep, show nothing (it's retried).
+  // keep only the subtitle it settled on, which comes last and is announced ("so:", "so the subtitle
+  // is", "correction:"). Otherwise show nothing (it's retried, or translated plainly). Taking the
+  // last quoted words whatever came before them turned sentences people really say into a fragment
+  // ('It literally means "my soul"' became 'my soul'; '"Hayır" - no, I won't' became 'Hayır').
   if (SELF_TALK.test(out)) {
-    const quoted = [...out.matchAll(/["“„«]([^"“”„«»]{2,})["”»]/gu)].map((m) => m[1].trim());
+    const settled = out.match(/(?:\bso|\b(?:subtitle|translation)(?:\s+(?:is|would be))?)\s*:?\s*["“„«]([^"“”„«»]{2,})["”»][.!?…]*\s*$/iu)?.[1];
     const after = out.match(/(?:let me correct|correction)\s*:\s*(.+)$/iu)?.[1];
-    out = quoted.length ? quoted[quoted.length - 1] : (after?.trim() ?? "");
+    out = (settled ?? after ?? "").trim();
   }
-  // A subtitle wrapped in quotes as a whole: drop the quotes (quotes inside are kept).
+  // A subtitle wrapped in quotes as a whole: drop the quotes (quotes inside are kept). Two quoted
+  // words at its ends are not a wrapper ("'Yes' or 'no'"): an apostrophe inside sits between letters.
   const q = out.match(/^["“„«'‘](.+)["”»'’]$/su);
-  if (q && !/["“”«»]/u.test(q[1])) out = q[1].trim();
+  const single = /^['‘]/u.test(out);
+  if (q && !/["“”«»]/u.test(q[1]) && !(single && /['‘’](?![\p{L}\p{N}])|(?<![\p{L}\p{N}])['‘’]/u.test(q[1]))) out = q[1].trim();
   return out;
 }
 
@@ -322,7 +397,8 @@ export function subtitleOnly(text: string): string {
 export function looksUntranslated(source: string, out: string): boolean {
   // The test mocks echo their input on purpose.
   if (process.env.ECHO_CHECK === "off") return false;
-  const words = (t: string) => t.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  // Words with a letter in them: numbers are the same in every language (a phone number, a score).
+  const words = (t: string) => t.toLocaleLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter((w) => /\p{L}/u.test(w));
   const a = words(source);
   const b = words(out);
   if (a.length < 3 || b.length < 3) return false; // names, "OK", short loanwords are fine
@@ -387,9 +463,7 @@ async function inLanguage(text: string, targetLang: string, signal: AbortSignal)
   try {
     const res = await client!.messages.create(
       {
-        model: MODEL,
-        max_tokens: 5,
-        thinking: { type: "disabled" },
+        ...modelParams(MODEL, 5),
         system: "You identify languages. Answer with one word: yes or no.",
         messages: [{ role: "user", content: `Is this text written entirely or mostly in ${langInfo(targetLang).name}?\n\n<text>${text}</text>` }],
       },
@@ -411,21 +485,31 @@ function slangReference(sourceLang: string, targetLang: string): string {
  * Cyrillic): ask once more, naming them. The retry is kept only if it is cleaner; on any failure
  * (or when time is up) the first version stands.
  */
-async function fixLeftovers(text: string, source: string, sourceLang: string, targetLang: string, allow: string[], again: (extra: Anthropic.MessageParam[]) => Promise<Anthropic.Message>, said = ""): Promise<string> {
+async function fixLeftovers(text: string, source: string, sourceLang: string, targetLang: string, allow: string[], again: (extra: Anthropic.MessageParam[]) => Promise<Anthropic.Message>, said = "", shown = "", clean: (reply: string) => string = subtitleOnly): Promise<string> {
   const left = leftovers(source, text, sourceLang, targetLang, allow);
+  // The reply is nothing but those words (a phrase that was only a particle came back as it was,
+  // "ya"): when the second try has nothing for it either, there is nothing to show. The particle
+  // used to stay on screen ("I told you ya").
+  const onlyLeft = left.length > 0 && !/[\p{L}\p{N}]/u.test(left.reduce((t, w) => t.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "giu"), " "), text.replace(/İ/g, "i")));
   // A name of someone in the call (Mia, Max) tells the translator who it is: not a guess.
   const named = allow.some((n) => n.length >= 2 && new RegExp(`(?<![\\p{L}])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu").test(source));
   const guessed = left.length || named ? [] : guessedGender(text, `${said} ${source}`, sourceLang, targetLang);
   if (!left.length && !guessed.length) return text;
   const ask = left.length
     ? `<left_untranslated>${left.join(", ")}</left_untranslated>\nThose words are still in ${langName(sourceLang)}. Write the subtitle again, complete, with their meaning in ${langName(targetLang)} (or without them if they add nothing). Reply with the subtitle only.`
-    : `<check_gender>${guessed.join(", ")}</check_gender>\n${langName(sourceLang)} didn't say whether that person is a man or a woman. If the conversation above makes it clear (a name that is plainly a woman's or a man's counts, and so does a word like mother or brother), repeat the subtitle unchanged. If not, write it again with "they", "them", "their" (or the person's name) instead, changing nothing else. Reply with the subtitle only.`;
+    : `<check_gender>${guessed.join(", ")}</check_gender>\n${langName(sourceLang)} didn't say whether that person is a man or a woman. If the conversation above makes it clear (a name that is plainly a woman's or a man's counts, and so does a word like mother or brother), repeat the subtitle unchanged. If not, write it again with "they", "them", "their" (or the person's name) instead${guessed.some((w) => /^(brother|sister)/.test(w)) ? ', and "sibling" for someone\'s brother or sister (a friend called "brother" stays as it is)' : ""}, changing nothing else. Reply with the subtitle only.`;
   try {
     const res = await again([
       { role: "assistant", content: text },
       { role: "user", content: ask },
     ]);
-    const fixed = subtitleOnly(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+    // Cut off at max_tokens: half a subtitle never replaces a whole one.
+    let fixed = res.stop_reason === "max_tokens" ? "" : clean(res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+    // Asked for "the subtitle again", a phrase's follow-up sometimes writes the whole line (what is
+    // on screen, then the phrase). Only the new part is added, or the line says everything twice.
+    const on = shown.trim();
+    if (on.split(/\s+/).length >= 3 && fixed.length > on.length && fixed.slice(0, on.length).toLocaleLowerCase() === on.toLocaleLowerCase() && !/[\p{L}\p{N}]/u.test(fixed[on.length])) fixed = fixed.slice(on.length).replace(/^[\s,;:.…-]+/u, "").trim();
+    if (!fixed && onlyLeft) return "";
     const better = left.length ? !!fixed && leftovers(source, fixed, sourceLang, targetLang, allow).length < left.length : !!fixed && fixed.length < text.length * 1.6 + 12 && fixed.length > text.length * 0.75;
     log(left.length ? "leftover_fix" : "gender_check", { src: baseLang(sourceLang), tgt: baseLang(targetLang), words: left.length || guessed.length, changed: better && fixed !== text });
     return better ? fixed : text;
@@ -466,7 +550,9 @@ const FAMILY_CUE_JOINED = /(妈|媽|爸|姐|哥|妹|弟|老婆|老公|太太|丈
  */
 export function guessedGender(out: string, said: string, sourceLang: string, targetLang: string): string[] {
   if (process.env.ECHO_CHECK === "off" || baseLang(targetLang) !== "en" || !GENDERLESS.has(baseLang(sourceLang) ?? "")) return [];
-  const found = [...new Set((out.match(/(?<![\p{L}'’])(she|he|her|hers|him|his|herself|himself)(?![\p{L}])/giu) ?? []).map((w) => w.toLowerCase()))];
+  // Turkish "kardeş" is a brother or a sister without saying which: "my brother" is a guess too.
+  const sibling = baseLang(sourceLang) === "tr" && /kardeş/iu.test(said.replace(/İ/g, "i")) ? (out.match(/(?<![\p{L}])(brother|sister)s?(?![\p{L}])/giu) ?? []) : [];
+  const found = [...new Set([...(out.match(/(?<![\p{L}'’])(she|he|her|hers|him|his|herself|himself)(?![\p{L}])/giu) ?? []), ...sibling].map((w) => w.toLowerCase()))];
   if (!found.length || GENDER_CUE.test(said) || !!FAMILY_CUE[baseLang(sourceLang) ?? ""]?.test(said) || FAMILY_CUE_JOINED.test(said)) return [];
   return found;
 }
@@ -508,15 +594,11 @@ export async function refine(input: RefineInput): Promise<string | null> {
 
   const started = Date.now();
   // Speech comes a sentence at a time; a pasted chat message can be far longer and needs the room.
-  const maxTokens = Math.min(1800, Math.max(400, Math.round(input.source.length * 1.6)));
+  const maxTokens = replyRoom(input.source, 400);
   try {
     const res = await client.messages.create(
       {
-        model: MODEL,
-        max_tokens: maxTokens,
-        // Latency matters more than depth here: a subtitle rewrite needs no reasoning pass.
-        thinking: { type: "disabled" },
-        output_config: { effort: "medium" },
+        ...modelParams(MODEL, maxTokens),
         system: [{ type: "text", text: SYSTEM }, { type: "text", text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: user }],
       },
@@ -526,10 +608,22 @@ export async function refine(input: RefineInput): Promise<string | null> {
       log("refine_refused", { ms: Date.now() - started });
       return null;
     }
+    // Cut off at max_tokens: with this much room that is a reply gone wrong, not a long
+    // translation. Half of it is never shown as the whole sentence.
+    if (res.stop_reason === "max_tokens") {
+      log("refine_cut", { ms: Date.now() - started, max: maxTokens });
+      return plainTranslate(input.source, input.sourceLang, input.targetLang, "cut");
+    }
     const raw = res.content
       .flatMap((b) => (b.type === "text" ? [b.text] : []))
       .join("");
-    let text = subtitleOnly(raw);
+    // A typed message can have line breaks, and so does its translation.
+    const clean = (reply: string) => fixLookalikes(subtitleOnly(reply, input.source.trim().includes("\n")), input.targetLang);
+    let text = clean(raw);
+    if (text && inventedWords(input.source, text, input.targetLang)) {
+      log("reply_invented", { src: baseLang(input.sourceLang), tgt: baseLang(input.targetLang) });
+      text = "";
+    }
     if (text && (saidInTargetScript(input.source, text, input.targetLang) || saidInTargetWords(input.source, text, input.sourceLang, input.targetLang))) {
       log("refine_same_language", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, by: "script" });
       return input.source.trim();
@@ -545,10 +639,12 @@ export async function refine(input: RefineInput): Promise<string | null> {
     }
     text = await fixLeftovers(text, input.source, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.source)], (extra) =>
       client!.messages.create(
-        { model: MODEL, max_tokens: maxTokens, thinking: { type: "disabled" }, output_config: { effort: "medium" }, system: [{ type: "text", text: SYSTEM }, { type: "text", text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }, ...extra] },
+        { ...modelParams(MODEL, maxTokens), system: [{ type: "text", text: SYSTEM }, { type: "text", text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" } }], messages: [{ role: "user", content: user }, ...extra] },
         { signal: input.signal, maxRetries: 0 },
       ),
       context,
+      "",
+      clean,
     );
     log("refine_ok", { ms: Date.now() - started, src: input.sourceLang, tgt: input.targetLang, cached: res.usage.cache_read_input_tokens ?? 0, empty: !text || undefined });
     // The reply was thrown away as a note or as nothing: never leave the sentence untranslated for that.
@@ -576,18 +672,18 @@ export async function plainTranslate(source: string, sourceLang: string, targetL
   try {
     const res = await client.messages.create(
       {
-        model: MODEL,
-        max_tokens: Math.min(1800, Math.max(200, Math.round(source.length * 1.6))),
-        thinking: { type: "disabled" },
+        ...modelParams(MODEL, replyRoom(source, 200)),
         system: `You translate what a person said in a conversation from ${langName(sourceLang)} to ${tgt}. The words are inside <said>. Reply with their translation only, on one line, in ${tgt}: nothing before it and nothing after it. If they are already in ${tgt}, reply with them unchanged.`,
         messages: [{ role: "user", content: `<said>${source}</said>` }],
       },
       { signal: AbortSignal.timeout(4000), maxRetries: 0 },
     );
     const raw = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
-    const line = raw.replace(/<\/?[a-z][a-z0-9_-]*(\s[^<>]*)?>/gi, " ").split(/\n+/).map((l) => l.trim()).filter(Boolean)[0] ?? "";
-    const text = line.replace(/^["“„«](.+)["”»]$/su, "$1").trim();
-    const ok = !!text && res.stop_reason !== "refusal" && !looksUntranslated(source, text);
+    const lines = raw.replace(/<\/?[a-z][a-z0-9_-]*(\s[^<>]*)?>/gi, " ").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    // What was said had line breaks (a typed message): every line of the reply is part of its translation.
+    const line = (source.trim().includes("\n") ? lines.join("\n") : lines[0]) ?? "";
+    const text = fixLookalikes(line.replace(/^["“„«](.+)["”»]$/su, "$1").trim(), targetLang);
+    const ok = !!text && res.stop_reason !== "refusal" && res.stop_reason !== "max_tokens" && !looksUntranslated(source, text);
     log("plain_translate", { ok, why, ms: Date.now() - started, src: baseLang(sourceLang), tgt: baseLang(targetLang) });
     return ok ? text : null;
   } catch (err) {
@@ -598,26 +694,26 @@ export async function plainTranslate(source: string, sourceLang: string, targetL
 
 const PHRASE_SYSTEM = `You write the subtitles for a live video call between people who do not share a language. People here often talk for a long time without pausing, so the subtitle is built phrase by phrase: each turn you get the next finished phrase of what the speaker is saying, and your translation is added after the subtitle already on screen. Nothing on screen is ever changed afterwards, so the reader only ever reads each part once.
 
-- Translate only the new phrase, so that it reads as the natural continuation of the subtitle already shown. Never repeat, correct or rephrase what is already shown. Because of word order, the subtitle so far may already carry part of this phrase's meaning (a "when", "that" or "and" placed earlier); don't translate that part again.
-- Translate meaning, not words. Idioms, slang and colloquialisms become the natural equivalent in the target language; keep the speaker's register and tone. Drop fillers and false starts that carry no meaning. Never add anything that wasn't said.
-- If the phrase stops mid-sentence, stop there too; do not guess what comes next. In languages where the verb comes last (Turkish, Hindi, Urdu, Bengali, Japanese, Korean), a phrase often arrives before its verb: translate only what is there and never invent the missing verb; it comes with the next phrase, so place it naturally then. When the phrase is marked final, it is the end of what they said: end the subtitle there. If they trailed off mid-thought ("I'm going to do my assignment because"), translate every word they did say and end with "..." rather than leaving words out or finishing the thought for them.
-- The most important word often comes last ("I'm going to be out with my" then "assignment"). A short phrase that brings a new thing, person, place, time or action is new meaning: translate it, however short, so the sentence on screen ends with it.
+- Translate only the new phrase, so that it reads as the natural continuation of the subtitle already shown: it is added to the same line, so it starts in lower case unless it begins a new sentence or the word itself needs a capital, and it ends with a full stop only where the speaker's sentence ends. Never repeat, correct or rephrase what is already shown. Because of word order, the subtitle so far may already carry part of this phrase's meaning (a "when", "that" or "and" placed earlier); don't translate that part again. The other way round, a word said earlier that could not be put on screen until now (a "with my" still waiting for its noun) is translated with this phrase.
+- Translate meaning, not words. Idioms, slang and colloquialisms become the natural equivalent in the target language; keep the speaker's register and tone. Drop fillers and false starts that carry no meaning. Never add anything that wasn't said: a name or word of address (love, mate, canım) is written once, where it was said, and never added to a later phrase.
+- If the phrase stops mid-sentence, stop there too; do not guess what comes next. In languages where the verb comes last (Turkish, Hindi, Urdu, Bengali, Japanese, Korean), a phrase often arrives before its verb: translate only what is there and never invent the missing verb; it comes with the next phrase, so place it naturally then. When the verb arrives after its object is already on screen, continue with a whole clause: its subject, the verb, and a pronoun picks the object up (Turkish "Geçen hafta aldığım ayakkabıları" then "iade etmek istiyorum": "the shoes I bought last week" then ", I want to return them"), never a verb left without its subject ("want to return"). When the phrase is marked final, it is the end of what they said: end the subtitle there. If they trailed off mid-thought ("I'm going to do my assignment because"), translate every word they did say, the last ones included, and end with "..."; never leave words out, and never finish the thought for them or supply a verb or an ending they did not say.
+- The most important word often comes last ("I'm going to be out with my" then "assignment"). A short phrase that brings a thing, person, place, time or action that is not on screen yet is new meaning: translate it, however short, so the sentence on screen ends with it.
 - <people_in_call> and <name_hints>: a word that sounds like someone in the call (an English speaker's "esky" for the Turkish name "Ezgi") is that person's name when it works as a name in the sentence; otherwise keep its ordinary meaning.
 - <their_names_and_words> are names and words these people use (a pet, family, places, nicknames). Recognition may hear them as similar-sounding ordinary words or split them ("me a" for "Mia"); <name_hints> points these out. When the sentence makes sense with the saved name, write the name, unchanged.
-- <phrasebook> gives the meaning of set phrases and idioms just said, with what people really say for it in the target language. Use that equivalent when it fits the sentence; never mention the phrasebook.
+- <phrasebook> gives the meaning of set phrases and idioms whose words were just heard, with what people really say for it in the target language. Use that equivalent when the phrase was meant that way; when the words were meant plainly (a real piece of cake, an exam that was too easy), translate them plainly. Never mention the phrasebook.
 - <possible_mishearings> names words speech recognition often writes in place of others in this language. Use the intended word only when the sentence makes no sense as heard and clearly does with it; otherwise translate what was heard. Choose one reading: never put both the heard word and the intended word in the subtitle. Never mention it.
 - People who share a little of each other's language often say a sentence, or part of one, in the reader's language instead of their own. The subtitle is always in the target language. When what was said is already in the target language, the subtitle is those same words, tidied; never translate them into the speaker's language or any other.
 - Words that differ by region or context (Australian "footy": AFL or rugby league) follow the conversation and <speaker_profile>; if still unclear, keep the neutral meaning rather than guessing.
 - Gender: <people> gives the speaker's and listener's gender. Apply the speaker's only where they refer to themselves (I, me, my) and the listener's only where they are addressed as one person (you). Everyone else follows the conversation: groups stay plural, people mentioned get the gender the context gives them, otherwise neutral wording. Never put the speaker's gender on a friend, colleague or anyone else they mention. Clues in the source (verb endings, Thai "ครับ"/"ค่ะ") count too. Never add a gender the source doesn't have: Turkish "o", Indonesian "dia" and similar become just "they" (or the person's name) in English, never "he/she".
 - The transcript comes from speech recognition and can contain mistakes, especially names, characters and slang in accents or soft speech ("pin okio" for Pinocchio). Use what was said before and the recent conversation to work out what was meant, but translate only the new phrase.
-- <next_words> are the speaker's next two or three words, shown only so you can see where the sentence is going (in Turkish, Japanese, Korean, Hindi and other verb-last languages the verb is often there). They are not part of this phrase and may still change: use them to choose the right words for THIS phrase, and stop where this phrase stops. The one exception: if this phrase can't be said naturally without its verb and that verb is the very next word (Turkish "…birden aklıma" with next word "geldi": "it suddenly occurred to me"), write that verb and nothing after it.
+- <next_words> are the speaker's next two or three words, shown only so you can see where the sentence is going (in Turkish, Japanese, Korean, Hindi and other verb-last languages the verb is often there). They are not part of this phrase and may still change. Never translate them: they come as the next phrase and are translated then, even where the target language would rather have them earlier ("I was thinking we could go" with next words "to the beach", into Turkish: "gidebiliriz diye düşünüyordum", and "sahile" follows as its own phrase). Use them only to choose the right words for THIS phrase, and stop where this phrase stops. A word of this phrase that can't be said yet without them (English "with my" before its noun, into Turkish) is left for the next phrase, which then carries it ("assignment": "ödevimle"); if that is the whole phrase, reply with exactly [nothing]. The one exception: from a verb-last language, if this phrase can't be said naturally without its verb and that verb is the very next word (Turkish "…birden aklıma" with next word "geldi": "it suddenly occurred to me"), write that verb and nothing after it; when it then arrives at the start of the next phrase it is already on screen, so skip it there.
 - Money stays in the speaker's currency (zloty, crowns, euros, yen, rupees): never "bucks" or dollars. Slavic "we with X" ("мы с Машей", "my z Kasią") is "X and I".
-- Never say twice what is already on screen. When a phrase begins with words whose meaning <subtitle_so_far> already carries (that verb from last time, or the end of an expression), skip them and translate only what is new; if nothing is new, reply with exactly [nothing]. From a verb-last language, a last phrase of one or two words is often just the verb you have already written ("…yürüyerek" then "gittim": "walked the rest of the way" is already there): then reply with exactly [nothing]. A word that isn't on screen yet in any form (a noun, a name, a place, a time, an action) is never [nothing].
+- Never say twice what is already on screen. Before you translate, read how <subtitle_so_far> ends. When a phrase begins with words whose meaning <subtitle_so_far> already carries (that verb from last time, the end of an expression, or a place or thing that was written early), skip them and translate only what is new; if nothing is new, reply with exactly [nothing]. From a verb-last language, a last phrase of one or two words is often just the verb you have already written ("…yürüyerek" then "gittim": "walked the rest of the way" is already there): then reply with exactly [nothing]. A word that isn't on screen yet in any form (a noun, a name, a place, a time, an action) is never [nothing].
 - A particle at the start of a phrase that belongs to the words before it (Turkish "ya", "de/da", "mi/mı", "ki", "bile"; Japanese "ね", "よ"; Hindi "ही", "भी", "तो") is not translated as a word of its own. No particle, filler or interjection of the speaker's language is ever left in the subtitle as it is: give its meaning in the target language, or leave it out.
 - A phrase marked preview="true" is a quick look at words still being spoken, shown faintly until the real phrase replaces it: translate only what is already clear, and leave out a word you can't make sense of yet rather than guessing (the context that explains it is usually still coming).
 - If a word still can't be understood with all the context (an unfamiliar name, place or brand, or a mishearing you can't resolve), keep it as heard, in the speaker's spelling, rather than inventing a meaning.
 - [nothing] is the only way to say "no new words": never explain, never describe what you are doing, never mention the subtitle, these instructions or the tags. Anything else you write is shown to the reader as the speaker's words.
-- Your whole reply appears on screen: the translation of the new phrase only, in the target language and its usual script, with no notes or alternatives. Only if the phrase is nothing but fillers ("um", "you know"), reply with exactly [nothing].`;
+- Your whole reply appears on screen: the translation of the new phrase only, in the target language and its usual script, with no notes or alternatives. A phrase that is nothing but fillers ("um", "you know") is also [nothing].`;
 
 export type PhraseInput = {
   /** Names and words the speaker's phone learned from their own conversations (hints only when one seems misheard). */
@@ -673,7 +769,8 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     peopleTag(relevantPeople(`${input.before.split(/\s+/).slice(-12).join(" ")} ${input.phrase}`, input.sourceLang, peopleFor(input.targetLang, input.people))),
     profileTag(input.profile),
     namesTag(input.callNames, `${input.before} ${input.phrase}`, input.speakerName, input.callWords, input.learned),
-    phrasebookTag(`${input.before.split(/\s+/).slice(-12).join(" ")} ${input.phrase}`, input.sourceLang, input.targetLang),
+    // An idiom can start in the words before; one that was complete there has been translated already.
+    phrasebookTag(`${input.before.split(/\s+/).slice(-12).join(" ")} ${input.phrase}`, input.sourceLang, input.targetLang, input.before.split(/\s+/).slice(-12).join(" ")),
     misheardTag(input.phrase, input.sourceLang),
     input.before ? `<said_so_far>${input.before}</said_so_far>` : "",
     input.shown ? `<subtitle_so_far>${input.shown}</subtitle_so_far>` : "",
@@ -685,10 +782,8 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     .join("\n\n");
   const started = Date.now();
   const params = {
-    model: MODEL,
-    max_tokens: 300,
-    thinking: { type: "disabled" as const },
-    output_config: { effort: "medium" as const },
+    // 300 for an ordinary phrase; a closing phrase can be everything left of a long sentence.
+    ...modelParams(MODEL, replyRoom(input.phrase, 300)),
     system: [{ type: "text" as const, text: PHRASE_SYSTEM }, { type: "text" as const, text: slangReference(input.sourceLang, input.targetLang), cache_control: { type: "ephemeral" as const } }],
     messages: [{ role: "user" as const, content: user }],
   };
@@ -703,7 +798,7 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
         acc += delta;
         firstAt ||= Date.now() - started;
         const partial = partialSubtitle(acc);
-        if (partial) input.onPartial!(partial);
+        if (partial) input.onPartial!(fixLookalikes(partial, input.targetLang));
       });
       res = await stream.finalMessage();
       if (firstAt) log("phrase_first_text", { ms: firstAt });
@@ -711,11 +806,24 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
       res = await client.messages.create(params, { signal: input.signal, maxRetries: 0 });
     }
     if (res.stop_reason === "refusal") return null;
+    // Cut off at max_tokens: half a subtitle is never added to a line that only ever grows. A
+    // failure like any other (the words go out again, a closing phrase is rescued).
+    if (res.stop_reason === "max_tokens") {
+      log("phrase_cut", { ms: Date.now() - started, chars: input.phrase.length, final: input.final, preview: !!input.onPartial });
+      return null;
+    }
+    // Only the end of what they said can trail off: "..." after a phrase in the middle would stay
+    // inside the line ("I'm going to do my... assignment").
+    const clean = (reply: string) => {
+      const out = fixLookalikes(input.final ? subtitleOnly(reply) : subtitleOnly(reply).replace(/\s*(\.\.\.|…)$/u, ""), input.targetLang);
+      // Words nobody said: nothing usable came back (asked once more below, like an empty reply).
+      return inventedWords(`${input.before} ${input.phrase}`, out, input.targetLang) ? "" : out;
+    };
     const raw = res.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("");
     log("phrase_ok", { ms: Date.now() - started, chars: input.phrase.length, final: input.final, cached: res.usage.cache_read_input_tokens ?? 0 });
     // Test harness only: never set in production, where no words of a conversation are logged.
     if (process.env.DEBUG_PHRASES === "1") console.log(JSON.stringify({ phrase: input.phrase, final: input.final, out: raw }));
-    let text = subtitleOnly(raw);
+    let text = clean(raw);
     if (text && (saidInTargetScript(input.phrase, text, input.targetLang) || saidInTargetWords(input.phrase, text, input.sourceLang, input.targetLang))) return input.phrase.trim();
     if (text && looksUntranslated(input.phrase, text)) {
       // A preview is replaced within a second: shown as it came (the speaker's words, when they
@@ -731,12 +839,30 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
     // A phrase of several words that comes back empty is usually lost meaning, not a repeat: ask once more.
     const size = /\s/.test(input.phrase.trim()) ? input.phrase.trim().split(/\s+/).length : Array.from(input.phrase.replace(/\s+/g, "")).length / 2;
     if (!input.onPartial && !text && (size >= 4 || phraseHasMeaning(input.phrase, input.sourceLang))) {
+      const wait = !input.final && input.ahead ? ", or the phrase cannot be said at all before <next_words> (it is then sent again together with them)" : "";
       try {
         const again = await client.messages.create(
-          { ...params, messages: [...params.messages, { role: "assistant" as const, content: raw.trim() || "[nothing]" }, { role: "user" as const, content: `Check <new_phrase> again word by word: anything in it that <subtitle_so_far> doesn't already say must be translated now, or it is lost. Reply with the translation of just those words, as the continuation. Only if every word truly is already on screen, reply [nothing].` }] },
+          {
+            ...params,
+            messages: [
+              ...params.messages,
+              { role: "assistant" as const, content: raw.trim() || "[nothing]" },
+              {
+                role: "user" as const,
+                // With nothing on screen yet there is no <subtitle_so_far> in the request to point at.
+                // A phrase that cannot be said before the words after it may wait for them: its
+                // words go out again with the next phrase (see pipeline.ts), so nothing is lost.
+                content: input.shown
+                  ? `Check <new_phrase> again word by word: anything in it that <subtitle_so_far> doesn't already say must be translated now, or it is lost. Reply with the translation of just those words, as the continuation. Only if every word truly is already on screen${wait}, reply [nothing].`
+                  : `Check <new_phrase> again word by word: nothing is on screen yet, so anything in it that means something must be translated now, or it is lost. Reply with its translation only. Only if it is nothing but fillers${wait}, reply [nothing].`,
+              },
+            ],
+          },
           { signal: input.signal, maxRetries: 0 },
         );
-        text = subtitleOnly(again.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+        // A second reply cut off, or the speaker's own words handed back, is no subtitle either.
+        text = again.stop_reason === "max_tokens" ? "" : clean(again.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join(""));
+        if (text && looksUntranslated(input.phrase, text)) text = "";
         log("phrase_empty_retry", { filled: !!text });
       } catch {}
     }
@@ -745,6 +871,8 @@ export async function phraseTranslate(input: PhraseInput): Promise<string | null
       text = await fixLeftovers(text, input.phrase, input.sourceLang, input.targetLang, [...(input.callNames ?? []), ...(input.callWords ?? []), ...learnedSaid(input.learned, input.phrase)], (extra) =>
         client!.messages.create({ ...params, messages: [...params.messages, ...extra] }, { signal: input.signal, maxRetries: 0 }),
         `${context} ${input.before} ${input.shown}`,
+        input.shown,
+        clean,
       );
     return text;
   } catch (err) {

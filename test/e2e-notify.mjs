@@ -128,7 +128,7 @@ const fakeApp = (permission) => {
     status: async () => ({ permission: window.__app.permission, token: null }),
     setLabels: async () => ({}),
     notify: async () => ({}),
-    addListener: async () => ({ remove() {} }),
+    addListener: () => ({ remove: async () => {} }), // as the real bridge: not a promise
   };
   window.Capacitor = { isNativePlatform: () => true, Plugins: { SimpaticoNotify } };
   // A web view has no notifications of its own.
@@ -294,7 +294,7 @@ try {
       status: async () => ({ permission: "default", token: null }),
       setLabels: async () => ({}),
       notify: async () => ({}),
-      addListener: async () => ({ remove() {} }),
+      addListener: () => ({ remove: async () => {} }), // as the real bridge: not a promise
     };
     window.Capacitor = { isNativePlatform: () => true, Plugins: { SimpaticoNotify } };
     try { delete window.Notification; delete window.PushManager; } catch {}

@@ -30,7 +30,7 @@ async function phone({ app = true, build = "5", info = "ok", answer = { min: 10,
           Plugins: {
             App: {
               getInfo: info === "ok" ? async () => ({ version: "1.0", build }) : info === "hang" ? () => new Promise(() => {}) : async () => Promise.reject(new Error("no")),
-              addListener: async () => ({ remove() {} }),
+              addListener: () => ({ remove: async () => {} }), // as the real bridge: not a promise
             },
           },
         };

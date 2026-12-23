@@ -117,9 +117,12 @@ await appCtx.addInitScript(() => {
           rtc.slots = o.slots;
           rtc.bg = o.bg;
         },
-        addListener: async (event, cb) => {
+        // As the app's real bridge does (Capacitor's native-bridge.js, cap.addListener): the
+        // listener itself, NOT a promise of one. A promise here once hid a real bug: End in the app
+        // threw on the phone and went straight Home, while this test passed.
+        addListener: (event, cb) => {
           (rtc.listeners[event] ||= []).push(cb);
-          return { remove: () => (rtc.listeners[event] = rtc.listeners[event].filter((x) => x !== cb)) };
+          return { remove: async () => void (rtc.listeners[event] = rtc.listeners[event].filter((x) => x !== cb)) };
         },
       },
     },
@@ -244,6 +247,29 @@ try {
   await app.waitForSelector(".end-actions", { timeout: 10000 });
   await web.waitForFunction(() => /ended|left|Max/i.test(document.body.innerText) && !document.querySelector(".person"), null, { timeout: 15000 });
   await app.waitForFunction(() => !window.__rtc.slots.length, null, { timeout: 5000 });
+
+  step("End in the app (the red button) after talking: the end screen, never straight Home");
+  await app.goto(BASE);
+  await app.getByRole("button", { name: /start a call/i }).click();
+  await app.waitForURL(/\/r\/[a-z0-9]{6}$/);
+  const roomE = app.url();
+  await app.getByRole("button", { name: /join with video/i }).click();
+  await app.waitForSelector(".call", { timeout: 10000 });
+  await web.goto(roomE);
+  await web.getByRole("button", { name: /join with video/i }).click();
+  await app.waitForFunction(() => document.body.innerText.includes("Ezgi"), null, { timeout: 15000 });
+  await app.waitForFunction(() => !!window.__rtc.session?.startedAt, null, { timeout: 5000 });
+  await app.waitForTimeout(500);
+  const leavesBefore = (await calls("leave")).length;
+  await app.getByRole("button", { name: /^end/i }).first().click();
+  await app.waitForSelector(".end-actions", { timeout: 5000 }).catch(() => fail(`End should show the end screen (the page is at ${app.url()})`));
+  if (app.url() !== roomE) fail(`End should stay on the call's page for the end screen, not go to ${app.url()}`);
+  if ((await calls("leave")).length !== leavesBefore + 1) fail("End should tell the app to leave, once");
+  for (const name of ["Call again", "Done"]) if (!(await app.getByText(name, { exact: true }).count())) fail(`the end screen should offer "${name}"`);
+  // The app's events for this call are let go of (they used to stay, as removing them threw).
+  await app.waitForFunction(() => ["server", "ended", "peer", "local"].every((e) => !(window.__rtc.listeners[e] ?? []).length), null, { timeout: 5000 }).catch(() => fail("the call's listeners should be removed after End"));
+  await app.waitForFunction(() => !window.__rtc.slots.length, null, { timeout: 5000 });
+  await web.waitForFunction(() => /ended|left|Max/i.test(document.body.innerText) && !document.querySelector(".person"), null, { timeout: 15000 });
 
   step("Safety net: someone says my voice doesn't reach them. Muted, nothing happens");
   await app.goto(BASE);

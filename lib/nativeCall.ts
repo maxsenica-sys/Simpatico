@@ -109,7 +109,12 @@ type Plugin = {
   handOver?(o: { room: string }): Promise<void>;
   /** `vw`: the page's width in CSS pixels, so the app can match a page iOS shows zoomed out (iPad). */
   slots(o: { slots: Slot[]; bg?: string; vw?: number }): Promise<void>;
-  addListener(event: string, cb: (e: Record<string, unknown>) => void): Promise<Listener>;
+  /**
+   * The app's bridge gives the listener itself, not a promise of one (Capacitor's injected
+   * native-bridge.js; only its npm package, which this web app doesn't load, wraps it in a
+   * promise). Take either: see `finish`.
+   */
+  addListener(event: string, cb: (e: Record<string, unknown>) => void): Promise<Listener> | Listener;
 };
 
 function plugin(): Plugin | null {
@@ -433,7 +438,7 @@ export type NativeCallOptions = { audioOnly?: boolean; name?: string; inRoom?: b
 export class NativeCallController {
   state: CallState;
   private listeners = new Set<() => void>();
-  private subs: Promise<Listener>[] = [];
+  private subs: (Promise<Listener> | Listener)[] = [];
   private stopped = false;
   private selfId = "";
   private mediaKey = "";
@@ -503,7 +508,12 @@ export class NativeCallController {
   getState = () => this.state;
   private set(patch: Partial<CallState>) {
     this.state = { ...this.state, ...patch };
-    for (const fn of this.listeners) fn();
+    // One listener failing (the phone's call system, say) must not keep the screen from hearing.
+    for (const fn of this.listeners) {
+      try {
+        fn();
+      } catch {}
+    }
   }
   private setProblem(p: Problem, on: boolean) {
     const has = this.state.problems.includes(p);
@@ -974,31 +984,53 @@ export class NativeCallController {
 
   // ------------------------------------------------------------ the call screen's buttons
 
+  /** Tell the app to leave the call. Never throws: what follows (the end screen) must still happen. */
+  private tellLeave() {
+    if (this.stopped) return;
+    try {
+      void Promise.resolve(this.p.leave({ room: this.room })).catch(() => {});
+    } catch {}
+  }
+
   leave() {
-    if (!this.stopped) void this.p.leave({ room: this.room }).catch(() => {});
+    this.tellLeave();
     this.finish();
     this.set({ phase: "ended", participants: [], selfVideo: null, endedAt: Date.now() });
   }
 
   cancel() {
-    if (!this.stopped) void this.p.leave({ room: this.room }).catch(() => {});
+    this.tellLeave();
     this.finish();
   }
 
   /** The page is going away inside the app (back to Home): the call ends. A reload doesn't come here. */
   dispose() {
-    if (!this.stopped) void this.p.leave({ room: this.room }).catch(() => {});
+    this.tellLeave();
     this.finish();
     this.listeners.clear();
   }
 
+  /**
+   * Stop listening to the app. Never throws. It used to: the app's bridge gives each listener
+   * itself, not a promise of one, so `.then` on it threw here, before the call screen was told the
+   * call had ended. End then went straight Home with no end screen (the call screen's last
+   * resort), and a call moving to the page's engine never got there.
+   */
   private finish() {
     if (this.stopped) return;
     this.stopped = true;
     if (this.soundTimer) clearInterval(this.soundTimer);
     this.soundTimer = null;
-    this.awake.off();
-    for (const s of this.subs) void s.then((l) => l.remove()).catch(() => {});
+    try {
+      this.awake.off();
+    } catch {}
+    for (const s of this.subs) {
+      try {
+        void Promise.resolve(s)
+          .then((l) => l?.remove?.())
+          .catch(() => {});
+      } catch {}
+    }
     this.subs = [];
   }
 

@@ -44,7 +44,8 @@ const phone = async ({ app = true, calls = { available: true, on: true }, rtc = 
         sessionStorage.setItem("talk.splash", "1");
       } catch {}
       if (!app) return;
-      const listen = async () => ({ remove() {} });
+      // As the real bridge: the listener itself, not a promise of one (see test/e2e-native.mjs).
+      const listen = () => ({ remove: async () => {} });
       const VOIP = "ab".repeat(32), APNS = "cd".repeat(32);
       const state = (window.__calls = { ...(calls ?? {}), setOn: [] });
       const plugins = {

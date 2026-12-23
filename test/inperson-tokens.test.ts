@@ -188,6 +188,42 @@ async function started(theirs: string | null) {
   console.log("✓ short replies: pauses and speech ends are turns (\"Do you want tea\" / \"Evet\"), loanwords still stay");
 }
 
+// 0c. A long word of the other language inside a sentence (a place, a brand, a borrowed word:
+// "Melbourne", "Instagram", "presentation") is one word, however many letters: the sentence stays
+// whole. It used to change the floor on its own (8 letters), cutting the sentence in three, the
+// word translated alone on the other half. Two words still change it; one long word that is a
+// whole turn (it began where a turn can change) is still the other person's.
+{
+  const mine = (l: string) => l === "en";
+  const w = (text: string, language?: string) => toks(text, language, true) as any[];
+  const run = (...t: any[][]) => {
+    const s = splitBySide(t.flat(), mine, { cur: null, ended: false });
+    s.out[s.runTo].push(...s.run);
+    const text = (x: any[]) => x.filter((t) => !t.text.startsWith("<")).map((t) => t.text).join("").trim();
+    return { me: text(s.out.me), them: text(s.out.them) };
+  };
+  assert.deepEqual(run(w("Ben de yarın", "tr"), w(" Melbourne", "en"), w("'a gidiyorum.", "tr"), [END]), { me: "", them: "Ben de yarın Melbourne'a gidiyorum." }, "a long place name inside their sentence");
+  assert.deepEqual(run(w("We are going to", "en"), w(" Kapadokya", "tr"), w(" next week.", "en"), [END]), { me: "We are going to Kapadokya next week.", them: "" }, "and inside mine");
+  assert.deepEqual(run(w("Instagram", "en"), w("'da gördüm bunu.", "tr"), [END]), { me: "", them: "Instagram'da gördüm bunu." }, "a long borrowed word at the start of their sentence");
+  assert.deepEqual(run(TF("Ben yarın", "tr", 0), TF(" presentation", "en", 1100), TF(" yapacağım.", "tr", 1700), [END]), { me: "", them: "Ben yarın presentation yapacağım." }, "after a hesitation too");
+  // At the end of the sentence too (where a name most often is in Spanish or English): like any
+  // other single word that began inside a sentence, it stays with the speaker.
+  assert.deepEqual(run(w("Yo vivo ahora en", "es"), w(" Melbourne", "en"), w(".", "es"), [END]), { me: "", them: "Yo vivo ahora en Melbourne." }, "a long place name at the end of their sentence");
+  // (A short sentence: its one long word used to outweigh the rest, and the whole sentence was mine.)
+  assert.deepEqual(run(w("Vivo en", "es"), w(" Melbourne", "en"), w(".", "es"), [END]), { me: "", them: "Vivo en Melbourne." }, "and of a short one");
+  assert.deepEqual(run(w("Vivo en", "es"), w(" Melbourne.", "en"), [END]), { me: "", them: "Vivo en Melbourne." }, "with the full stop tagged like the name");
+  assert.deepEqual(run(TF("Trabajo en", "es", 0), TF(" Microsoft", "en", 900), TF(" y vivo cerca", "es", 2600), [END]), { me: "", them: "Trabajo en Microsoft y vivo cerca" }, "and before a pause");
+  assert.deepEqual(run(w("My favourite is", "en"), w(" Kapadokya", "tr"), [END]), { me: "My favourite is Kapadokya", them: "" }, "and at the end of mine");
+  // Still turns of their own.
+  assert.deepEqual(run(w("Do you want tea?", "en"), w(" Kesinlikle", "tr"), [END]), { me: "Do you want tea?", them: "Kesinlikle" }, "a long one-word reply after a question");
+  assert.deepEqual(run(TF("Do you want tea", "en", 0), TF(" Kesinlikle", "tr", 1600), TF(" OK I'll make some", "en", 2800), [END]), { me: "Do you want tea OK I'll make some", them: "Kesinlikle" }, "a long one-word reply between pauses");
+  assert.deepEqual(run(w("Teşekkürler", "tr"), [END]), { me: "", them: "Teşekkürler" }, "one long word on its own");
+  assert.deepEqual(run(w("Teşekkürler", "tr")), { me: "", them: "Teşekkürler" }, "and shown on their side while it is all there is");
+  assert.deepEqual(run(w("I really like", "en"), w(" kesinlikle güzel", "tr"), w(" this place", "en"), [END]), { me: "I really like this place", them: "kesinlikle güzel" }, "two words over mine are still theirs");
+  assert.deepEqual(run(w("今天天气很好", "zh")), { me: "", them: "今天天气很好" }, "scripts without spaces: by length, as before");
+  console.log("✓ one long word of the other language stays in its sentence; two words, or a whole turn, still change sides");
+}
+
 // 1. A sentence as Soniox sends it: pieces, re-sent while recognised, then finished with "<end>".
 {
   const p = await started("tr-TR");
@@ -582,6 +618,165 @@ const missed = (p: ReturnType<typeof phone>) => p.got.filter((m) => m.t === "mis
   onConnect = () => {};
   down.session.close("test");
   console.log("✓ speech with no words recognised: one quiet note once Soniox is done with it; not for noise, a sound, short or late words, or a down stream");
+}
+
+// 14. A place name inside their sentence, as the phone gets it: one line, translated once, and
+// nothing of it on my side.
+{
+  const p = await started("tr-TR");
+  say(p.c, F("Ben de yarın", "tr"), L(" Melbourne", "en"));
+  say(p.c, F(" Melbourne", "en"), F("'a gidiyorum.", "tr"), [END]);
+  await until(() => p.caps("me").length > 0, "translated for me");
+  await sleep(100);
+  assert.deepEqual(p.said("them"), ["Ben de yarın Melbourne'a gidiyorum."]);
+  assert.deepEqual(p.caps("me"), ["[English] Ben de yarın Melbourne'a gidiyorum."]);
+  assert.deepEqual(p.said("me"), [], "nothing of it is mine");
+  assert.deepEqual(p.caps("them"), [], "nor translated the other way");
+  p.session.close("test");
+  console.log("✓ a long name or borrowed word inside a sentence: one line, translated once, the right way");
+}
+
+// 15. The stream goes (Soniox dropped it) while words are still being recognised and a short word
+// is waiting to be given to a side: the words still being recognised are kept, as a call keeps
+// them (they used to vanish: "Evet lütfen" settled as "Evet").
+{
+  const p = await started("tr-TR");
+  say(p.c, F("Do you want tea?", "en"), F(" Evet", "tr"), L(" lütfen", "tr"));
+  await until(() => p.said("them").length > 0, "shown while recognised");
+  p.c.ws.close();
+  await until(() => p.caps("me").length > 0, "translated for me");
+  await sleep(100);
+  assert.deepEqual(p.said("them"), ["Evet lütfen"], "the words still being recognised are kept");
+  assert.match(p.caps("me")[0], /^\[English\] Evet lütfen/);
+  assert.deepEqual(p.said("me"), ["Do you want tea?"]);
+  p.session.close("test");
+
+  // Without a word waiting, too (the same words, the same result).
+  const q = await started("tr-TR");
+  say(q.c, F("Evet lütfen", "tr"), L(" bir tane", "tr"));
+  await until(() => q.said("them").length > 0, "shown while recognised");
+  q.c.ws.close();
+  await until(() => q.caps("me").length > 0, "translated for me");
+  assert.deepEqual(q.said("them"), ["Evet lütfen bir tane"]);
+  q.session.close("test");
+  console.log("✓ the stream goes mid-word: the words still being recognised are kept");
+}
+
+// 16. A language changed by hand while a short word is waiting to be given to a side: the line is
+// settled once (it used to be settled as shown, and then given out again as a second line).
+{
+  const p = await started("tr-TR");
+  say(p.c, F("Do you want tea?", "en"), F(" Evet", "tr"), L(" lütfen", "tr"));
+  await until(() => p.said("them").length > 0, "shown while recognised");
+  p.session.message({ t: "theirs", lang: "az" });
+  await until(() => p.caps("me").length > 0 && p.caps("them").length > 0, "both translated");
+  await sleep(300);
+  assert.deepEqual(p.said("them"), ["Evet lütfen"], "their line once, whole");
+  assert.deepEqual(p.said("me"), ["Do you want tea?"]);
+  assert.equal(p.caps("me").length, 1, "one caption for it");
+  p.session.close("test");
+  console.log("✓ a language changed by hand mid-word: the line is settled once");
+}
+
+// 17. Let them talk first: their first sentence is replayed whole once their language is known,
+// with the words Soniox tagged as a sister language (Turkish heard as Azerbaijani, Hindi as Urdu)
+// and a borrowed word of mine in it ("OK"). Those used to be left out of it. Something heard
+// before in yet another language (a noise, a stray word) is still not replayed.
+{
+  const p = await started(null);
+  say(p.c, F("Hmm", "de"), [END]);
+  say(p.c, F("Merhaba", "tr"), F(" nasılsın", "az"), F(" bugün", "tr"), F(" iyi misin?", "tr"), [END]);
+  await until(() => p.got.some((m) => m.t === "lang"), "their language");
+  assert.equal(p.got.find((m) => m.t === "lang").theirs, "tr");
+  await until(() => p.caps("me").length > 0, "their first words translated");
+  assert.deepEqual(p.said("them"), ["Merhaba nasılsın bugün iyi misin?"], "no word left out");
+  p.session.close("test");
+
+  const q = await started(null);
+  say(q.c, F("OK", "en"), F(" yarın sabah görüşürüz.", "tr"), [END]);
+  await until(() => q.caps("me").length > 0, "their first words translated");
+  assert.deepEqual(q.said("them"), ["OK yarın sabah görüşürüz."], "a borrowed word stays in their sentence");
+  assert.deepEqual(q.said("me"), []);
+  q.session.close("test");
+  console.log("✓ let them talk first: their first sentence is replayed whole");
+}
+
+// 18. The conversation the translator is shown is in the order things were said. My short reply
+// to their question arrives with the end of their question (the floor changes at my word): their
+// question is finished first, so my reply is translated knowing what it answers. (My side used to
+// be handled first whatever the order: "Good." went out with no question before it, and the
+// question was recorded after its answer.)
+{
+  asked.length = 0;
+  const recent = (a: Asked) => a.content.match(/<recent_conversation>([\s\S]*?)<\/recent_conversation>/)?.[1].trim() ?? "";
+  const p = await started("tr-TR");
+  say(p.c, F("Nasılsın?", "tr"));
+  say(p.c, F(" Good.", "en"), [FIN]);
+  await until(() => p.caps("me").length > 0 && p.caps("them").length > 0, "both translated");
+  const question = asked.find((a) => a.kind === "refine" && a.text === "Nasılsın?")!;
+  const reply = asked.find((a) => a.kind === "refine" && a.text === "Good.")!;
+  assert.ok(question && reply);
+  assert.equal(recent(question), "", "nothing was said before their question");
+  assert.equal(recent(reply), "B (Turkish): Nasılsın?", "my reply is translated with their question before it");
+  p.session.close("test");
+
+  // Several quick turns finished in one go: still in order.
+  asked.length = 0;
+  const q = await started("tr-TR");
+  say(q.c, F("Tea?", "en"), F(" Evet.", "tr"), F(" Sugar?", "en"), F(" Hayır.", "tr"), [FIN]);
+  await until(() => q.caps("me").length > 1 && q.caps("them").length > 1, "all translated");
+  say(q.c, F("Tamam o zaman.", "tr"), [END]);
+  await until(() => q.caps("me").length > 2, "the next one translated");
+  const next = asked.find((a) => a.kind === "refine" && a.text === "Tamam o zaman.")!;
+  assert.equal(recent(next), ["A (English): Tea?", "B (Turkish): Evet.", "A (English): Sugar?", "B (Turkish): Hayır."].join("\n"));
+  q.session.close("test");
+  console.log("✓ the conversation given to the translator is in the order it was said");
+}
+
+// 19. Let them talk first, as the phone really sends audio: everything the microphone hears, all
+// the time people are talking (not only speech), so there is never a gap in the audio. Once their
+// language is known the stream is still reopened with it at the next speech end, and the audio
+// sent after that speech end goes to the new stream (nothing of what comes next is lost).
+{
+  const p = await started(null);
+  await until(() => p.got.some((m) => m.t === "status" && m.state === "ok"), "stream ready");
+  for (let i = 0; i < 12; i++) p.session.audio(Buffer.alloc(3200), -30);
+  say(p.c, F("Merhaba", "tr"), F(" nasılsın", "tr"), F(" bugün?", "tr"));
+  await until(() => p.got.some((m) => m.t === "lang"), "their language");
+  for (let i = 0; i < 7; i++) p.session.audio(Buffer.alloc(3200), -62);
+  p.session.message({ t: "speech", on: false });
+  await until(() => p.c.finalizes.length === 1, "finalized at the speech end");
+  // The microphone keeps sending (the room, and the start of whatever is said next).
+  for (let i = 0; i < 3; i++) p.session.audio(Buffer.alloc(3200), -62);
+  say(p.c, [FIN]);
+  await until(() => conns.at(-1) !== p.c && !!conns.at(-1)!.config, "a stream that knows their language");
+  const next = conns.at(-1)!;
+  assert.deepEqual(next.config.language_hints, ["en", "tr"]);
+  await until(() => next.audio >= 3, "the audio since the speech end goes to the new stream");
+  assert.equal(next.audio, 3, "only that audio (what the old stream had finished is not sent again)");
+  await until(() => p.caps("me").length > 0, "their first words translated");
+  assert.deepEqual(p.said("them"), ["Merhaba nasılsın bugün?"]);
+  say(next, F("Çok güzel.", "tr"), [END]);
+  await until(() => p.caps("me").length > 1, "translated from the new stream");
+  p.session.close("test");
+  console.log("✓ their language reaches the stream's hints at the next speech end, with audio never stopping");
+}
+
+// 20. Let them talk first, and their language is picked by hand before enough was heard to work
+// it out: what they had said until then is shown and translated, not thrown away.
+{
+  const p = await started(null);
+  say(p.c, F("Hmm", "de"), [END]);
+  say(p.c, F("Merhaba!", "tr"), [END]);
+  await sleep(100);
+  assert.deepEqual(p.said("them"), [], "(nothing of theirs is shown while their language isn't known)");
+  p.session.message({ t: "theirs", lang: "tr-TR" });
+  await until(() => p.caps("me").length > 0, "their first word translated");
+  await sleep(200);
+  assert.deepEqual(p.said("them"), ["Merhaba!"]);
+  assert.deepEqual(p.caps("me"), ["[English] Merhaba!"]);
+  p.session.close("test");
+  console.log("✓ their language picked by hand: what they had already said is not lost");
 }
 
 soniox.close();

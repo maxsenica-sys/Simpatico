@@ -307,11 +307,24 @@ class Session {
   readonly startedKey = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   /** Counts changes to the log, so saving only happens when there is something new. */
   rev = 0;
+  /**
+   * `said`: the line's words as they are now; `read`: its translation as it is now. Empty takes it
+   * back: the server clears a line whose words turned out to be the other person's (Soniox first
+   * tagged them with the wrong language), and ends a faint preview that came to nothing with an
+   * empty caption. Only non-empty text used to be noted, so such words stayed under "You said"
+   * and in the saved conversation as a line of the wrong person, next to the real one, and a
+   * preview never settled was kept as the line's translation.
+   */
   private note(id: string, by: "me" | "them", part: { said?: string; read?: string }) {
     const key = id.replace(/~s$/, "");
-    const e = this.log.get(key) ?? { by, said: "", read: "", at: Date.now() };
-    if (part.said) e.said = part.said;
-    if (part.read) e.read = part.read;
+    const had = this.log.get(key);
+    // A line starts with its words (the server sends them before any translation of them).
+    if (!had && !part.said?.trim()) return;
+    const e = had ?? { by, said: "", read: "", at: Date.now() };
+    if (part.said !== undefined) e.said = part.said;
+    if (part.read !== undefined) e.read = part.read;
+    // No words (any more): no translation of them either.
+    if (!e.said.trim()) e.read = "";
     this.log.set(key, e);
     this.rev++;
   }
@@ -497,9 +510,10 @@ class Session {
         if (this.mic) this.mic.sendAll = true;
         if (m.for === "me") this.forMe = applyCaption(this.forMe, m);
         else this.forThem = applyCaption(this.forThem, m);
-        // A caption on my half is their words translated, and the other way round.
+        // A caption on my half is their words translated, and the other way round. (An empty one
+        // only when it settles the line: nothing was to be shown for it after all.)
         const shown = `${m.text}${m.tail ? ` ${m.tail}` : ""}`.trim();
-        if (shown) this.note(m.id, m.for === "me" ? "them" : "me", { read: shown });
+        if (shown || m.stage === "final" || m.stage === "refined") this.note(m.id, m.for === "me" ? "them" : "me", { read: shown });
       } else if (m.t === "missed") {
         this.notice = { why: m.why, at: Date.now() };
       } else if (m.t === "own") {
@@ -507,7 +521,7 @@ class Session {
         if (m.lang) noteSpoken(m.lang);
         if (m.by === "me") this.ownMe = line;
         else this.ownThem = line;
-        if (m.text.trim()) this.note(m.id, m.by, { said: m.text });
+        this.note(m.id, m.by, { said: m.text });
       }
       this.healthChanged();
       this.changed();

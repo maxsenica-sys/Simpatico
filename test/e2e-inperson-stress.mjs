@@ -5,7 +5,7 @@
 // language changed while the connection is down, and End while reconnecting.
 // Usage: BASE=http://localhost:3000 node test/e2e-inperson-stress.mjs (server wired to test/mock-soniox.ts;
 // run the mock with MOCK_SONIOX_CONNECT_MS=600, like the real service, for the backlog step to
-// mean anything). ONLY=drops,backlog,… runs some steps.
+// mean anything). ONLY=drops,backlog,ghost,… runs some steps.
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -397,6 +397,59 @@ try {
     console.log("  after End:", JSON.stringify(s));
     if (s.sockets !== n || s.open) throw new Error("no connection after End");
     if (s.live) throw new Error("the microphone should be let go after End");
+    await p.context().close();
+  }
+
+  if (run("ghost")) {
+    step("Words first shown on my side turn out to be theirs: no ghost of them stays under 'You said' or in the saved conversation; a faint preview that came to nothing is not kept as a translation");
+    const p = await fresh();
+    await talk(p);
+    // What the server says, message by message, on the open connection (with ids of its own: the
+    // mock's lines go on beside them).
+    const tell = (m) => p.evaluate((m) => window.__sockets.at(-1).dispatchEvent(new MessageEvent("message", { data: JSON.stringify(m) })), m);
+    const own = (half) => p.evaluate((half) => [...document.querySelectorAll(`.ip-half.${half} .ip-own-list p`)].map((x) => x.textContent), half);
+    // A word or two of theirs, first heard as my language (Soniox's tag changes once it is sure).
+    await tell({ t: "own", by: "me", id: "ghost-me-1", text: "Merhaba ne", final: false });
+    await tell({ t: "cap", for: "them", id: "ghost-me-1~s", stage: "steady", text: "", tail: "PREVIEWGHOST" });
+    await p.waitForFunction(() => [...document.querySelectorAll(".ip-half.me .ip-own-list p")].some((x) => x.textContent === "Merhaba ne"), null, { timeout: 5000 });
+    // They were the other person's: the server clears my line, and the words come as theirs.
+    await tell({ t: "own", by: "me", id: "ghost-me-1", text: "", final: true });
+    await tell({ t: "own", by: "them", id: "ghost-them-1", text: "Merhaba ne haber", final: true });
+    await tell({ t: "cap", for: "me", id: "ghost-them-1~s", stage: "final", text: "Hello what's up" });
+    await tell({ t: "cap", for: "them", id: "ghost-me-1~s", stage: "final", text: "" });
+    await p.waitForFunction(() => [...document.querySelectorAll(".ip-half.them .ip-own-list p")].some((x) => x.textContent === "Merhaba ne haber"), null, { timeout: 5000 });
+    // Nothing but a filler: its faint preview is replaced by nothing.
+    await tell({ t: "own", by: "me", id: "ghost-me-2", text: "um yeah", final: false });
+    await tell({ t: "cap", for: "them", id: "ghost-me-2~s", stage: "steady", text: "", tail: "PREVIEWFILLER" });
+    await tell({ t: "own", by: "me", id: "ghost-me-2", text: "um yeah", final: true });
+    await tell({ t: "cap", for: "them", id: "ghost-me-2~s", stage: "final", text: "" });
+    await p.waitForFunction(() => [...document.querySelectorAll(".ip-half.me .ip-own-list p")].some((x) => x.textContent === "um yeah"), null, { timeout: 5000 });
+    await wait(p, 300);
+    const mine = await own("me");
+    const theirCaps = await p.evaluate(() => [...document.querySelectorAll(".ip-half.them p.cap")].map((x) => x.textContent));
+    console.log("  you said:", JSON.stringify(mine.slice(-3)), "| on their half:", JSON.stringify(theirCaps.slice(-2)));
+    if (mine.includes("Merhaba ne")) throw new Error("their words are still listed under my 'You said'");
+    if (theirCaps.some((c) => /PREVIEW/.test(c))) throw new Error("a preview that came to nothing is still on their half");
+    await p.getByRole("button", { name: "End" }).click();
+    await p.getByRole("dialog", { name: "Conversation ended" }).waitFor({ timeout: 5000 });
+    await wait(p, 800);
+    const lines = await p.evaluate(
+      () =>
+        new Promise((res) => {
+          const q = indexedDB.open("simpatico", 1);
+          q.onsuccess = () => {
+            const g = q.result.transaction("talks").objectStore("talks").getAll();
+            g.onsuccess = () => res(g.result.flatMap((t) => t.lines.map((l) => ({ who: l.who, said: l.said ?? "", read: l.read ?? "" }))));
+          };
+        }),
+    );
+    const about = lines.filter((l) => /Merhaba|PREVIEW|um yeah/.test(l.said + l.read));
+    console.log("  saved:", JSON.stringify(about));
+    if (lines.some((l) => l.who === "me" && /Merhaba/.test(l.said))) throw new Error("the saved conversation has their words as a line of mine");
+    if (lines.some((l) => /PREVIEW/.test(l.read))) throw new Error("the saved conversation keeps a preview that came to nothing as a translation");
+    if (!lines.some((l) => l.who === "them" && l.said === "Merhaba ne haber" && l.read === "Hello what's up")) throw new Error("their line should be saved once, with its translation");
+    if (lines.filter((l) => /Merhaba/.test(l.said)).length !== 1) throw new Error("their words should be saved once");
+    if (!lines.some((l) => l.who === "me" && l.said === "um yeah" && !l.read)) throw new Error("my filler should be saved as said, with no translation");
     await p.context().close();
   }
 

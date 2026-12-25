@@ -32,7 +32,11 @@ export const LAYOUT_GUARD = String.raw`(function () {
   var TOPS = { 956: 62, 932: 59, 926: 47, 896: 48, 874: 62, 852: 59, 844: 47, 812: 50 };
   var boot = Date.now(), goodAt = 0, sent = 0;
   // over: the guard's own margins are in use. bad: the way up it went wrong in ("" when all is well).
-  var over = false, bad = "", badAt = 0, told = false, tried = false, timer = 0, soonT = 0, last = null;
+  var over = false, bad = "", badAt = 0, told = false, timer = 0, soonT = 0, last = null;
+  // heals: times the web view was asked to work the margins out again in this spell (at most 4).
+  var heals = 0, healAt = 0;
+  // Started while the app was not on screen (an incoming call starts it that way).
+  var bg = document.visibilityState !== "visible";
 
   function secs(t) { return Math.round((Date.now() - t) / 1000); }
   /** The phone's four margins as the page is given them: top, right, bottom, left. */
@@ -99,6 +103,7 @@ export const LAYOUT_GUARD = String.raw`(function () {
       o.font = parseFloat(getComputedStyle(d).fontSize) || 0;
       o.fit = !!meta && /viewport-fit=cover/.test(meta.getAttribute("content") || "");
       o.hidden = document.visibilityState !== "visible";
+      o.bg = bg;
       // Which kind of screen (the first word of the address), never a call's code.
       o.at = ((location.pathname.split("/")[1] || "home").replace(/[^a-z]/gi, "") || "home").slice(0, 12);
       o.flags = flags();
@@ -113,7 +118,8 @@ export const LAYOUT_GUARD = String.raw`(function () {
    * setting had gone missing, it is put back for good.
    */
   function heal() {
-    tried = true;
+    heals++;
+    healAt = Date.now();
     try {
       var meta = document.querySelector('meta[name="viewport"]');
       if (!meta) return;
@@ -132,9 +138,10 @@ export const LAYOUT_GUARD = String.raw`(function () {
     if (!wrong(s, m, was)) {
       if (over) set(null);
       if (m[0] + m[1] + m[2] + m[3] > 0 && !keyboard()) keep(k, m);
-      // It had been wrong long enough to say so, or only the nudge put it right: say how it ended.
-      if (bad && (told || tried)) note({ k: k, env: m, ok: true, healed: tried && !told, after: secs(badAt) });
-      bad = ""; told = false; tried = false; clearTimeout(timer);
+      // It had been wrong long enough to ask again or to say so: say how it ended, and whether
+      // asking again is what put it right (it came right just after).
+      if (bad && (told || heals)) note({ k: k, env: m, ok: true, healed: !!healAt && Date.now() - healAt < 2500, heals: heals, after: secs(badAt) });
+      bad = ""; told = false; heals = 0; healAt = 0; clearTimeout(timer);
       goodAt = Date.now();
       return true;
     }
@@ -143,7 +150,7 @@ export const LAYOUT_GUARD = String.raw`(function () {
     set(use);
     last = { k: k, env: m, used: use, from: was ? "memory" : "table" };
     if (bad !== k) {
-      bad = k; badAt = Date.now(); told = false; tried = false;
+      bad = k; badAt = Date.now(); told = false; heals = 0; healAt = 0;
       clearTimeout(timer);
       // Not said at once: while a page loads or the phone turns, the values can be 0 for a moment.
       timer = setTimeout(function () { confirm(0); }, 600);
@@ -158,19 +165,28 @@ export const LAYOUT_GUARD = String.raw`(function () {
     note(last);
   }
   function soon() { clearTimeout(soonT); soonT = setTimeout(check, 60); }
+  /** Still wrong after it was reported: ask again when the app comes to the front, and now and then. */
+  function again() {
+    if (!bad || !told || heals >= 4) return;
+    heal();
+    setTimeout(check, 700);
+  }
 
   try {
     check();
     ["resize", "orientationchange", "pageshow", "focusout"].forEach(function (n) { window.addEventListener(n, soon); });
-    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") soon(); });
+    document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") { soon(); again(); } });
     document.addEventListener("DOMContentLoaded", soon);
     if (window.visualViewport) window.visualViewport.addEventListener("resize", soon);
-    setInterval(function () { if (document.visibilityState === "visible") check(); }, 3000);
+    setInterval(function () {
+      if (document.visibilityState !== "visible") return;
+      if (!check() && Date.now() - healAt > 30000) again();
+    }, 3000);
     // Once the first screen is up: anything else out of place.
     setTimeout(function () {
       var f = flags();
       if (f.length && !told) note({ k: keyOf(shape()), env: measure(), only: true });
     }, 4000);
-    window.__simpaticoLayout = { check: check, state: function () { return { over: over, bad: bad, told: told, last: last }; } };
+    window.__simpaticoLayout = { check: check, state: function () { return { over: over, bad: bad, told: told, heals: heals, last: last }; } };
   } catch (e) {}
 })();`;

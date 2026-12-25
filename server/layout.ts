@@ -38,6 +38,8 @@ export function cleanLayout(b: Record<string, unknown> | null, ua: string | unde
     font: num(b.font, 100),
     fit: yes(b.fit),
     hidden: yes(b.hidden),
+    bg: yes(b.bg),
+    heals: num(b.heals, 10),
     at: typeof b.at === "string" && /^[A-Za-z]{1,12}$/.test(b.at) ? b.at : undefined,
     flags: Array.isArray(b.flags) ? b.flags.filter((f): f is string => typeof f === "string" && FLAGS.has(f)) : undefined,
     device: device(ua),

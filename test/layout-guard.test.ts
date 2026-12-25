@@ -11,7 +11,7 @@ const SAFARI = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebK
 const IPAD = APP.replace("iPhone;", "iPad;");
 
 type Insets = [number, number, number, number];
-function page(o: { ua?: string; screen?: [number, number]; land?: boolean; env: Insets; store?: Record<string, string>; keyboard?: number }) {
+function page(o: { ua?: string; screen?: [number, number]; land?: boolean; env: Insets; store?: Record<string, string>; keyboard?: number; hidden?: boolean }) {
   const [sw, sh] = o.screen ?? [430, 932];
   const p = {
     env: o.env,
@@ -52,7 +52,7 @@ function page(o: { ua?: string; screen?: [number, number]; land?: boolean; env: 
         ? { paddingTop: `${p.env[0]}px`, paddingRight: `${p.env[1]}px`, paddingBottom: `${p.env[2]}px`, paddingLeft: `${p.env[3]}px` }
         : { fontSize: "17px" },
     document: {
-      visibilityState: "visible",
+      visibilityState: o.hidden ? "hidden" : "visible",
       documentElement: {
         scrollWidth: inner()[0],
         clientWidth: inner()[0],
@@ -79,7 +79,12 @@ function page(o: { ua?: string; screen?: [number, number]; land?: boolean; env: 
     }
     p.now = end;
   };
-  return Object.assign(p, { run });
+  /** The app comes to the front. */
+  const show = () => {
+    sandbox.document.visibilityState = "visible";
+    for (const f of p.listeners.visibilitychange ?? []) f();
+  };
+  return Object.assign(p, { run, show });
 }
 const KEY = "simpatico.safeArea";
 const px = (v: Insets) => ({ "--safe-t": `${v[0]}px`, "--safe-r": `${v[1]}px`, "--safe-b": `${v[2]}px`, "--safe-l": `${v[3]}px` });
@@ -117,13 +122,15 @@ const px = (v: Insets) => ({ "--safe-t": `${v[0]}px`, "--safe-r": `${v[1]}px`, "
   p.run(60_000);
   assert.equal(p.notes.length, 1, "and not again while it stays wrong");
   assert.deepEqual(p.vars, px([59, 0, 34, 0]));
+  assert.equal(p.metaWrites.length, 4, "the web view is asked again now and then (twice so far)");
+  assert.equal(p.meta, "width=device-width, initial-scale=1, viewport-fit=cover");
   // The phone's values come back: the guard's own are taken away, and the server hears how it ended.
   p.env = [59, 0, 34, 0];
   p.run(3000);
   assert.deepEqual(p.vars, {});
   assert.equal(p.notes.length, 2);
   const end = (p.notes as Record<string, unknown>[])[1];
-  assert.deepEqual([end.ok, end.healed], [true, false]);
+  assert.deepEqual([end.ok, end.healed, end.heals], [true, false, 2]);
   console.log("✓ margins reported as zero mid-call: put right within three seconds, reported once, released when the phone's return");
 }
 
@@ -138,6 +145,32 @@ const px = (v: Insets) => ({ "--safe-t": `${v[0]}px`, "--safe-r": `${v[1]}px`, "
   assert.equal(p.notes.length, 1);
   assert.deepEqual([p.notes[0].ok, p.notes[0].healed], [true, true], "the server learns that asking again was enough");
   console.log("✓ wrong from the start: right before the first paint; when asking again is enough, that is what is reported");
+}
+
+// ---------------------------------------------------------------- started in the background by an incoming call
+{
+  const p = page({ env: [0, 0, 0, 0], hidden: true });
+  assert.deepEqual(p.vars, px([59, 0, 34, 0]), "right before it is ever seen");
+  p.run(5000);
+  assert.equal(p.notes.length, 1);
+  assert.deepEqual([p.notes[0].bg, p.notes[0].hidden, p.notes[0].healed], [true, true, false], "the server learns it started off screen");
+  const asked = p.metaWrites.length;
+  // The call is answered: the app comes to the front, and the web view is asked again there and then.
+  p.show();
+  assert.equal(p.metaWrites.length, asked + 1);
+  p.run(200);
+  p.env = [59, 0, 34, 0];
+  p.run(600);
+  assert.deepEqual(p.vars, {}, "the phone's own margins from here on");
+  const end = (p.notes as Record<string, unknown>[])[1];
+  assert.deepEqual([end.ok, end.healed, end.heals], [true, true, 2]);
+  // Never more than four askings in one spell, however long it lasts.
+  const q = page({ env: [0, 0, 0, 0] });
+  q.run(600_000);
+  assert.equal(q.metaWrites.length, 8, "asked four times (each a setting taken away and put back), then left");
+  assert.equal(q.notes.length, 1);
+  assert.deepEqual(q.vars, px([59, 0, 34, 0]), "and the guard's margins stay in place throughout");
+  console.log("✓ started off screen by an incoming call: right before it is seen, asked again when it comes to the front");
 }
 
 // ---------------------------------------------------------------- a moment of zero while loading or turning
@@ -195,10 +228,10 @@ console.log("✓ every iPhone without a home button, upright and on its side, Di
 // ---------------------------------------------------------------- what the server keeps
 {
   const rec = cleanLayout(
-    { k: "430x932P", env: [0, 0, 0, 0], used: [59, 0, 34, 0], from: "memory", healed: false, boot: 1210, good: 3, inner: [430, 932], vv: [430, 932, 1, 0], dpr: 3, font: 17, fit: true, hidden: false, at: "r", flags: ["wide", "nonsense"], extra: "anything else" },
+    { k: "430x932P", env: [0, 0, 0, 0], used: [59, 0, 34, 0], from: "memory", healed: false, boot: 1210, good: 3, inner: [430, 932], vv: [430, 932, 1, 0], dpr: 3, font: 17, fit: true, hidden: false, bg: true, heals: 1, at: "r", flags: ["wide", "nonsense"], extra: "anything else" },
     APP,
   )!;
-  assert.deepEqual(rec, { screen: "430x932P", env: [0, 0, 0, 0], used: [59, 0, 34, 0], from: "memory", healed: false, boot: 1210, good: 3, inner: [430, 932], vv: [430, 932, 1, 0], dpr: 3, font: 17, fit: true, hidden: false, at: "r", flags: ["wide"], device: "iOS other (Simpatico app)", os: "18_6" });
+  assert.deepEqual(rec, { screen: "430x932P", env: [0, 0, 0, 0], used: [59, 0, 34, 0], from: "memory", healed: false, boot: 1210, good: 3, inner: [430, 932], vv: [430, 932, 1, 0], dpr: 3, font: 17, fit: true, hidden: false, bg: true, heals: 1, at: "r", flags: ["wide"], device: "iOS other (Simpatico app)", os: "18_6" });
   assert.equal(cleanLayout({ k: "hello there", env: [0, 0, 0, 0] }, APP), null);
   assert.equal(cleanLayout({ k: "430x932P", env: ["a word", 0, 0, 0] }, APP), null);
   assert.equal(cleanLayout({ k: "430x932P", env: [0, 0, 0, 0], at: "/r/abc123xyz", from: "a sentence someone said" }, APP)!.at, undefined);

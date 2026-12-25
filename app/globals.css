@@ -14,8 +14,13 @@
   /* Red buttons with white words on them (End, Clear): dark enough for those words (4.8:1). */
   --danger-fill: #d92d2f;
   --radius: 16px;
+  /* The room the phone's status bar, home bar and (on its side) camera take up. Every screen
+     takes these four, never the phone's values directly: when the phone reports them wrongly,
+     the iPhone app's layout guard sets them itself (lib/layoutGuard.ts). */
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
   --cap-size: clamp(24px, 3.6vw, 38px);
   /* Space under the captions: high enough to read without looking at the very bottom edge. */
   --cap-bottom: 56px;
@@ -413,7 +418,7 @@ p { margin: 0; line-height: 1.5; }
 .sheet-mid { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* The messages leave the tile the whole band it rests in: they scroll beside it, never under it. */
 .sheet-mid > .sheet-body { margin-top: var(--pip-top, 0px); margin-bottom: var(--pip-bottom, 0px); }
-.chat-pip-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; padding: 8px max(10px, env(safe-area-inset-right, 0px)) 8px max(10px, env(safe-area-inset-left, 0px)); }
+.chat-pip-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; padding: 8px max(10px, var(--safe-r)) 8px max(10px, var(--safe-l)); }
 .chat-pip {
   --pip-h: clamp(84px, 27vmin, 132px);
   position: absolute; display: flex; gap: 3px; padding: 3px; border-radius: 16px; pointer-events: auto;
@@ -1190,7 +1195,7 @@ p { margin: 0; line-height: 1.5; }
 }
 /* In person, back in the app: carrying on (setup screen), reconnecting, and the Continue button. */
 .ip-continue { margin-bottom: 6px; }
-.ip-reconnecting { position: absolute; z-index: 15; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 12px); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(17, 20, 25, 0.9); border: 1px solid var(--line); color: var(--text); font-size: 0.85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
+.ip-reconnecting { position: absolute; z-index: 15; left: 50%; bottom: calc(var(--safe-b) + 12px); transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: rgba(17, 20, 25, 0.9); border: 1px solid var(--line); color: var(--text); font-size: 0.85rem; font-weight: 600; pointer-events: none; white-space: nowrap; }
 .ip-stuck { position: absolute; inset: 0; z-index: 19; display: grid; place-items: center; padding: 20px; background: rgba(11, 13, 16, 0.7); }
 .ip-stuck-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; padding: 20px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); text-align: center; }
 .ip-stuck-card p { margin: 0; font-weight: 600; }
@@ -1224,7 +1229,7 @@ p { margin: 0; line-height: 1.5; }
 .talk-item[data-full] .talk-del-in { transform: translateX(calc(var(--pull, 0px) + var(--reveal, 5.5rem))); }
 [dir="rtl"] .talk-item[data-full] .talk-del-in { transform: translateX(calc(var(--pull, 0px) - var(--reveal, 5.5rem))); }
 /* "Conversation deleted · Undo": a few seconds, just above the bar at the bottom (clear of its raised Call button). */
-.undo-bar { position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(118px + var(--safe-b)); display: flex; justify-content: center; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); pointer-events: none; }
+.undo-bar { position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(118px + var(--safe-b)); display: flex; justify-content: center; padding: 0 max(16px, var(--safe-r)) 0 max(16px, var(--safe-l)); pointer-events: none; }
 .undo-bar-in { pointer-events: auto; max-width: 100%; min-height: 52px; display: flex; align-items: center; gap: 0.25rem; padding-block: 4px; padding-inline: 1rem 4px; border-radius: 16px; background: #272c36; border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); color: var(--text); font-size: 0.95rem; font-weight: 600; line-height: 1.3; animation: rise 0.2s ease; }
 .undo-bar-in span { min-width: 0; overflow-wrap: anywhere; }
 .undo-bar-in button { flex: none; min-width: 44px; min-height: 44px; padding: 0 0.9rem; border: 0; border-radius: 12px; background: none; color: #9dbaff; font: inherit; font-weight: 800; cursor: pointer; }
@@ -1253,7 +1258,7 @@ p { margin: 0; line-height: 1.5; }
 /* A saved conversation, opened: over the whole screen. Who and when at the top, the words in the
    middle (the only part that scrolls), one row of actions fixed at the bottom. */
 .talk-sheet { position: fixed; inset: 0; z-index: 60; background: rgb(11, 13, 16); display: flex; justify-content: center; animation: rise 0.22s ease; }
-.talk-sheet-in { width: 100%; max-width: 760px; min-height: 0; display: flex; flex-direction: column; padding-top: var(--safe-t); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.talk-sheet-in { width: 100%; max-width: 760px; min-height: 0; display: flex; flex-direction: column; padding-top: var(--safe-t); padding-left: var(--safe-l); padding-right: var(--safe-r); }
 .talk-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .talk-id { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
 .talk-id h2 { margin: 0; font-size: 1.15rem; line-height: 1.25; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1321,7 +1326,7 @@ p { margin: 0; line-height: 1.5; }
    the right way up): two upright columns, their language on the left and mine on the right (Flip
    swaps them), Flip / Aa / End in a thin bar along the top. Exactly while the screen is sideways
    (see useSideBySide). */
-.ip-live.side { --sl: env(safe-area-inset-left, 0px); --sr: env(safe-area-inset-right, 0px); --st: var(--safe-t); --sb: var(--safe-b);
+.ip-live.side { --sl: var(--safe-l); --sr: var(--safe-r); --st: var(--safe-t); --sb: var(--safe-b);
   --ip-bar: calc(var(--st) + 48px); display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: var(--ip-bar) minmax(0, 1fr); }
 .ip-live.side.flipped { transform: none; }
 .ip-live.side .ip-mid { grid-column: 1 / -1; grid-row: 1; padding: var(--st) calc(var(--sr) + 16px) 0 calc(var(--sl) + 16px); flex-wrap: nowrap; gap: 10px; border-block: 0; border-bottom: 1px solid var(--line); }
@@ -1473,7 +1478,7 @@ html:not([data-splash]) .splash-slogan[data-l="en"] { display: block; }
   --me-pad: clamp(12px, 4.1vw, 18px);
   --me-gap: clamp(8px, 3.1vw, 14px);
   gap: 0; font-size: var(--me-fs); overflow-x: clip;
-  padding: calc(8px + var(--safe-t)) max(var(--me-pad), env(safe-area-inset-right, 0px)) 0 max(var(--me-pad), env(safe-area-inset-left, 0px));
+  padding: calc(8px + var(--safe-t)) max(var(--me-pad), var(--safe-r)) 0 max(var(--me-pad), var(--safe-l));
 }
 @media (max-height: 700px) { .me-tab { --me-row: clamp(44px, 12.3vw, 46px); --me-gap: clamp(8px, 2.7vw, 10px); } }
 .me-top, .me-page, .me-page-body { display: flex; flex-direction: column; gap: var(--me-gap); }
@@ -1737,7 +1742,7 @@ button, input, select, textarea { font-family: inherit; }
    side. The top (title, the three actions) and the side (the folded extras) are stacked
    upright and sit next to each other on a sideways phone. Only an opened extra scrolls, inside
    itself; the page never does. */
-.end-screen { height: 100dvh; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: calc(var(--safe-t) + 12px) calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--safe-b) + 12px) calc(env(safe-area-inset-left, 0px) + 16px); }
+.end-screen { height: 100dvh; min-height: 0; overflow: hidden; display: flex; justify-content: center; padding: calc(var(--safe-t) + 12px) calc(var(--safe-r) + 16px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 16px); }
 .end-screen .end-card { height: 100%; max-width: 440px; gap: 10px; justify-content: center; text-align: start; align-items: stretch; }
 .end-main, .end-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
 .end-main { flex: none; }
@@ -1789,7 +1794,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 
 /* Someone is calling while the app is open: their name over the whole screen, like a phone call. */
-.incoming { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 12vh) 24px calc(env(safe-area-inset-bottom) + 6vh); background: radial-gradient(120% 80% at 50% 0%, #1b2a3a 0%, #0b0d10 70%); color: #fff; animation: fade 0.2s ease; }
+.incoming { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--safe-t) + 12vh) 24px calc(var(--safe-b) + 6vh); background: radial-gradient(120% 80% at 50% 0%, #1b2a3a 0%, #0b0d10 70%); color: #fff; animation: fade 0.2s ease; }
 .incoming-who { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; min-width: 0; max-width: 100%; }
 .incoming-who h2 { margin: 10px 0 0; font-size: clamp(1.7rem, 7.5vw, 2.4rem); font-weight: 800; overflow-wrap: anywhere; }
 .incoming-who p { margin: 0; color: rgba(255, 255, 255, 0.72); font-size: 1.05rem; }
@@ -1806,7 +1811,7 @@ button, input, select, textarea { font-family: inherit; }
 .incoming-btn:active .incoming-ico { transform: scale(0.94); }
 .incoming-btn:focus-visible .incoming-ico, .incoming-soon:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 @media (orientation: landscape) and (max-height: 520px) {
-  .incoming { flex-direction: row; padding: 16px calc(env(safe-area-inset-right) + 6vw) 16px calc(env(safe-area-inset-left) + 6vw); gap: 6vw; }
+  .incoming { flex-direction: row; padding: 16px calc(var(--safe-r) + 6vw) 16px calc(var(--safe-l) + 6vw); gap: 6vw; }
   .incoming-who { flex: 1; }
   .avatar.incoming-av { width: min(30vh, 110px); height: min(30vh, 110px); }
   .incoming-actions { flex: 1; gap: 5vh; }
@@ -1954,7 +1959,7 @@ button, input, select, textarea { font-family: inherit; }
   .join {
     max-width: 920px; height: 100dvh; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head panel" "preview panel"; column-gap: 24px; row-gap: 10px;
-    padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+    padding-inline: max(16px, var(--safe-l)) max(16px, var(--safe-r));
   }
   .join-head { grid-area: head; }
   .join .preview { grid-area: preview; height: 100%; max-height: none; min-height: 0; aspect-ratio: auto; align-self: stretch; }
@@ -2006,7 +2011,7 @@ button, input, select, textarea { font-family: inherit; }
 @media (orientation: landscape) and (max-height: 500px) {
   .ip-setup {
     max-width: 920px; height: 100dvh; display: flex; flex-flow: column wrap; justify-content: center; align-content: center; gap: 8px 24px;
-    padding: calc(var(--safe-t) + 12px) max(20px, env(safe-area-inset-right, 0px)) calc(var(--safe-b) + 12px) max(20px, env(safe-area-inset-left, 0px));
+    padding: calc(var(--safe-t) + 12px) max(20px, var(--safe-r)) calc(var(--safe-b) + 12px) max(20px, var(--safe-l));
   }
   .ip-setup > * { order: 1; width: calc(44% - 12px); min-width: 0; }
   .ip-setup::after { content: ""; order: 2; flex-basis: 100%; width: 0; }
@@ -2040,7 +2045,7 @@ button, input, select, textarea { font-family: inherit; }
 @media (orientation: landscape) and (max-height: 500px) {
   .link-sheet {
     max-width: 680px; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-auto-rows: auto; align-content: center; align-items: center;
-    column-gap: 24px; row-gap: 8px; padding: 16px max(24px, env(safe-area-inset-right, 0px)) calc(16px + var(--safe-b)) max(24px, env(safe-area-inset-left, 0px));
+    column-gap: 24px; row-gap: 8px; padding: 16px max(24px, var(--safe-r)) calc(16px + var(--safe-b)) max(24px, var(--safe-l));
   }
   .link-sheet .bsheet-handle { display: none; }
   .link-sheet > * { grid-column: 2; }
@@ -2057,7 +2062,7 @@ button, input, select, textarea { font-family: inherit; }
 @media (orientation: landscape) and (max-height: 500px) {
   .bsheet.caps-sheet {
     max-width: 760px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-content: start; gap: 6px 24px;
-    padding: 12px max(20px, env(safe-area-inset-right, 0px)) calc(14px + var(--safe-b)) max(20px, env(safe-area-inset-left, 0px));
+    padding: 12px max(20px, var(--safe-r)) calc(14px + var(--safe-b)) max(20px, var(--safe-l));
   }
   .caps-sheet > .bsheet-handle { display: none; }
   .caps-sheet > h2 { grid-column: 1 / -1; justify-self: center; margin: 0; line-height: 44px; }
@@ -2201,7 +2206,7 @@ button, input, select, textarea { font-family: inherit; }
   .join .gender-why { display: none; }
 }
 @media (orientation: landscape) and (max-height: 340px) {
-  .join { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); column-gap: 16px; padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px)); }
+  .join { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr); column-gap: 16px; padding-inline: max(12px, var(--safe-l)) max(12px, var(--safe-r)); }
   .join .join-panel { gap: 8px; }
   .join .langline { margin-bottom: 4px; }
   .join .media-check { left: 6px; right: 6px; gap: 4px; }
@@ -2345,7 +2350,7 @@ button, input, select, textarea { font-family: inherit; }
   .call .own-words.reading .own-box { max-height: calc(0.95rem * 1.35 * 2.2); }
   .self { width: calc(34vh * 0.75); --self-top: calc(max(var(--safe-t), 8px) + 84px); }
   .self.big { width: calc(60vh * 0.75); }
-  .call .top-stack { left: max(8px, env(safe-area-inset-left, 0px)); right: max(8px, env(safe-area-inset-right, 0px)); }
+  .call .top-stack { left: max(8px, var(--safe-l)); right: max(8px, var(--safe-r)); }
   .call .own-words { max-width: 60%; }
   .call.group .people { justify-content: flex-start; }
   /* Waiting: the card under the buttons, clear of your picture in the corner. */
@@ -2381,7 +2386,7 @@ button, input, select, textarea { font-family: inherit; }
   .home2, .home2.with-tabs {
     max-width: 760px; overflow: visible; gap: 20px;
     padding-top: calc(20px + var(--safe-t));
-    padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px));
+    padding-inline: max(28px, var(--safe-l)) max(28px, var(--safe-r));
   }
   .home2.has-recent, .home2:not(.has-recent), .home2.has-waiting { gap: 20px; }
   .home2::before { position: fixed; inset: -18vh -10vw auto; height: 75vh; }
@@ -2419,14 +2424,14 @@ button, input, select, textarea { font-family: inherit; }
   .recent-list .rp-dot { width: 14px; height: 14px; }
 
   /* Contacts: the same cards, a wider page. */
-  .contacts { max-width: 820px; gap: 18px; padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px)); }
+  .contacts { max-width: 820px; gap: 18px; padding-inline: max(28px, var(--safe-l)) max(28px, var(--safe-r)); }
   .contacts .profile-head { min-height: 52px; }
   .contacts .profile-head h1 { font-size: 1.35rem; }
   .contacts-search { min-height: 48px; font-size: 1rem; }
 
   /* Me: a wider column, rows a finger and a half tall. */
   .profile.me-tab { max-width: 680px; --me-row: 58px; --me-fs: 17px; --me-fs-s: 14.5px; --me-fs-xs: 12.5px; --me-gap: 16px;
-    padding-top: calc(16px + var(--safe-t)); padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px)); }
+    padding-top: calc(16px + var(--safe-t)); padding-inline: max(28px, var(--safe-l)) max(28px, var(--safe-r)); }
   .me-tab .profile-head h1, .me-bar h1 { font-size: 24px; }
   .me-row { gap: 14px; padding-inline: 16px; }
   .me-row + .me-row::before { inset-inline-start: 60px; }
@@ -2445,7 +2450,7 @@ button, input, select, textarea { font-family: inherit; }
   .join .btn.big { min-height: 60px; font-size: 1.15rem; }
 
   /* In person, before starting: a centred column, a little bigger. */
-  .ip-setup { max-width: 640px; min-height: 100dvh; justify-content: center; gap: 16px; padding-inline: max(28px, env(safe-area-inset-left, 0px)) max(28px, env(safe-area-inset-right, 0px)); }
+  .ip-setup { max-width: 640px; min-height: 100dvh; justify-content: center; gap: 16px; padding-inline: max(28px, var(--safe-l)) max(28px, var(--safe-r)); }
   .ip-setup h1 { font-size: 2rem; }
   .ip-choice { padding: 16px 18px; }
   /* In person, talking: more room between the words and the screen's edges. */
@@ -2468,7 +2473,7 @@ button, input, select, textarea { font-family: inherit; }
   /* Side by side with the pills (760 wide and up): the five buttons always on one row. */
   .topbar > .controls { flex: none; }
   .topbar > .pills { min-width: 0; }
-  .top-stack { left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
+  .top-stack { left: max(16px, var(--safe-l)); right: max(16px, var(--safe-r)); }
   .call-status { gap: 18px; }
   .call-status h2 { font-size: 1.35rem; }
   .call-status .share { max-width: 480px; padding: 20px; gap: 14px; }
@@ -2594,8 +2599,8 @@ button, input, select, textarea { font-family: inherit; }
 .qr-scan { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; align-items: center; justify-content: center; }
 .qr-scan-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .qr-scan-frame { position: relative; width: min(68vw, 68vh, 320px); aspect-ratio: 1; border-radius: 24px; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.5); border: 3px solid rgba(255, 255, 255, 0.9); }
-.qr-scan-close { position: absolute; top: calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 14px); right: calc(env(safe-area-inset-right, 0px) + 14px); z-index: 2; font-size: 1.6rem; }
-.qr-scan-hint { position: absolute; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 40px); margin: 0 auto; max-width: 420px; z-index: 2; text-align: center; font-weight: 600; padding: 10px 14px; border-radius: 14px; background: rgba(0, 0, 0, 0.6); color: #fff; }
+.qr-scan-close { position: absolute; top: calc(var(--safe-t) + 14px); right: calc(var(--safe-r) + 14px); z-index: 2; font-size: 1.6rem; }
+.qr-scan-hint { position: absolute; left: 16px; right: 16px; bottom: calc(var(--safe-b) + 40px); margin: 0 auto; max-width: 420px; z-index: 2; text-align: center; font-weight: 600; padding: 10px 14px; border-radius: 14px; background: rgba(0, 0, 0, 0.6); color: #fff; }
 .qr-scan-hint.warn { color: #ffd479; }
 
 /* "I'm in the same room" on: a green pill at the top, and More in green (it lives there). */
@@ -2645,7 +2650,7 @@ button, input, select, textarea { font-family: inherit; }
 .calling-btn:focus-visible .calling-ico { outline: 3px solid #fff; outline-offset: 3px; }
 .calling.prep .calling-who { margin-top: 0; }
 @media (orientation: landscape) and (max-height: 500px) {
-  .calling { flex-direction: row; padding: 16px calc(env(safe-area-inset-right) + 6vw) 16px calc(env(safe-area-inset-left) + 6vw); }
+  .calling { flex-direction: row; padding: 16px calc(var(--safe-r) + 6vw) 16px calc(var(--safe-l) + 6vw); }
   .calling-who { flex: 1; }
   .avatar.calling-av { width: min(30vh, 110px); height: min(30vh, 110px); }
   .calling-actions { flex: 1; gap: 3vh; }
@@ -2759,7 +2764,7 @@ button, input, select, textarea { font-family: inherit; }
 .card-tabs button.on { background: var(--text); color: #0b0d10; }
 .card-tabs button svg { width: 18px; height: 18px; }
 .bsheet .card-tabs { margin: 2px 0 4px; }
-.qr-scan-top { position: absolute; z-index: 2; left: 0; right: 0; top: calc(var(--safe-t, env(safe-area-inset-top, 0px)) + 14px); display: flex; justify-content: center; padding: 0 70px; pointer-events: none; }
+.qr-scan-top { position: absolute; z-index: 2; left: 0; right: 0; top: calc(var(--safe-t) + 14px); display: flex; justify-content: center; padding: 0 70px; pointer-events: none; }
 .qr-scan-top .card-tabs { pointer-events: auto; background: rgba(0, 0, 0, 0.55); border-color: rgba(255, 255, 255, 0.2); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
 .qr-scan-hint p { margin: 0; }
 .qr-scan-hint.no-cam { top: 50%; bottom: auto; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px; }

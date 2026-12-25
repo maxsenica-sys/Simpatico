@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { BRAND } from "@/shared/brand";
 import "./globals.css";
 import { TapFeel } from "@/components/TapFeel";
+import { LAYOUT_GUARD } from "@/lib/layoutGuard";
 import { SITE_URL } from "@/shared/site";
 
 const DESCRIPTION = `${BRAND.tagline} Live translated captions on video calls. No app, no account.`;
@@ -57,6 +58,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <link key={w} rel="preload" href={`/fonts/nunito-latin-${w}-normal.woff2`} as="font" type="font/woff2" crossOrigin="anonymous" />
         ))}
         <script dangerouslySetInnerHTML={{ __html: TEXT_SIZE }} />
+        {/* The iPhone app checks its own layout before anything is drawn, and keeps checking (lib/layoutGuard.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: LAYOUT_GUARD }} />
       </head>
       <body>
         <TapFeel />

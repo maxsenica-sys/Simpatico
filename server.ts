@@ -8,6 +8,7 @@ import { sanitizeLang } from "./shared/lang";
 import type { ClientMsg } from "./shared/protocol";
 import { clientError, dashboard, feedback, source } from "./server/admin";
 import { appUpdateRoute, crashRoute } from "./server/crash";
+import { layoutRoute } from "./server/layout";
 import { getIceServers } from "./server/ice";
 import { startPhrasebookSchedule } from "./server/phrasebook";
 import { blockRoute, isBlocked, reportRoute } from "./server/blocks";
@@ -103,6 +104,7 @@ const server = createServer((req, res) => {
   }
   if (path === "/api/feedback" && req.method === "POST") return void feedback(req, res);
   if (path === "/api/client-error" && req.method === "POST") return void clientError(req, res);
+  if (path === "/api/client-layout" && req.method === "POST") return void layoutRoute(req, res);
   if (path === "/api/diag/crash" && req.method === "POST") return void crashRoute(req, res);
   if (path === "/api/source" && req.method === "POST") return void source(req, res);
   if (path === "/admin" && req.method === "GET") return dashboard(typeof url.query.token === "string" ? url.query.token : undefined, res);

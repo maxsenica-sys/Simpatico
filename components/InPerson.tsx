@@ -952,10 +952,11 @@ function turnedStyle(turn: 0 | 90 | 270, side: boolean, vp: { w: number; h: numb
   const box = { position: "fixed", inset: "auto", top: "0", left: "0", width: `${vp.h}px`, height: `${vp.w}px`, transformOrigin: "0 0" };
   const transform = turn === 90 ? `translateX(${vp.w}px) rotate(90deg)` : `translateY(${vp.h}px) rotate(-90deg)`;
   // The screen's edges that end up at each side of the turned layout, for the notch and home bar.
-  const T = "env(safe-area-inset-top, 0px)";
-  const B = "env(safe-area-inset-bottom, 0px)";
-  const L = "env(safe-area-inset-left, 0px)";
-  const R = "env(safe-area-inset-right, 0px)";
+  // The phone's margins as the page has them (app/globals.css; the layout guard can correct them).
+  const T = "var(--safe-t)";
+  const B = "var(--safe-b)";
+  const L = "var(--safe-l)";
+  const R = "var(--safe-r)";
   const insets: Record<string, string> = side
     ? turn === 90
       ? { "--sl": T, "--sr": B, "--st": "0px", "--sb": "0px" }

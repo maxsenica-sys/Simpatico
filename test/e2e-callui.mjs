@@ -131,11 +131,12 @@ try {
     // A line cut by the top edge is hidden (whole lines only): the words start below it.
     const cut = parseFloat(/inset\((\d+)px/.exec(scEl.style.clipPath)?.[1] ?? "0");
     const first = Math.max(sc.top + cut, Math.min(...[...f.querySelectorAll(".cap-box-scroll .cap")].map((c) => c.getBoundingClientRect()).filter((r) => r.bottom > sc.top + cut + 1).map((r) => r.top)));
-    return { bg: bg.backgroundColor, top: f.getBoundingClientRect().top + parseFloat(bg.top), first, perLine: caps.filter((c) => c !== "rgba(0, 0, 0, 0)").length };
+    const dbg = { cls: f.className, clip: scEl.style.clipPath, sc: [Math.round(sc.top), Math.round(sc.bottom)], scroll: [scEl.scrollTop, scEl.scrollHeight, scEl.clientHeight], caps: [...f.querySelectorAll(".cap")].map((c) => [c.className, c.parentElement.className, Math.round(c.getBoundingClientRect().top), Math.round(c.getBoundingClientRect().bottom), c.textContent.length]), kids: [...f.children].map((c) => c.className + ":" + Math.round(c.getBoundingClientRect().top) + "-" + Math.round(c.getBoundingClientRect().bottom)) };
+    return { dbg, bg: bg.backgroundColor, top: f.getBoundingClientRect().top + parseFloat(bg.top), first, perLine: caps.filter((c) => c !== "rgba(0, 0, 0, 0)").length };
   });
   if (frame.perLine) fail("no background strip behind each line, one block behind them all");
   if (frame.bg === "rgba(0, 0, 0, 0)") fail("the background should be on while there are words");
-  if (frame.top > frame.first + 1 || frame.top < frame.first - 12) fail(`the background should start at the first words shown (${Math.round(frame.top)}, words at ${Math.round(frame.first)})`);
+  if (frame.top > frame.first + 1 || frame.top < frame.first - 12) fail(`the background should start at the first words shown (${Math.round(frame.top)}, words at ${Math.round(frame.first)}) DBG ${JSON.stringify(frame.dbg)}`);
   await ayse.screenshot({ path: OUT + "tr-captions-xl-box.png" });
   for (const [w, h, name] of [[844, 390, "landscape"], [320, 568, "320"]]) {
     await ayse.setViewportSize({ width: w, height: h });
@@ -198,8 +199,10 @@ try {
   await max.locator(".talk-bubble").first().waitFor({ timeout: 15000 });
   const notRight = max.getByRole("button", { name: "Not right?" }).first();
   await notRight.waitFor({ timeout: 20000 });
-  await notRight.scrollIntoViewIfNeeded();
+  // Measured in the middle of the list, in the same breath as it is brought there: at the list's
+  // very edge the room around a button is cut off by the list itself, and the chat moves as words arrive.
   const nb = await notRight.evaluate((el) => {
+    el.scrollIntoView({ block: "center" });
     const r = el.getBoundingClientRect();
     const at = [[r.left - 6, r.top + r.height / 2], [r.right + 6, r.top + r.height / 2], [r.left + r.width / 2, r.top - 6], [r.left + r.width / 2, r.bottom + 6]].map(([x, y]) => document.elementFromPoint(x, y));
     return { ok: at.every((e) => e?.closest(".line-more") === el), w: r.width, at: at.map((e) => e?.className) };

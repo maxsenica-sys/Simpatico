@@ -41,7 +41,8 @@ function App() {
       {location.search.includes("paced") ? (
         <Captions captions={captions} names={names} lang="en" speaking={captions.some((c) => c.doneAt === null)} />
       ) : (
-        <CaptionBox captions={captions} names={names} lang="en" speaking={captions.some((c) => c.doneAt === null)} />
+        // ?whole: whole lines only, as the call's own box is (components/CallScreen.tsx).
+        <CaptionBox captions={captions} names={names} lang="en" speaking={captions.some((c) => c.doneAt === null)} whole={location.search.includes("whole")} />
       )}
     </div>
   );

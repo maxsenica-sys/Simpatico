@@ -533,12 +533,42 @@ const checks = {
     if (!(await page.evaluate(() => (document.querySelector(".cap-track")?.textContent ?? "").includes("ZEBRA")))) bad.push("a line above the window stopped getting its words while its speaker was still talking");
     return bad;
   },
+  // The dark background (More, Captions) covers the words and nothing above them. At the start of
+  // a sentence only the strip of words still being spoken has any, and it shows its last two lines:
+  // a third line of them, out of sight above the strip, used to pull the background up over nothing.
+  async "background-starts-at-the-words"(page, push) {
+    const bad = [];
+    await page.evaluate(() => {
+      window.setNames(null);
+      document.querySelector(".call").classList.add("cap-box");
+    });
+    const where = () =>
+      page.evaluate(() => {
+        const f = document.querySelector(".cap-frame");
+        const strip = f?.querySelector(".cap-preview");
+        const p = strip?.querySelector("p");
+        if (!f || !strip || !p) return null;
+        const bg = getComputedStyle(f, "::before");
+        return { bg: Math.round(f.getBoundingClientRect().top + parseFloat(bg.top)), strip: Math.round(strip.getBoundingClientRect().top), words: Math.round(p.getBoundingClientRect().top), on: bg.backgroundColor !== "rgba(0, 0, 0, 0)" };
+      });
+    for (const [label, n] of [["one line being spoken", 5], ["more than two lines being spoken", 40]]) {
+      await push({ from: "a", id: "a-1~s", stage: "steady", text: "", tail: LONG.split(" ").slice(0, n).join(" ") + (n > 20 ? " " + LONG : "") });
+      const w = await page.waitForFunction(() => document.querySelector(".cap-frame.has-words .cap-preview p"), null, { timeout: 5000 }).then(where, () => null);
+      await sleep(2500);
+      const at = (await where()) ?? w;
+      if (!at) { bad.push(`${label}: (could not set up: no words in the strip)`); continue; }
+      const first = Math.max(at.strip, at.words);
+      if (!at.on) bad.push(`${label}: the background is not on`);
+      if (at.bg > first + 1 || at.bg < first - 12) bad.push(`${label}: the background starts at ${at.bg}, the first words shown at ${first}`);
+    }
+    return bad;
+  },
 };
 for (const [name, run] of Object.entries(checks)) {
   if (only && only !== name) continue;
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
   page.on("pageerror", (e) => console.log("  page error:", e.message));
-  await page.goto(`file://${root}test/out/captionbox.html${name.startsWith("paced") ? "?paced" : ""}`);
+  await page.goto(`file://${root}test/out/captionbox.html${name.startsWith("paced") ? "?paced" : name.startsWith("background") ? "?whole" : ""}`);
   await page.waitForFunction(() => typeof window.push === "function" && typeof window.setNames === "function" && typeof window.drop === "function");
   const bad = await run(page, (m) => page.evaluate((x) => window.push(x), m));
   total += bad.length;

@@ -607,8 +607,11 @@ export function snapLines(el: HTMLElement) {
   if (el.style.clipPath !== clip) el.style.clipPath = clip;
   const frame = el.parentElement;
   // Nothing settled in the box yet: the words still being spoken (the strip under it) are the first.
+  // (That strip shows the last two lines of them: a longer paragraph reaches up past the strip's
+  // top edge, out of sight, and what is out of sight is not where the words start.)
   const pv = first >= height ? frame?.querySelector<HTMLElement>(".cap-preview p") : null;
-  const at = `${Math.round(pv && frame ? pv.getBoundingClientRect().top - frame.getBoundingClientRect().top : el.offsetTop + Math.max(first, cutTop))}px`;
+  const pvTop = pv && frame ? Math.max(pv.getBoundingClientRect().top, (pv.parentElement ?? pv).getBoundingClientRect().top) - frame.getBoundingClientRect().top : 0;
+  const at = `${Math.round(pv && frame ? pvTop : el.offsetTop + Math.max(first, cutTop))}px`;
   if (frame && frame.style.getPropertyValue("--words-top") !== at) frame.style.setProperty("--words-top", at);
 }
 

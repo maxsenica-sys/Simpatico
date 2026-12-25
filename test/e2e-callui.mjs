@@ -130,7 +130,11 @@ try {
     const sc = scEl.getBoundingClientRect();
     // A line cut by the top edge is hidden (whole lines only): the words start below it.
     const cut = parseFloat(/inset\((\d+)px/.exec(scEl.style.clipPath)?.[1] ?? "0");
-    const first = Math.max(sc.top + cut, Math.min(...[...f.querySelectorAll(".cap-box-scroll .cap")].map((c) => c.getBoundingClientRect()).filter((r) => r.bottom > sc.top + cut + 1).map((r) => r.top)));
+    const lines = [...f.querySelectorAll(".cap-box-scroll .cap")].map((c) => c.getBoundingClientRect()).filter((r) => r.bottom > sc.top + cut + 1).map((r) => r.top);
+    // Nothing settled yet: the first words are those still being spoken, in the strip under the box.
+    const strip = f.querySelector(".cap-preview");
+    const spoken = strip?.querySelector("p");
+    const first = lines.length ? Math.max(sc.top + cut, Math.min(...lines)) : spoken ? Math.max(strip.getBoundingClientRect().top, spoken.getBoundingClientRect().top) : Infinity;
     const dbg = { cls: f.className, clip: scEl.style.clipPath, sc: [Math.round(sc.top), Math.round(sc.bottom)], scroll: [scEl.scrollTop, scEl.scrollHeight, scEl.clientHeight], caps: [...f.querySelectorAll(".cap")].map((c) => [c.className, c.parentElement.className, Math.round(c.getBoundingClientRect().top), Math.round(c.getBoundingClientRect().bottom), c.textContent.length]), kids: [...f.children].map((c) => c.className + ":" + Math.round(c.getBoundingClientRect().top) + "-" + Math.round(c.getBoundingClientRect().bottom)) };
     return { dbg, bg: bg.backgroundColor, top: f.getBoundingClientRect().top + parseFloat(bg.top), first, perLine: caps.filter((c) => c !== "rgba(0, 0, 0, 0)").length };
   });
